@@ -93,18 +93,18 @@ impl RuleVersion {
                 s
             )));
         }
-        let year: u32 = parts[0].parse().map_err(|_| {
-            Error::Other(format!("规则版本年份非法: {}", parts[0]))
-        })?;
-        let month: u32 = parts[1].parse().map_err(|_| {
-            Error::Other(format!("规则版本月份非法: {}", parts[1]))
-        })?;
-        let day: u32 = parts[2].parse().map_err(|_| {
-            Error::Other(format!("规则版本日期非法: {}", parts[2]))
-        })?;
-        let seq: u32 = parts[3].parse().map_err(|_| {
-            Error::Other(format!("规则版本序号非法: {}", parts[3]))
-        })?;
+        let year: u32 = parts[0]
+            .parse()
+            .map_err(|_| Error::Other(format!("规则版本年份非法: {}", parts[0])))?;
+        let month: u32 = parts[1]
+            .parse()
+            .map_err(|_| Error::Other(format!("规则版本月份非法: {}", parts[1])))?;
+        let day: u32 = parts[2]
+            .parse()
+            .map_err(|_| Error::Other(format!("规则版本日期非法: {}", parts[2])))?;
+        let seq: u32 = parts[3]
+            .parse()
+            .map_err(|_| Error::Other(format!("规则版本序号非法: {}", parts[3])))?;
         if !(2020..=2100).contains(&year) {
             return Err(Error::Other(format!(
                 "规则版本年份 {} 超出合法范围 [2020, 2100]",
@@ -122,7 +122,13 @@ impl RuleVersion {
         let max_day = match month {
             1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
             4 | 6 | 9 | 11 => 30,
-            2 => if leap { 29 } else { 28 },
+            2 => {
+                if leap {
+                    29
+                } else {
+                    28
+                }
+            }
             _ => 0,
         };
         if day > max_day {
@@ -134,7 +140,12 @@ impl RuleVersion {
         if seq == 0 {
             return Err(Error::Other("规则版本序号 N 必须 >= 1".to_string()));
         }
-        Ok(RuleVersion { year, month, day, seq })
+        Ok(RuleVersion {
+            year,
+            month,
+            day,
+            seq,
+        })
     }
 
     pub fn as_tuple(self) -> (u32, u32, u32, u32) {
@@ -432,7 +443,9 @@ pub fn preferred_asset_for(
     files: &HashMap<String, FileMeta>,
 ) -> Option<(String, &FileMeta)> {
     let meta = rule_sets.get(name)?;
-    let candidates: Vec<String> = if meta.mrs_supported && MRS_CAPABLE_BEHAVIORS.contains(&meta.behavior.as_str()) {
+    let mrs_first =
+        meta.mrs_supported && MRS_CAPABLE_BEHAVIORS.contains(&meta.behavior.as_str());
+    let candidates: Vec<String> = if mrs_first {
         vec![
             format!("rules/{}.mrs", name),
             format!("rules/{}.yaml", name),
@@ -647,8 +660,7 @@ pub fn cleanup_old_versions(data_dir: &Path) -> Result<()> {
             let path = entry.as_ref().map(|e| e.path());
             if let Some(p) = path {
                 if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                    if name.starts_with(VERSIONED_RULES_PREFIX) {
-                        let ver_str = &name[VERSIONED_RULES_PREFIX.len()..];
+                    if let Some(ver_str) = name.strip_prefix(VERSIONED_RULES_PREFIX) {
                         if !keep.iter().any(|k| k == ver_str) {
                             let dir_in_use =
                                 p.is_dir() && p.read_dir().map(|d| d.count()).unwrap_or(0) > 0;
@@ -718,7 +730,10 @@ pub fn validate_content(rel: &str, path: &Path) -> Result<()> {
         let lower = text.to_ascii_lowercase();
         for marker in ["<html", "<!doctype", "<head", "<title"] {
             if lower.contains(marker) {
-                return Err(Error::Other(format!("{}: 看起来像 HTML 错误页，已拒绝", rel)));
+                return Err(Error::Other(format!(
+                    "{}: 看起来像 HTML 错误页，已拒绝",
+                    rel
+                )));
             }
         }
         Ok(())
@@ -883,21 +898,30 @@ mod tests {
 
     #[test]
     fn rule_version_rejects_invalid() {
-        assert!(RuleVersion::parse("2026.11.30").is_err());      // 缺段
-        assert!(RuleVersion::parse("v2026.11.30.1").is_err());    // 带 v 前缀
-        assert!(RuleVersion::parse("2026.02.30.1").is_err());     // 不存在的日期
-        assert!(RuleVersion::parse("2026.13.01.1").is_err());     // 月份非法
-        assert!(RuleVersion::parse("2026.11.30.0").is_err());     // 序号 0
-        assert!(RuleVersion::parse("2026.11.30.1 ").is_ok());     // 允许尾空白（trim）
-        assert!(RuleVersion::parse("2026.9.1.1").is_err());       // 月日必须零填充
+        assert!(RuleVersion::parse("2026.11.30").is_err()); // 缺段
+        assert!(RuleVersion::parse("v2026.11.30.1").is_err()); // 带 v 前缀
+        assert!(RuleVersion::parse("2026.02.30.1").is_err()); // 不存在的日期
+        assert!(RuleVersion::parse("2026.13.01.1").is_err()); // 月份非法
+        assert!(RuleVersion::parse("2026.11.30.0").is_err()); // 序号 0
+        assert!(RuleVersion::parse("2026.11.30.1 ").is_ok()); // 允许尾空白（trim）
+        assert!(RuleVersion::parse("2026.9.1.1").is_err()); // 月日必须零填充
     }
 
     #[test]
     fn is_version_acceptable_anti_downgrade() {
         let cur = RuleVersion::parse("2026.11.30.1").unwrap();
-        assert!(is_version_acceptable(&RuleVersion::parse("2026.11.30.1").unwrap(), &cur));
-        assert!(is_version_acceptable(&RuleVersion::parse("2026.11.30.2").unwrap(), &cur));
-        assert!(!is_version_acceptable(&RuleVersion::parse("2026.11.29.5").unwrap(), &cur));
+        assert!(is_version_acceptable(
+            &RuleVersion::parse("2026.11.30.1").unwrap(),
+            &cur
+        ));
+        assert!(is_version_acceptable(
+            &RuleVersion::parse("2026.11.30.2").unwrap(),
+            &cur
+        ));
+        assert!(!is_version_acceptable(
+            &RuleVersion::parse("2026.11.29.5").unwrap(),
+            &cur
+        ));
     }
 
     #[test]
@@ -929,7 +953,10 @@ mod tests {
         let mut files = HashMap::new();
         files.insert(
             "rules/direct.yaml".to_string(),
-            FileMeta { sha256: "0".repeat(64), size: 100 },
+            FileMeta {
+                sha256: "0".repeat(64),
+                size: 100,
+            },
         );
         let mut rule_sets = HashMap::new();
         rule_sets.insert(
@@ -970,7 +997,10 @@ mod tests {
         let mut f = bad.files.clone();
         f.insert(
             "rules/direct.yaml".to_string(),
-            FileMeta { sha256: "xyz".to_string(), size: 1 },
+            FileMeta {
+                sha256: "xyz".to_string(),
+                size: 1,
+            },
         );
         bad.files = f;
         assert!(validate_manifest(&bad).is_err());
@@ -985,7 +1015,10 @@ mod tests {
         let mut f = bad.files.clone();
         f.insert(
             "rules/../evil.yaml".to_string(),
-            FileMeta { sha256: "0".repeat(64), size: 1 },
+            FileMeta {
+                sha256: "0".repeat(64),
+                size: 1,
+            },
         );
         bad.files = f;
         assert!(validate_manifest(&bad).is_err());
@@ -1039,15 +1072,24 @@ mod tests {
         let mut files = HashMap::new();
         files.insert(
             "rules/direct.mrs".to_string(),
-            FileMeta { sha256: "0".repeat(64), size: 1 },
+            FileMeta {
+                sha256: "0".repeat(64),
+                size: 1,
+            },
         );
         files.insert(
             "rules/direct.yaml".to_string(),
-            FileMeta { sha256: "0".repeat(64), size: 1 },
+            FileMeta {
+                sha256: "0".repeat(64),
+                size: 1,
+            },
         );
         files.insert(
             "rules/ai.yaml".to_string(),
-            FileMeta { sha256: "0".repeat(64), size: 1 },
+            FileMeta {
+                sha256: "0".repeat(64),
+                size: 1,
+            },
         );
         let direct = preferred_asset_for("direct", &rule_sets, &files).unwrap();
         assert_eq!(direct.0, "rules/direct.mrs");
@@ -1063,7 +1105,8 @@ mod tests {
 
     #[test]
     fn cleanup_keeps_current_and_previous() {
-        let d = std::env::temp_dir().join(format!("clashedge-rules-cleanup-{}", std::process::id()));
+        let d = std::env::temp_dir()
+            .join(format!("clashedge-rules-cleanup-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::create_dir_all(d.join("rules-staging").join("2026.11.30.1")).unwrap();
