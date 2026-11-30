@@ -171,7 +171,13 @@ fn filter_unsigned_targets<'a>(
         .into_iter()
         .filter(|(_, path, _)| {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            let managed = signed_covered.iter().any(|c| c.eq_ignore_ascii_case(name));
+            // 清单路径形如 `geodata/GeoIP.dat`，Data 目标文件名为 `GeoIP.dat`；
+            // 同时比较完整相对路径与文件基名（大小写不敏感）。
+            let managed = signed_covered.iter().any(|c| {
+                let c = c.replace('\\', "/");
+                let c_base = c.rsplit('/').next().unwrap_or(&c);
+                c.eq_ignore_ascii_case(name) || c_base.eq_ignore_ascii_case(name)
+            });
             if managed {
                 info!(
                     "{} is managed by the signed manifest; skipping unsigned sources",
