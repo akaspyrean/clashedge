@@ -62,8 +62,8 @@ const STATE_FILE: &str = "rules-state.json";
 /// 更新结果
 #[derive(Debug, Default)]
 pub struct RulesOutcome {
-    pub version: String,                 // YYYY.MM.DD.N
-    pub updated: Vec<String>,            // 本次实际替换的相对路径
+    pub version: String,      // YYYY.MM.DD.N
+    pub updated: Vec<String>, // 本次实际替换的相对路径
     pub up_to_date: bool,
     /// 签名清单覆盖的全部目标（相对 Data 的路径）。这些文件的唯一可信来源是清单。
     pub covered: Vec<String>,
@@ -153,7 +153,10 @@ impl RuleVersion {
     }
 
     pub fn to_string(self) -> String {
-        format!("{:04}.{:02}.{:02}.{}", self.year, self.month, self.day, self.seq)
+        format!(
+            "{:04}.{:02}.{:02}.{}",
+            self.year, self.month, self.day, self.seq
+        )
     }
 
     /// 该版本对应的 external Release Tag（不可变；禁止使用 latest Tag）。
@@ -300,7 +303,9 @@ fn validate_sha(sha: &str) -> Result<()> {
 /// 只有 domain/ipcidr 才可声明 mrs。
 fn validate_rule_sets(rule_sets: &HashMap<String, RuleSetMeta>) -> Result<()> {
     if rule_sets.is_empty() {
-        return Err(Error::Other("rules manifest: rule_sets 不得为空".to_string()));
+        return Err(Error::Other(
+            "rules manifest: rule_sets 不得为空".to_string(),
+        ));
     }
     for (name, meta) in rule_sets {
         if !BEHAVIORS.contains(&meta.behavior.as_str()) {
@@ -342,7 +347,10 @@ fn validate_manifest(m: &RulesManifest) -> Result<RuleVersion> {
     let version = RuleVersion::parse(&m.version)?;
     // generated_at 日期必须与 version 日期一致（UTC，同一冻结基准）。
     if let Some(date_part) = m.generated_at.split('T').next() {
-        let expected = format!("{:04}-{:02}-{:02}", version.year, version.month, version.day);
+        let expected = format!(
+            "{:04}-{:02}-{:02}",
+            version.year, version.month, version.day
+        );
         if date_part != expected {
             return Err(Error::Other(format!(
                 "rules manifest: generated_at 日期 {} 与 version 日期 {} 不一致",
@@ -350,7 +358,9 @@ fn validate_manifest(m: &RulesManifest) -> Result<RuleVersion> {
             )));
         }
     } else {
-        return Err(Error::Other("rules manifest: generated_at 非 RFC 3339 格式".to_string()));
+        return Err(Error::Other(
+            "rules manifest: generated_at 非 RFC 3339 格式".to_string(),
+        ));
     }
     validate_rule_sets(&m.rule_sets)?;
 
@@ -387,9 +397,8 @@ fn read_local_state(data_dir: &Path) -> RulesState {
 }
 
 fn write_local_state(data_dir: &Path, state: &RulesState) -> Result<()> {
-    let body = serde_json::to_string_pretty(state).map_err(|e| {
-        Error::Other(format!("序列化 rules-state.json 失败: {}", e))
-    })?;
+    let body = serde_json::to_string_pretty(state)
+        .map_err(|e| Error::Other(format!("序列化 rules-state.json 失败: {}", e)))?;
     crate::util::atomic::atomic_write(&state_path(data_dir), body.as_bytes())
 }
 
@@ -443,8 +452,7 @@ pub fn preferred_asset_for(
     files: &HashMap<String, FileMeta>,
 ) -> Option<(String, &FileMeta)> {
     let meta = rule_sets.get(name)?;
-    let mrs_first =
-        meta.mrs_supported && MRS_CAPABLE_BEHAVIORS.contains(&meta.behavior.as_str());
+    let mrs_first = meta.mrs_supported && MRS_CAPABLE_BEHAVIORS.contains(&meta.behavior.as_str());
     let candidates: Vec<String> = if mrs_first {
         vec![
             format!("rules/{}.mrs", name),
@@ -599,10 +607,7 @@ pub fn switch_to_version(
                     for (n, _, _) in plan {
                         let _ = std::fs::remove_file(n);
                     }
-                    return Err(Error::Other(format!(
-                        "替换 {} 失败，已回滚：{}",
-                        rel, e
-                    )));
+                    return Err(Error::Other(format!("替换 {} 失败，已回滚：{}", rel, e)));
                 }
             }
         }
@@ -707,7 +712,8 @@ pub fn validate_content(rel: &str, path: &Path) -> Result<()> {
         if meta.len() < MIN_MRS_BYTES {
             return Err(Error::Other(format!(
                 "{}: .mrs 文件过小（{} 字节），疑似错误页或截断",
-                rel, meta.len()
+                rel,
+                meta.len()
             )));
         }
         // .mrs 二进制：拒绝以 '<' 开头（HTML 错误页常见首字节）。
@@ -716,7 +722,10 @@ pub fn validate_content(rel: &str, path: &Path) -> Result<()> {
         let mut f = std::fs::File::open(path)?;
         f.read_exact(&mut head)?;
         if head[0] == b'<' {
-            return Err(Error::Other(format!("{}: 疑似 HTML 错误页（.mrs 应为二进制）", rel)));
+            return Err(Error::Other(format!(
+                "{}: 疑似 HTML 错误页（.mrs 应为二进制）",
+                rel
+            )));
         }
         Ok(())
     } else if rel.ends_with(".list") {
@@ -964,11 +973,7 @@ mod tests {
             RuleSetMeta {
                 behavior: "domain".to_string(),
                 mrs_supported: true,
-                formats: vec![
-                    "list".to_string(),
-                    "yaml".to_string(),
-                    "mrs".to_string(),
-                ],
+                formats: vec!["list".to_string(), "yaml".to_string(), "mrs".to_string()],
             },
         );
         let m = RulesManifest {
@@ -1054,11 +1059,7 @@ mod tests {
             RuleSetMeta {
                 behavior: "domain".to_string(),
                 mrs_supported: true,
-                formats: vec![
-                    "list".to_string(),
-                    "yaml".to_string(),
-                    "mrs".to_string(),
-                ],
+                formats: vec!["list".to_string(), "yaml".to_string(), "mrs".to_string()],
             },
         );
         rule_sets.insert(
@@ -1105,8 +1106,8 @@ mod tests {
 
     #[test]
     fn cleanup_keeps_current_and_previous() {
-        let d = std::env::temp_dir()
-            .join(format!("clashedge-rules-cleanup-{}", std::process::id()));
+        let d =
+            std::env::temp_dir().join(format!("clashedge-rules-cleanup-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::create_dir_all(d.join("rules-staging").join("2026.11.30.1")).unwrap();
