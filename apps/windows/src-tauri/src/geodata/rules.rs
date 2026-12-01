@@ -96,9 +96,15 @@ impl RuleVersion {
         let year: u32 = parts[0]
             .parse()
             .map_err(|_| Error::Other(format!("规则版本年份非法: {}", parts[0])))?;
+        if parts[1].len() != 2 {
+            return Err(Error::Other(format!("规则版本月份必须零填充为两位数: {}", parts[1])));
+        }
         let month: u32 = parts[1]
             .parse()
             .map_err(|_| Error::Other(format!("规则版本月份非法: {}", parts[1])))?;
+        if parts[2].len() != 2 {
+            return Err(Error::Other(format!("规则版本日期必须零填充为两位数: {}", parts[2])));
+        }
         let day: u32 = parts[2]
             .parse()
             .map_err(|_| Error::Other(format!("规则版本日期非法: {}", parts[2])))?;
@@ -118,7 +124,7 @@ impl RuleVersion {
             return Err(Error::Other(format!("规则版本日期 {} 非法", day)));
         }
         // 手动日期校验（避免新增 chrono 依赖）：按月份最大天数拒绝不存在的日期。
-        let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+        let leap = year.is_multiple_of(4) && !year.is_multiple_of(100) || year.is_multiple_of(400);
         let max_day = match month {
             1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
             4 | 6 | 9 | 11 => 30,
@@ -152,26 +158,19 @@ impl RuleVersion {
         (self.year, self.month, self.day, self.seq)
     }
 
-    pub fn to_string(self) -> String {
-        format!(
-            "{:04}.{:02}.{:02}.{}",
-            self.year, self.month, self.day, self.seq
-        )
-    }
-
     /// 该版本对应的 external Release Tag（不可变；禁止使用 latest Tag）。
     pub fn tag(self) -> String {
-        format!("rules-v{}", self.to_string())
+        format!("rules-v{}", self)
     }
 }
 
 impl std::fmt::Display for RuleVersion {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.to_string())
+        write!(f, "{}", self)
     }
 }
 
-/// 是否为防降级：candidate >= current。
+#[allow(dead_code)]
 pub fn is_version_acceptable(candidate: &RuleVersion, current: &RuleVersion) -> bool {
     candidate.as_tuple() >= current.as_tuple()
 }
@@ -249,18 +248,28 @@ pub fn validate_target_path(path: &str) -> Result<PathBuf> {
             )));
         }
     }
-    let mut parts = pure.iter();
-    let root = parts.next().and_then(|p| p.to_str()).unwrap_or("");
-    if !["rules", "geodata", "config"].contains(&root) {
+    let parts: Vec<_> = pure.iter().collect();
+    let root = parts.first().and_then(|p| p.to_str()).unwrap_or("");
+    // 顶层文件（如 GeoIP.dat, Country.mmdb）：只有白名单文件才允许
+    if parts.len() == 1 {
+        if matches!(root, "GeoIP.dat" | "GeoSite.dat" | "Country.mmdb") {
+            return Ok(PathBuf::from(path));
+        }
         return Err(Error::Other(format!(
-            "rules manifest: path '{}' 不在声明的资产根目录内",
+            "rules manifest: path '{}' 顶层文件不在白名单内",
             path
         )));
     }
     // 必须恰好 <root>/<file>，不允许子目录。
-    if parts.next().is_none() || parts.next().is_some() {
+    if parts.len() != 2 {
         return Err(Error::Other(format!(
             "rules manifest: path '{}' 必须恰好为 <root>/<file>",
+            path
+        )));
+    }
+    if !["rules", "geodata", "config"].contains(&root) {
+        return Err(Error::Other(format!(
+            "rules manifest: path '{}' 不在声明的资产根目录内",
             path
         )));
     }
@@ -279,7 +288,7 @@ pub fn validate_target_path(path: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(path))
 }
 
-/// 文件 URL 必须落在 release download 前缀下（纵深防御）。
+#[allow(dead_code)]
 pub fn validate_asset_url(url: &str) -> Result<()> {
     if url.starts_with(ASSET_URL_PREFIX) && !url.contains("..") {
         Ok(())
@@ -429,7 +438,7 @@ fn staging_dir_for(data_dir: &Path, version: &RuleVersion) -> PathBuf {
 
 /// 版本化生效目录：Data/rules-<version>/。
 fn versioned_dir_for(data_dir: &Path, version: &RuleVersion) -> PathBuf {
-    data_dir.join(format!("{}{}", VERSIONED_RULES_PREFIX, version.to_string()))
+    data_dir.join(format!("{}{}", VERSIONED_RULES_PREFIX, version))
 }
 
 /// 资产在版本化目录下的路径。
@@ -445,7 +454,7 @@ fn versioned_asset_path(data_dir: &Path, version: &RuleVersion, rel: &str) -> Pa
 /// - mrs_supported=true 且行为支持 mrs：优先 `rules/<name>.mrs`，其次 `rules/<name>.yaml`，再次 `.list`。
 /// - 否则：优先 `rules/<name>.yaml`，其次 `.list`。
 ///
-/// 配置生成器（core::config）据此决定 rule-provider 引用 `.mrs` 还是 `.yaml`。
+#[allow(dead_code)]
 pub fn preferred_asset_for<'a>(
     name: &str,
     rule_sets: &'a HashMap<String, RuleSetMeta>,
@@ -635,7 +644,7 @@ pub fn switch_to_version(
     Ok(())
 }
 
-/// 清理旧版本目录：仅保留 current 与 previous；其余在确认 mihomo 进程不再占用后异步清理。
+#[allow(dead_code)]
 pub fn cleanup_old_versions(data_dir: &Path) -> Result<()> {
     let state = read_local_state(data_dir);
     let keep: Vec<String> = [state.current.as_deref(), state.previous.as_deref()]
