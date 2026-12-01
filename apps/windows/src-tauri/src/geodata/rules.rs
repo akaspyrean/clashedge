@@ -97,13 +97,19 @@ impl RuleVersion {
             .parse()
             .map_err(|_| Error::Other(format!("规则版本年份非法: {}", parts[0])))?;
         if parts[1].len() != 2 {
-            return Err(Error::Other(format!("规则版本月份必须零填充为两位数: {}", parts[1])));
+            return Err(Error::Other(format!("
+                "规则版本月份必须零填充为两位数: {}",
+                parts[1]
+            ))));
         }
         let month: u32 = parts[1]
             .parse()
             .map_err(|_| Error::Other(format!("规则版本月份非法: {}", parts[1])))?;
         if parts[2].len() != 2 {
-            return Err(Error::Other(format!("规则版本日期必须零填充为两位数: {}", parts[2])));
+            return Err(Error::Other(format!("
+                "规则版本日期必须零填充为两位数: {}",
+                parts[2]
+            ))));
         }
         let day: u32 = parts[2]
             .parse()
@@ -261,6 +267,20 @@ pub fn validate_target_path(path: &str) -> Result<PathBuf> {
         )));
     }
     // 必须恰好 <root>/<file>，不允许子目录。
+    // 路径片段必须全小写（禁止大写字符，与 external Release 资产命名一致）。
+    let seg_lower: Vec<String> = parts
+        .iter()
+        .map(|p| p.to_string_lossy().to_lowercase())
+        .collect();
+    for (orig, lower) in parts.iter().zip(seg_lower.iter()) {
+        if orig.to_string_lossy() != *lower {
+            return Err(Error::Other(format!(
+                "rules manifest: path '{}' 含大写字符，必须全小写",
+                path
+            )));
+        }
+    }
+
     if parts.len() != 2 {
         return Err(Error::Other(format!(
             "rules manifest: path '{}' 必须恰好为 <root>/<file>",
