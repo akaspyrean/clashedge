@@ -622,7 +622,7 @@ pub fn switch_to_version(
     // 3. 更新状态。
     let new_state = RulesState {
         current: Some(version.to_string()),
-        previous,
+        previous: previous.clone(),
         accepted_at: Some(
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -641,12 +641,13 @@ pub fn cleanup_old_versions(data_dir: &Path) -> Result<()> {
     let keep: Vec<String> = [state.current.as_deref(), state.previous.as_deref()]
         .into_iter()
         .flatten()
+        .map(|s| s.to_string())
         .collect();
 
     // 清理 staging。
     let staging_root = data_dir.join(STAGING_ROOT);
     if staging_root.is_dir() {
-        for entry in std::fs::read_dir(&staging_root).flatten() {
+        for entry in std::fs::read_dir(&staging_root).into_iter().flatten() {
             let entry = entry.ok();
             let path = entry.as_ref().map(|e| e.path());
             if let Some(p) = path {
@@ -660,7 +661,7 @@ pub fn cleanup_old_versions(data_dir: &Path) -> Result<()> {
 
     // 清理旧 versioned 目录（非 current/previous）。
     if data_dir.is_dir() {
-        for entry in std::fs::read_dir(data_dir).flatten() {
+        for entry in std::fs::read_dir(data_dir).into_iter().flatten() {
             let entry = entry.ok();
             let path = entry.as_ref().map(|e| e.path());
             if let Some(p) = path {
@@ -830,6 +831,7 @@ pub async fn update_rules(app: &tauri::AppHandle) -> Result<RulesOutcome> {
         );
         return Ok(RulesOutcome {
             version: manifest.version.clone(),
+            updated: Vec::new(),
             up_to_date: true,
             covered: manifest.files.keys().cloned().collect(),
         });
