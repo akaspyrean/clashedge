@@ -446,11 +446,11 @@ fn versioned_asset_path(data_dir: &Path, version: &RuleVersion, rel: &str) -> Pa
 /// - 否则：优先 `rules/<name>.yaml`，其次 `.list`。
 ///
 /// 配置生成器（core::config）据此决定 rule-provider 引用 `.mrs` 还是 `.yaml`。
-pub fn preferred_asset_for(
+pub fn preferred_asset_for<'a>(
     name: &str,
-    rule_sets: &HashMap<String, RuleSetMeta>,
-    files: &HashMap<String, FileMeta>,
-) -> Option<(String, &FileMeta)> {
+    rule_sets: &'a HashMap<String, RuleSetMeta>,
+    files: &'a HashMap<String, FileMeta>,
+) -> Option<(String, &'a FileMeta)> {
     let meta = rule_sets.get(name)?;
     let mrs_first = meta.mrs_supported && MRS_CAPABLE_BEHAVIORS.contains(&meta.behavior.as_str());
     let candidates: Vec<String> = if mrs_first {
