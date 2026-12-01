@@ -285,6 +285,15 @@ pub fn validate_target_path(path: &str) -> Result<PathBuf> {
         }
     }
 
+    // hidden files like .yaml have no valid stem, reject
+    if let Some(name) = parts.last().and_then(|p| p.to_str()) {
+        if name.starts_with('.') {
+            return Err(Error::Other(format!(
+                "rules manifest: path '{}' file name must not start with a dot",
+                path
+            )));
+        }
+    }
     if parts.len() != 2 {
         return Err(Error::Other(format!(
             "rules manifest: path '{}' 必须恰好为 <root>/<file>",
