@@ -100,7 +100,7 @@ impl RuleVersion {
             return Err(Error::Other(format!("
                 "规则版本月份必须零填充为两位数: {}",
                 parts[1]
-            ))));
+            )));
         }
         let month: u32 = parts[1]
             .parse()
@@ -109,7 +109,7 @@ impl RuleVersion {
             return Err(Error::Other(format!("
                 "规则版本日期必须零填充为两位数: {}",
                 parts[2]
-            ))));
+            )));
         }
         let day: u32 = parts[2]
             .parse()
@@ -172,7 +172,11 @@ impl RuleVersion {
 
 impl std::fmt::Display for RuleVersion {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:04}.{:02}.{:02}.{}", self.year, self.month, self.day, self.seq)
+        write!(
+            f,
+            "{:04}.{:02}.{:02}.{}",
+            self.year, self.month, self.day, self.seq
+        )
     }
 }
 
