@@ -97,7 +97,7 @@ impl RuleVersion {
             .parse()
             .map_err(|_| Error::Other(format!("规则版本年份非法: {}", parts[0])))?;
         if parts[1].len() != 2 {
-            return Err(Error::Other(format!("
+            return Err(Error::Other(format!(
                 "规则版本月份必须零填充为两位数: {}",
                 parts[1]
             )));
@@ -106,7 +106,7 @@ impl RuleVersion {
             .parse()
             .map_err(|_| Error::Other(format!("规则版本月份非法: {}", parts[1])))?;
         if parts[2].len() != 2 {
-            return Err(Error::Other(format!("
+            return Err(Error::Other(format!(
                 "规则版本日期必须零填充为两位数: {}",
                 parts[2]
             )));
