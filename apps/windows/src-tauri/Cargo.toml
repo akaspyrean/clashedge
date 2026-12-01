@@ -81,4 +81,4 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 regex = "1"
 # 名称推断不出地区时的兜底：用节点 server 的 IP 查本地 Data/Country.mmdb
 # （匿名节点名如 JMS-1416430@c37s1... 本身不含国家信息）。
-maxminddb = "0.32.0"
+maxminddb = "0.33.0"
