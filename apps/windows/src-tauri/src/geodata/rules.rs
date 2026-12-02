@@ -537,12 +537,8 @@ async fn plan_incremental_download(
     // 处理 manifest 中列出的全部资产：rules/ 下的规则集，以及顶层的 geodata 文件
     //（GeoIP.dat / GeoSite.dat / Country.mmdb）。规则资产下载失败会中断更新；
     // geodata 资产失败只做警告并跳过，不拖累规则更新。config 由客户端按需处理。
-    let is_geodata = |rel: &String| {
-        matches!(
-            rel.as_str(),
-            "GeoIP.dat" | "GeoSite.dat" | "Country.mmdb"
-        )
-    };
+    let is_geodata =
+        |rel: &String| matches!(rel.as_str(), "GeoIP.dat" | "GeoSite.dat" | "Country.mmdb");
     let target_files: Vec<(&String, &FileMeta)> = manifest
         .files
         .iter()
