@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Deserialize;
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::geodata::download::{download_to_file, fetch_small, sha256_of_file};
 use crate::util::error::{Error, Result};
@@ -534,19 +534,27 @@ async fn plan_incremental_download(
     let tag = version.tag();
     let mut plan: Vec<(PathBuf, PathBuf, String)> = Vec::new();
 
-    // 只处理 rules/ 目录下的资产（geodata 由 update_geodata_inner 另行处理，config 由客户端按需处理）。
-    let rule_files: Vec<(&String, &FileMeta)> = manifest
+    // 处理 manifest 中列出的全部资产：rules/ 下的规则集，以及顶层的 geodata 文件
+    //（GeoIP.dat / GeoSite.dat / Country.mmdb）。规则资产下载失败会中断更新；
+    // geodata 资产失败只做警告并跳过，不拖累规则更新。config 由客户端按需处理。
+    let is_geodata = |rel: &String| {
+        matches!(
+            rel.as_str(),
+            "GeoIP.dat" | "GeoSite.dat" | "Country.mmdb"
+        )
+    };
+    let target_files: Vec<(&String, &FileMeta)> = manifest
         .files
         .iter()
-        .filter(|(rel, _)| rel.starts_with("rules/"))
+        .filter(|(rel, _)| rel.starts_with("rules/") || is_geodata(rel))
         .collect();
 
-    for (rel, meta) in rule_files {
+    for (rel, meta) in target_files {
         let target = asset_target(data_dir, rel);
         let want = meta.sha256.to_ascii_lowercase();
         // 增量：若本地已存在且 sha256 一致，跳过下载。
         if sha256_of_file(&target).as_deref() == Some(want.as_str()) {
-            info!("规则资产已最新，跳过: {}", rel);
+            info!("资产已最新，跳过: {}", rel);
             continue;
         }
         if let Some(parent) = target.parent() {
@@ -559,9 +567,21 @@ async fn plan_incremental_download(
             MAX_GEO_BYTES
         };
         let tmp = staging.join(rel_to_filename(rel));
-        let (size, got) = download_to_file(app, &url, &tmp, max, FILE_DEADLINE).await?;
+        let download_result = download_to_file(app, &url, &tmp, max, FILE_DEADLINE).await;
+        let (size, got) = match download_result {
+            Ok(v) => v,
+            Err(e) if is_geodata(rel) => {
+                warn!("geodata 资产下载失败，已跳过: {}：{}", rel, e);
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         if got != want {
             let _ = std::fs::remove_file(&tmp);
+            if is_geodata(rel) {
+                warn!("geodata 资产 sha256 不匹配，已跳过: {}", rel);
+                continue;
+            }
             return Err(Error::Other(format!(
                 "{}: SHA256 不匹配（期望 {}, 得到 {}）",
                 rel, want, got
@@ -569,6 +589,10 @@ async fn plan_incremental_download(
         }
         if meta.size != 0 && meta.size != size {
             let _ = std::fs::remove_file(&tmp);
+            if is_geodata(rel) {
+                warn!("geodata 资产大小不符，已跳过: {}", rel);
+                continue;
+            }
             return Err(Error::Other(format!(
                 "{}: 大小与 manifest 不符（期望 {}, 得到 {}）",
                 rel, meta.size, size
@@ -577,11 +601,15 @@ async fn plan_incremental_download(
         // 内容结构校验。
         if let Err(e) = validate_content(rel, &tmp) {
             let _ = std::fs::remove_file(&tmp);
+            if is_geodata(rel) {
+                warn!("geodata 资产内容校验失败，已跳过: {}：{}", rel, e);
+                continue;
+            }
             return Err(e);
         }
         let versioned = versioned_asset_path(data_dir, version, rel);
         plan.push((tmp, versioned, rel.clone()));
-        info!("规则资产待替换: {} ({} 字节)", rel, size);
+        info!("资产待替换: {} ({} 字节)", rel, size);
     }
     Ok(plan)
 }

@@ -33,25 +33,22 @@ pub struct GeoSources {
 impl GeoSources {
     /// Create a new GeoSources instance with default URLs
     ///
-    /// Defaults to the built-in data repository (akaspyrean/external `geodata/`,
-    /// raw + jsDelivr mirror), with MetaCubeX release assets as last-resort fallbacks.
+    /// akaspyrean/external 的 GeoIP/GeoSite/Country.mmdb 现在由签名规则清单
+    /// （`releases/latest/download/rules-manifest.json`）统一分发：`update_rules`
+    /// 会按清单逐文件校验 sha256 后增量下载 geodata，因此这里不再配置浮动的
+    /// `main` 分支 raw URL（未签名、内容可变，会把已验签的文件覆盖回未验签状态）。
+    /// 这些默认 URL 仅作为签名清单不可用时的兜底：MetaCubeX 官方 release 资产
+    /// （固定 `latest` tag 路径）+ jsDelivr `@release` 镜像。
+    /// 用户自定义 URL（advanced 设置）仍由 updater 排在最前。
     pub fn new() -> Self {
         Self {
             geoip: vec![
-                "https://raw.githubusercontent.com/akaspyrean/external/main/geodata/GeoIP.dat"
-                    .to_string(),
-                "https://cdn.jsdelivr.net/gh/akaspyrean/external@main/geodata/GeoIP.dat"
-                    .to_string(),
                 "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat"
                     .to_string(),
                 "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat"
                     .to_string(),
             ],
             geosite: vec![
-                "https://raw.githubusercontent.com/akaspyrean/external/main/geodata/GeoSite.dat"
-                    .to_string(),
-                "https://cdn.jsdelivr.net/gh/akaspyrean/external@main/geodata/GeoSite.dat"
-                    .to_string(),
                 "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
                     .to_string(),
                 "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"

@@ -136,9 +136,14 @@ push v* tag → quality.ps1（fmt/clippy/test/audit/前端测试/build）
 - 第三方资产（mihomo、wintun.dll、内置规则集、geodata）不进 Git：版本/URL/SHA256
   锁在 `assets.lock.json`，由 `scripts/assets/prepare.ps1` 物化到 `build/assets/staging/`。
   规则集与 geodata 由 `akaspyrean/external` 仓库发布（geodata 由其定时同步 Action
-  镜像 MetaCubeX/meta-rules-dat），均固定到具体 commit（commit-sha raw URL 永久不可变），
+  镜像 MetaCubeX/meta-rules-dat），构建期固定到具体 commit（commit-sha raw URL 永久不可变），
   升级 = 改 lock 的 commit + 各文件 sha256 后提交，hash 由脚本逐字节校验，
   绝不为未知二进制生成可信哈希。
+- **运行期**规则与 geodata 的自动更新统一走 external 的签名规则清单
+  （`https://github.com/akaspyrean/external/releases/latest/download/rules-manifest.json`）：
+  清单验签（minisign）后逐文件按 `rules-v{YYYY.MM.DD.N}` tag 下载 release 资产，
+  校验 sha256 / 大小 / 内容结构；防降级拒绝旧版本清单。GeoIP.dat / GeoSite.dat /
+  Country.mmdb 与 rules/*.yaml 一起由清单驱动更新；清单不可用时才回退到未签名镜像。
 
 ## 测试与质量
 
