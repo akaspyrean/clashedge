@@ -4,14 +4,27 @@ import android.content.Context
 import com.clashedge.android.config.AppConfigStore
 import com.clashedge.android.model.Node
 import com.clashedge.android.util.Logger
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.yaml.snakeyaml.Yaml
+import java.net.URLDecoder
+import java.net.URI
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+import kotlin.collections.mutableListOf
+import kotlin.collections.mutableMapOf
+import kotlin.text.Charsets
 
 /**
  * Downloads + normalizes a subscription URL into a nodes-only list.
+ *
+ * Supported formats:
+ *  1. Plain YAML with `proxies:` (Clash style)
+ *  2. YAML with `proxy-providers:` inline
+ *  3. Base64-encoded URI list (each line a share link)
+ *  4. Plain text URI list (each line a share link)
  *
  * Platform boundary: "subscription provides nodes, the app owns the policy" — same
  * rule as Windows. Only `proxies`/`proxy-providers` are extracted; the subscription
@@ -69,106 +82,318 @@ class SubscriptionRepository(
     }
 
     /**
-     * Light normalizer for a Clash `proxies:` section (flow `- { name: a, type: ss, ... }`
-     * and block `- name: a` styles). Extracts all credential fields so generated configs can connect.
-     * Stops at the next top-level key so `proxy-groups:` etc. are never read as nodes.
+     * Normalize a subscription payload (YAML / Base64 / URI list) into [Node]s.
+     * Dispatches based on content heuristic.
      */
-    fun normalize(body: String): List<Node> {
+    fun normalize(body: String): List<Node> = when {
+        looksLikeBase64(body) -> parseBase64(body)
+        looksLikeUriList(body) -> parseUriList(body)
+        else -> parseYaml(body)
+    }
+
+    /** Heuristic: non-empty, mostly Base64 chars, few newlines, no YAML keys. */
+    private fun looksLikeBase64(s: String): Boolean {
+        val t = s.trim()
+        if (t.isEmpty()) return false
+        if (t.contains('
+') && t.lines().size > 5) return false // likely URI list
+        // Base64 alphabet check (loose)
+        return Regex("^[A-Za-z0-9+/=\s]+$").matches(t) && t.length >= 20
+    }
+
+    /** Heuristic: contains share-link schemes (ss://, vmess://, etc.). */
+    private fun looksLikeUriList(s: String): Boolean {
+        val t = s.trim()
+        return Regex("(?i)^(ss|vmess|vless|trojan|hysteria2|tuic)://").matches(t) ||
+               t.lines().any { Regex("(?i)^(ss|vmess|vless|trojan|hysteria2|tuic)://").matches(it.trim()) }
+    }
+
+    /** Parse Base64 blob -> decode -> parse as URI list. */
+    private fun parseBase64(b64: String): List<Node> {
+        val decoded = try {
+            String(Base64.getDecoder().decode(b64.trim()), Charsets.UTF_8)
+        } catch (e: Exception) {
+            throw IllegalStateException("Base64 decode failed: ${e.message}")
+        }
+        return parseUriList(decoded)
+    }
+
+    /** Parse URI list (one share link per line). */
+    private fun parseUriList(text: String): List<Node> {
         val nodes = mutableListOf<Node>()
-        var inProxies = false
-        var cur = mutableMapOf<String, String>()
-
-        fun flush() {
-            val name = cur["name"]
-            val type = cur["type"]
-            val server = cur["server"]
-            if (name != null && type != null && server != null && nodes.none { it.name == name }) {
-                nodes.add(Node(
-                    name = name,
-                    type = type,
-                    server = server,
-                    port = cur["port"]?.toIntOrNull() ?: 0,
-                    password = cur["password"],
-                    uuid = cur["uuid"],
-                    cipher = cur["cipher"],
-                    udp = cur["udp"]?.toBoolean() ?: false,
-                    tls = cur["tls"]?.toBoolean() ?: false,
-                    sni = cur["sni"],
-                    alpn = cur["alpn"]?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList(),
-                    fingerprint = cur["fingerprint"],
-                    network = cur["network"] ?: "tcp",
-                    wsPath = cur["ws-path"] ?: cur["ws_path"],
-                    wsHeaders = parseMap(cur["ws-headers"] ?: cur["ws_headers"]),
-                    httpPath = cur["http-path"] ?: cur["http_path"],
-                    httpHeaders = parseMap(cur["http-headers"] ?: cur["http_headers"]),
-                    upMbps = cur["up"]?.toIntOrNull(),
-                    downMbps = cur["down"]?.toIntOrNull(),
-                    authStr = cur["auth-str"] ?: cur["auth_str"],
-                    method = cur["method"],
-                    flow = cur["flow"],
-                    alterId = cur["alter-id"]?.toIntOrNull(),
-                    security = cur["security"],
-                ))
-            }
-            cur = mutableMapOf()
+        for (line in text.lineSequence()) {
+            val uri = line.trim()
+            if (uri.isEmpty() || uri.startsWith("#")) continue
+            parseShareLink(uri)?.let { nodes.add(it) }
         }
-
-        for (raw in body.lineSequence()) {
-            val line = raw.trimEnd()
-            if (line.isBlank() || line.trimStart().startsWith("#")) continue
-            val topLevel = !line.first().isWhitespace() && !line.startsWith("-")
-            if (topLevel) {
-                if (inProxies) flush()
-                inProxies = line.startsWith("proxies:")
-                continue
-            }
-            if (!inProxies) continue
-            val t = line.trim()
-            if (t.startsWith("-")) {
-                flush()
-                collectFields(t.removePrefix("-").trim(), cur)
-            } else {
-                collectFields(t, cur)
-            }
-        }
-        if (inProxies) flush()
-        return nodes
+        return deduplicate(nodes)
     }
 
-    /** Parses `k: v` pairs from either a flow mapping (`{ a: 1, b: 2 }`) or a single block line. */
-    private fun collectFields(fragment: String, into: MutableMap<String, String>) {
-        val inner = fragment.trim().removePrefix("{").removeSuffix("}")
-        val keys = listOf(
-            "name", "type", "server", "port", "password", "uuid", "cipher", "udp",
-            "tls", "sni", "alpn", "fingerprint", "network", "ws-path", "ws_path",
-            "ws-headers", "ws_headers", "http-path", "http_path", "http-headers", "http_headers",
-            "up", "down", "auth-str", "auth_str", "method", "flow", "alter-id", "alter_id", "security"
+    /** Parse a single share link URI into [Node] or null if unsupported. */
+    private fun parseShareLink(raw: String): Node? {
+        val uri = try { URI(raw) } catch (e: Exception) { return null }
+        val scheme = uri.scheme?.lowercase() ?: return null
+        val name = try { URLDecoder.decode(uri.fragment ?: "", "UTF-8") } catch (e: Exception) { uri.fragment ?: "node" }
+
+        return when (scheme) {
+            "ss" -> parseShadowsocks(uri, name)
+            "vmess" -> parseVmess(uri, name)
+            "vless" -> parseVless(uri, name)
+            "trojan" -> parseTrojan(uri, name)
+            "hysteria2" -> parseHysteria2(uri, name)
+            "tuic" -> parseTuic(uri, name)
+            else -> null
+        }
+    }
+
+    /** Parse YAML (proxies: / proxy-providers:). */
+    private fun parseYaml(text: String): List<Node> {
+        val yaml = Yaml()
+        val data = try {
+            yaml.load(text) as? Map<*, *> ?: return emptyList()
+        } catch (e: Exception) {
+            throw IllegalStateException("YAML parse failed: ${e.message}")
+        }
+
+        val nodes = mutableListOf<Node>()
+
+        // proxies:
+        (data["proxies"] as? List<*>)?.forEach { item ->
+            (item as? Map<*, *>)?.let { parseProxyNode(it)?.let { nodes.add(it) } }
+        }
+
+        // proxy-providers:
+        (data["proxy-providers"] as? Map<*, *>)?.forEach { (_, provider) ->
+            (provider as? Map<*, *>)?.let { prov ->
+                if (prov["type"] == "inline") {
+                    val providerName = prov["name"] as? String ?: "provider"
+                    (prov["proxies"] as? List<*>)?.forEach { item ->
+                        (item as? Map<*, *>)?.let { parseProxyNode(it, providerName)?.let { nodes.add(it) } }
+                    }
+                }
+            }
+        }
+
+        return deduplicate(nodes)
+    }
+
+    /** Parse a Clash proxy node map (flow or block style). */
+    private fun parseProxyNode(map: Map<*, *>, providerPrefix: String = ""): Node? {
+        fun g(key: String): String? = map[key]?.toString()
+
+        val name = g("name") ?: return null
+        val type = g("type") ?: return null
+        val server = g("server") ?: return null
+        val port = g("port")?.toIntOrNull() ?: 0
+
+        val prefixedName = if (providerPrefix.isNotEmpty()) "$providerPrefix-$name" else name
+
+        return Node(
+            name = prefixedName,
+            type = type,
+            server = server,
+            port = port,
+            password = g("password"),
+            uuid = g("uuid"),
+            cipher = g("cipher"),
+            udp = g("udp")?.toBoolean() ?: false,
+            tls = g("tls")?.toBoolean() ?: false,
+            sni = g("sni") ?: g("servername"),
+            alpn = parseAlpn(g("alpn")),
+            fingerprint = g("fingerprint") ?: g("client-fingerprint"),
+            network = g("network") ?: "tcp",
+            wsPath = g("ws-path") ?: g("ws_path"),
+            wsHeaders = parseHeaders(g("ws-headers") ?: g("ws_headers")),
+            httpPath = g("http-path") ?: g("http_path"),
+            httpHeaders = parseHeaders(g("http-headers") ?: g("http_headers")),
+            upMbps = g("up")?.toIntOrNull(),
+            downMbps = g("down")?.toIntOrNull(),
+            authStr = g("auth-str") ?: g("auth_str"),
+            method = g("method"),
+            flow = g("flow"),
+            alterId = g("alter-id")?.toIntOrNull() ?: g("alter_id")?.toIntOrNull(),
+            security = g("security"),
         )
-        for (key in keys) {
-            valueOf(inner, key)?.let { into[key] = it }
-        }
     }
 
-    /** Parse a simple comma-separated key:value map string like "k1:v1,k2:v2" into a Map. */
-    private fun parseMap(str: String?): Map<String, String> {
-        if (str == null || str.isBlank()) return emptyMap()
+    /** Parse ALPN CSV string into list. */
+    private fun parseAlpn(raw: String?): List<String> =
+        raw?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
+
+    /** Parse simple "k1:v1,k2:v2" header string into map. */
+    private fun parseHeaders(raw: String?): Map<String, String> {
+        if (raw == null || raw.isBlank()) return emptyMap()
         val map = mutableMapOf<String, String>()
-        for (pair in str.split(",")) {
+        for (pair in raw.split(",")) {
             val kv = pair.split(":", limit = 2)
-            if (kv.size == 2) {
-                map[kv[0].trim()] = kv[1].trim()
-            }
+            if (kv.size == 2) map[kv[0].trim()] = kv[1].trim()
         }
         return map
     }
 
-    private fun valueOf(fragment: String, key: String): String? {
-        val m = Regex("""(?:^|[\s{,])$key\s*[:=]\s*("[^"]*"|'[^']*'|[^,}]+)""").find(fragment) ?: return null
-        val v = m.groupValues[1].trim()
-        return when {
-            v.length >= 2 && v.startsWith("\"") && v.endsWith("\"") -> v.substring(1, v.length - 1)
-            v.length >= 2 && v.startsWith("'") && v.endsWith("'") -> v.substring(1, v.length - 1)
-            else -> v
-        }.ifEmpty { null }
+    // ===== Share-link parsers =====
+
+    private fun parseShadowsocks(uri: URI, name: String): Node {
+        // ss://base64(method:password)@server:port?params#name
+        // ss://base64(method:password@server:port)?params#name  (legacy SIP002)
+        val userInfo = uri.userInfo ?: return null
+        val (method, password, host, port) = when {
+            userInfo.contains('@') -> { // legacy: method:password@server:port
+                val parts = userInfo.split('@')
+                val cred = try { String(Base64.getDecoder().decode(parts[0]), Charsets.UTF_8) } catch (e: Exception) { return null }
+                val credParts = cred.split(':', limit = 2)
+                val hp = parts[1].split(':', limit = 2)
+                credParts[0] to credParts[1] to hp[0] to hp[1].toIntOrNull() ?: 0
+            }
+            else -> { // standard SIP002: base64(method:password)@server:port
+                val decoded = try { String(Base64.getDecoder().decode(userInfo), Charsets.UTF_8) } catch (e: Exception) { return null }
+                val credParts = decoded.split(':', limit = 2)
+                val hp = (uri.host ?: "").let { h -> if (h.isEmpty()) userInfo.split('@')[0].split(':') else arrayOf(h, uri.port.toString()) }
+                credParts[0] to credParts[1] to hp[0] to hp[1].toIntOrNull() ?: 0
+            }
+        }
+        val qp = parseQuery(uri.rawQuery)
+        return Node(
+            name = name, type = "ss", server = host, port = port,
+            plugin = qp["plugin"],
+            pluginOpts = qp["plugin-opts"],
+            cipher = method, password = password,
+            udp = qp["udp"]?.toBoolean() ?: false,
+            plugin = qp["plugin"], // obfs plugin
+            pluginOpts = qp["plugin-opts"],
+        )
+    }
+
+    private fun parseVmess(uri: URI, name: String): Node {
+        // vmess://base64(json)
+        val b64 = uri.schemeSpecificPart
+        val json = try { String(Base64.getDecoder().decode(b64), Charsets.UTF_8) } catch (e: Exception) { return null }
+        val obj = try { kotlinx.serialization.json.Json.decodeFromString<com.clashedge.android.subscription.VmessConfig>(json) } catch (e: Exception) { return null }
+        return Node(
+            name = name, type = "vmess", server = obj.add, port = obj.port.toIntOrNull() ?: 443,
+            uuid = obj.id, alterId = obj.aid.toIntOrNull() ?: 0,
+            cipher = obj.scy, security = obj.security,
+            tls = obj.tls == "tls", sni = obj.sni, fingerprint = obj.fp,
+            network = obj.net ?: "tcp",
+            wsPath = obj.path, wsHeaders = parseHeaders(obj.host?.let { "Host:$it" }),
+            httpPath = obj.path, httpHeaders = parseHeaders(obj.host?.let { "Host:$it" }),
+        )
+    }
+
+    private fun parseVless(uri: URI, name: String): Node {
+        // vless://uuid@server:port?params#name
+        val qp = parseQuery(uri.rawQuery)
+        return Node(
+            name = name, type = "vless", server = uri.host ?: "", port = uri.port,
+            realityPublicKey = qp["pbk"],
+            realityShortId = qp["sid"],
+            grpcServiceName = qp["serviceName"],
+            uuid = uri.userInfo?.split('@')?.first() ?: "",
+            flow = qp["flow"], security = qp["security"],
+            tls = qp["security"] == "tls" || qp["security"] == "reality",
+            sni = qp["sni"], fingerprint = qp["fp"] ?: qp["client-fingerprint"],
+            network = qp["type"] ?: "tcp",
+            wsPath = qp["path"], wsHeaders = parseHeaders(qp["host"]?.let { "Host:$it" }),
+            // Reality opts
+            // reality-opts are passed as separate params (pbk, sid, spx)
+        )
+    }
+
+    private fun parseTrojan(uri: URI, name: String): Node {
+        // trojan://password@server:port?params#name
+        val qp = parseQuery(uri.rawQuery)
+        return Node(
+            name = name, type = "trojan", server = uri.host ?: "", port = uri.port,
+            skipCertVerify = qp["allowInsecure"] == "1",
+            password = uri.userInfo?.split('@')?.first() ?: "",
+            tls = true,
+            sni = qp["sni"] ?: uri.host,
+            fingerprint = qp["fp"] ?: qp["client-fingerprint"],
+            network = qp["type"] ?: "tcp",
+            wsPath = qp["path"], wsHeaders = parseHeaders(qp["host"]?.let { "Host:$it" }),
+            alpn = parseAlpn(qp["alpn"]),
+            // allowInsecure -> skip-cert-verify
+        )
+    }
+
+    private fun parseHysteria2(uri: URI, name: String): Node {
+        // hysteria2://auth@server:port?params#name
+        val qp = parseQuery(uri.rawQuery)
+        return Node(
+            name = name, type = "hysteria2", server = uri.host ?: "", port = uri.port,
+            skipCertVerify = qp["insecure"] == "1",
+            password = uri.userInfo?.split('@')?.first() ?: "",
+            sni = qp["sni"] ?: uri.host,
+            alpn = parseAlpn(qp["alpn"]),
+            obfs = qp["obfs"],
+            obfsPassword = qp["obfs-password"],
+        )
+    }
+
+    private fun parseTuic(uri: URI, name: String): Node {
+        // tuic://uuid:password@server:port?params#name
+        val userInfo = uri.userInfo ?: return null
+        val (uuid, password) = userInfo.split(':', limit = 2).let { (it[0], it.getOrElse(1) { "" }) }
+        val qp = parseQuery(uri.rawQuery)
+        return Node(
+            name = name, type = "tuic", server = uri.host ?: "", port = uri.port,
+            congestionController = qp["congestion_control"] ?: qp["congestion-controller"],
+            udpRelayMode = qp["udp_relay_mode"] ?: qp["udp-relay-mode"],
+            uuid = uuid, password = password,
+            sni = qp["sni"] ?: uri.host,
+            alpn = parseAlpn(qp["alpn"]),
+            congestionController = qp["congestion_control"] ?: qp["congestion-controller"],
+            udpRelayMode = qp["udp_relay_mode"] ?: qp["udp-relay-mode"],
+        )
+    }
+
+    /** Parse query string into map. */
+    private fun parseQuery(raw: String?): Map<String, String> {
+        if (raw == null || raw.isBlank()) return emptyMap()
+        val map = mutableMapOf<String, String>()
+        for (pair in raw.split('&')) {
+            val kv = pair.split('=', limit = 2)
+            val key = try { URLDecoder.decode(kv[0], "UTF-8") } catch (e: Exception) { kv[0] }
+            val value = if (kv.size == 2) try { URLDecoder.decode(kv[1], "UTF-8") } catch (e: Exception) { kv[1] } else ""
+            map[key] = value
+        }
+        return map
+    }
+
+    /** Deduplicate by name; reserved names get "(node)" suffix to avoid collision with built-in groups. */
+    private fun deduplicate(nodes: List<Node>): List<Node> {
+        val seen = mutableSetOf<String>()
+        val out = mutableListOf<Node>()
+        val reserved = setOf("DIRECT", "REJECT", "FINAL", "PASS", "人工优选", "自动选择", "故障转移", "负载均衡", "Global", "Proxy", "Others")
+        for (n in nodes) {
+            var name = n.name
+            if (seen.contains(name) || reserved.contains(name, ignoreCase = true)) {
+                name = "$name (node)"
+                if (seen.contains(name)) continue // already added the renamed variant
+            }
+            seen.add(name)
+            out.add(n.copy(name = name))
+        }
+        return out
     }
 }
+
+/** Vmess share-link JSON payload (subset we care about). */
+@kotlinx.serialization.Serializable
+private data class VmessConfig(
+    val v: String? = null,
+    val ps: String? = null,
+    val add: String = "",
+    val port: String = "443",
+    val id: String = "",
+    val aid: String = "0",
+    val scy: String = "auto",
+    val net: String? = null,
+    val type: String? = null,
+    val host: String? = null,
+    val path: String? = null,
+    val tls: String? = null,
+    val sni: String? = null,
+    val fp: String? = null,
+    val alpn: String? = null,
+)

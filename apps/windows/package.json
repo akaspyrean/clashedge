@@ -7,6 +7,7 @@
     "predev": "node ../../scripts/windows/stage-dev-sidecar.mjs",
     "build": "vite build",
     "build:check": "vue-tsc --noEmit && vite build",
+    "typecheck": "vue-tsc --noEmit",
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",
@@ -27,7 +28,7 @@
     "@vitejs/plugin-vue": "^6.0.10",
     "@vue/test-utils": "^2.6.0",
     "jsdom": "^31.0.1",
-    "typescript": "~7.0.2",
+    "typescript": "~5.9.3",
     "vite": "^8.4.0",
     "vitest": "^5.1.2",
     "vue-tsc": "^3.3.14"

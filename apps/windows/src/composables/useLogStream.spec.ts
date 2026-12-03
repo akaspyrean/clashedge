@@ -113,3 +113,45 @@ describe("useLogStream", () => {
     expect(api.entries.value[1].message).toBe("plain line");
   });
 });
+
+// ---- P1-4 生命周期竞态回归（验收：卸载后重置、重连可达、幂等守卫）----
+describe("useLogStream lifecycle: reconnect & generation guard", () => {
+  beforeEach(() => {
+    invokeMock.mockClear();
+    Object.keys(handlers).forEach((k) => delete handlers[k]);
+  });
+
+  it("unmount resets connection state so a later connect() re-establishes the stream", async () => {
+    const { api, w } = setup();
+    await flushPromises();
+    expect(invokeMock).toHaveBeenCalledWith("start_log_stream");
+    handlers["log-connected"]?.({} as any);
+    await flushPromises();
+    expect(api.connected.value).toBe(true);
+    w.unmount();
+    expect(invokeMock).toHaveBeenCalledWith("stop_log_stream");
+    // connected must be reset so connect() can restart the stream after unmount
+    expect(api.connected.value).toBe(false);
+    // After unmount, a fresh connect() must re-establish the backend stream
+    invokeMock.mockClear();
+    await api.connect();
+    expect(invokeMock).toHaveBeenCalledWith("start_log_stream");
+    // simulate backend log-connected event for the new generation
+    handlers["log-connected"]?.({} as any);
+    await flushPromises();
+    expect(api.connected.value).toBe(true);
+    w.unmount();
+  });
+
+  it("connect() is a no-op while already connected (idempotent guard)", async () => {
+    const { api } = setup();
+    await flushPromises();
+    handlers["log-connected"]?.({} as any);
+    await flushPromises();
+    expect(api.connected.value).toBe(true);
+    invokeMock.mockClear();
+    await api.connect();
+    expect(invokeMock).not.toHaveBeenCalledWith("start_log_stream");
+    expect(api.connected.value).toBe(true);
+  });
+});

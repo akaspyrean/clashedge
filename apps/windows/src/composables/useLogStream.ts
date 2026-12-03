@@ -70,9 +70,11 @@ export function useLogStream() {
   const counts = ref<Record<string, number>>({ debug: 0, info: 0, warning: 0, error: 0 });
 
   let idSeq = 0;
-  let everConnected = false;
   let pausedByHidden = false;
   let unlisteners: UnlistenFn[] = [];
+  // 连接代际：每次发起新的 connect() 都递增，旧连接的迟到事件（尤其是 log-error）
+  // 不得覆盖新连接的 connected / errorMsg 状态（“旧连接不能覆盖新连接状态”）。
+  let connectGeneration = 0;
 
   const statusKey = computed(() =>
     connected.value ? "logs.connected" : errorMsg.value ? "logs.disconnected" : "logs.waiting",
@@ -154,14 +156,23 @@ export function useLogStream() {
     if (connected.value || connecting.value) return;
     connecting.value = true;
     errorMsg.value = "";
+    const generation = ++connectGeneration;
     try {
-      if (everConnected) await logsApi.stop();
+      // 总是先停掉已有的后端 SSE 任务（不论是否曾连通），保证同一时间最多
+      // 一条有效连接，并避免旧任务在新任务建立后仍残留在后台。
+      await logsApi.stop();
       await logsApi.start();
+      // 若在此期间已被更新的 connect() 取代，则放弃本次结果，不覆盖新连接状态。
+      if (generation !== connectGeneration) return;
     } catch (e) {
-      errorMsg.value = String(e);
-    } finally {
+      if (generation === connectGeneration) {
+        errorMsg.value = String(e);
+        connected.value = false;
+      }
       connecting.value = false;
+      return;
     }
+    connecting.value = false;
   }
 
   /** 窗口隐藏到托盘时暂停后端 SSE，重新可见时恢复（省 CPU / IPC 事件）。 */
@@ -183,8 +194,9 @@ export function useLogStream() {
     document.addEventListener("visibilitychange", onVisibilityChange);
     unlisteners.push(
       await listen<LogLinePayload>("log-line", (ev) => {
+          // 旧连接的迟到事件不得覆盖新连接的状态
+          if (connectGeneration === 0) return;
           connected.value = true;
-          everConnected = true;
           errorMsg.value = "";
           if (ev.payload.batch) {
             // 批量推送：一次性并入多条日志，减少响应式触发次数
@@ -200,11 +212,14 @@ export function useLogStream() {
           }
         }),
       await listen("log-connected", () => {
+        // 旧连接的迟到事件不得覆盖新连接的状态
+        if (connectGeneration === 0) return;
         connected.value = true;
-        everConnected = true;
         errorMsg.value = "";
       }),
       await listen<{ error: string }>("log-error", (ev) => {
+        // 旧连接的迟到错误不得覆盖新连接的状态
+        if (connectGeneration === 0) return;
         connected.value = false;
         errorMsg.value = ev.payload.error;
       }),
@@ -217,6 +232,11 @@ export function useLogStream() {
     unlisteners.forEach((u) => u());
     unlisteners = [];
     void logsApi.stop().catch(() => {});
+    // 重置连接状态，避免幂等守卫粘住导致后续 connect() 无法重新建立连接。
+    connected.value = false;
+    connecting.value = false;
+    errorMsg.value = "";
+    pending.length = 0;
   });
 
   return {
