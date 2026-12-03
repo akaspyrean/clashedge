@@ -64,3 +64,44 @@ const ts = header + nameToIdBlock + "\n\n" + idToNameBlock + "\n\n" + orderBlock
 mkdirSync(dirname(outPath), { recursive: true });
 writeFileSync(outPath, ts, "utf8");
 console.log("product-groups: wrote " + outPath);
+// --- Android drift guard ---------------------------------------------------
+// RuntimeConfigGenerator.kt 手写组名常量必须与 shared/product.json 一致
+// （D4-4 契约的 Android 侧校验）。漂移即失败，防止两端策略组名分叉。
+const ktPath = resolve(
+  root,
+  "apps/android/app/src/main/java/com/clashedge/android/config/RuntimeConfigGenerator.kt",
+);
+const kt = readFileSync(ktPath, "utf8");
+
+const ktConst = (name) => {
+  const m = kt.match(new RegExp(`const\\s+val\\s+${name}\\s*=\\s*"([^"]+)"`));
+  if (!m) {
+    console.error(`product-groups: Android constant ${name} not found in RuntimeConfigGenerator.kt`);
+    process.exit(1);
+  }
+  return m[1];
+};
+
+const expected = {
+  GROUP_LADDER: groups.ladder,
+  GROUP_AI: groups.ai,
+  GROUP_MEDIA: groups.media,
+  GROUP_MANUAL: groups.manual,
+  GROUP_AUTO: groups.auto,
+};
+
+let drifted = false;
+for (const [name, value] of Object.entries(expected)) {
+  const actual = ktConst(name);
+  if (actual !== value) {
+    console.error(
+      `product-groups drift: ${name} is "${actual}" in Android but "${value}" in shared/product.json`,
+    );
+    drifted = true;
+  }
+}
+if (drifted) {
+  console.error("Fix RuntimeConfigGenerator.kt constants to match shared/product.json (the single source).");
+  process.exit(1);
+}
+console.log("product-groups: Android constants match shared/product.json");
