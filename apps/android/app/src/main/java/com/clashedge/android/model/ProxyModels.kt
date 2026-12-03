@@ -62,6 +62,9 @@ data class Node(
     val pluginOpts: String? = null,
     // allowInsecure
     val skipCertVerify: Boolean = false,
+    // Hysteria2 obfuscation
+    val obfs: String? = null,
+    val obfsPassword: String? = null,
 )
 
 @Serializable
