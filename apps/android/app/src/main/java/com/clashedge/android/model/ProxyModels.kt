@@ -49,6 +49,22 @@ data class Node(
     // VMESS
     val alterId: Int? = null,
     val security: String? = null,
+    // TUIC
+    val congestionController: String? = null,
+    val udpRelayMode: String? = null,
+    // Reality
+    val realityPublicKey: String? = null,
+    val realityShortId: String? = null,
+    // gRPC
+    val grpcServiceName: String? = null,
+    // Shadowsocks plugin
+    val plugin: String? = null,
+    val pluginOpts: String? = null,
+    // allowInsecure
+    val skipCertVerify: Boolean = false,
+    // Hysteria2 obfuscation
+    val obfs: String? = null,
+    val obfsPassword: String? = null,
 )
 
 @Serializable

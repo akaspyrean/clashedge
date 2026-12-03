@@ -120,6 +120,7 @@ dependencies {
     implementation(libs.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.snakeyaml)
     // Mihomo Android core (AAR / JNI) — built from source via android-mihomo-aar.yml
     // Place mihomo-core.aar in app/libs/ to enable (auto-detected).
     val mihomoAar = file("libs/mihomo-core.aar")

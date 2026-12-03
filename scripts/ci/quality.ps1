@@ -49,6 +49,12 @@ Invoke-Step 'npm ci' {
   Set-Location $repoRoot
 }
 
+Invoke-Step 'npm run typecheck (Vue/TS type check)' {
+  Set-Location $scaff
+  npm run typecheck
+  Set-Location $repoRoot
+}
+
 Invoke-Step 'cargo fmt --check' {
   Set-Location $srcTauri
   cargo fmt --check
