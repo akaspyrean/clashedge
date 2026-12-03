@@ -13,7 +13,7 @@ dist-ssr/
 *.local
 
 # ---- Rust/Tauri 构建缓存 ----
-# 实际路径在 apps/windows/src-tauri/ 下，由其嵌套 .gitignore 覆盖
+**/target/
 
 # ---- 环境变量与构建诊断 ----
 .env
@@ -26,8 +26,6 @@ Thumbs.db
 desktop.ini
 
 # ---- 打包产物 ----
-# 仅忽略仓库根的 release/（构建产物）；不要写成释放所有深度的 `release/`，
-# 否则会误伤 scripts/release/ 等真实源码目录。
 /release/
 portable-out/
 
@@ -39,6 +37,7 @@ apps/android/local.properties
 apps/android/.idea/
 *.apk
 *.aab
+**/.gradle/
 
 # ---- 构建诊断输出 ----
 cargo-check-out.txt

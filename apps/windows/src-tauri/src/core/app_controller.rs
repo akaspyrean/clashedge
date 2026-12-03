@@ -1019,14 +1019,16 @@ fn failback_probe_candidates(groups: &[serde_json::Value]) -> Vec<String> {
         by_name: &std::collections::HashMap<&str, &serde_json::Value>,
         candidates: &mut Vec<String>,
     ) {
+        use crate::config::model::product_data::{GROUP_AUTO, GROUP_MANUAL};
+
         const NON_NODES: &[&str] = &[
             "DIRECT",
             "REJECT",
             "REJECT-DROP",
             "PASS",
             "COMPATIBLE",
-            "自动优选",
-            "人工优选",
+            GROUP_AUTO,
+            GROUP_MANUAL,
         ];
         const MAX_CANDIDATES: usize = 3;
         let mut current = name;

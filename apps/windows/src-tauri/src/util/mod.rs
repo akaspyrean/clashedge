@@ -15,6 +15,7 @@ pub mod notify;
 pub mod paths;
 pub mod process;
 pub mod region;
+pub mod route_watch;
 pub mod temp;
 pub mod update_status;
 pub mod uri_list;

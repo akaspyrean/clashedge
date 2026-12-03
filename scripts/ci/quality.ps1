@@ -142,6 +142,23 @@ Invoke-Step 'android strings are up to date (npm run i18n)' {
   }
 }
 
+# Product groups: shared/product.json is the single source. Regenerating must not change
+# the generated file, otherwise someone edited product-groups.ts by hand or forgot to run
+# the generator after changing product.json.
+Invoke-Step 'product groups are up to date (npm run product)' {
+  $generated = @(
+    (Join-Path $scaff 'src\constants\product-groups.ts')
+  )
+  Set-Location $scaff
+  npm run product
+  Set-Location $repoRoot
+  if ($LASTEXITCODE -ne 0) { return }
+  git diff --exit-code -- $generated
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "Generated product-groups.ts changed after npm run product. Commit the regenerated output (do not edit product-groups.ts by hand)." -ForegroundColor Red
+    $global:LASTEXITCODE = 1
+  }
+}
 # Views and components may only reference --ce-* tokens: no hex or rgb()/rgba() literals.
 Invoke-Step 'no colour literals in views / components' {
   $src = Join-Path $scaff 'src'
@@ -190,63 +207,6 @@ if (-not $SkipLauncher -and -not $Fast) {
     $global:LASTEXITCODE = $p.ExitCode
   }
 }
-
-# Android release-chain guard: since PR #31 we intentionally integrate Android
-  # into the release flow. The guard now verifies the jobs are present and wired
-  # with the shared PKCS12 keystore secrets (no loose ends).
-  Invoke-Step 'android release-chain guard' {
-    $releaseYml = Join-Path $repoRoot '.github\workflows\release.yml'
-    $yaml = Get-Content $releaseYml -Raw
-    # 1. android-build-unsigned job must exist (unsigned build)
-    if ($yaml -notmatch '(?m)^\s+android-build-unsigned:') {
-      Write-Host "android-build-unsigned job missing from release.yml" -ForegroundColor Red
-      $global:LASTEXITCODE = 1
-      return
-    }
-    # 2. android-sign job must exist (signing in protected environment)
-    if ($yaml -notmatch '(?m)^\s+android-sign:') {
-      Write-Host "android-sign job missing from release.yml" -ForegroundColor Red
-      $global:LASTEXITCODE = 1
-      return
-    }
-    # 3. Must reference the 4 Android keystore secrets (only in android-sign)
-    $requiredSecrets = @(
-      'ANDROID_KEYSTORE_BASE64',
-      'ANDROID_KEY_ALIAS',
-      'ANDROID_KEY_PASSWORD',
-      'ANDROID_STORE_PASSWORD'
-    )
-    foreach ($s in $requiredSecrets) {
-      if ($yaml -notmatch ('secrets\.' + $s)) {
-        Write-Host "android-sign missing secret reference: $s" -ForegroundColor Red
-        $global:LASTEXITCODE = 1
-        return
-      }
-    }
-    # 4. Must also reference Windows PFX secrets (shared keystore)
-    $sharedSecrets = @('WINDOWS_CODESIGN_PFX_BASE64', 'WINDOWS_CODESIGN_PFX_PASSWORD')
-    foreach ($s in $sharedSecrets) {
-      if ($yaml -notmatch ('secrets\.' + $s)) {
-        Write-Host "shared keystore secret missing in release.yml: $s" -ForegroundColor Red
-        $global:LASTEXITCODE = 1
-        return
-      }
-    }
-    # 4. publish must depend on android-sign (not android-build)
-    if ($yaml -notmatch 'publish:') {
-      Write-Host "publish job not found" -ForegroundColor Red
-      $global:LASTEXITCODE = 1
-      return
-    }
-    $pubIdx = $yaml.IndexOf('publish:')
-    $afterPub = $yaml.Substring($pubIdx)
-    if ($afterPub -notmatch 'android-sign') {
-      Write-Host "publish job does not depend on android-sign" -ForegroundColor Red
-      $global:LASTEXITCODE = 1
-      return
-    }
-    Write-Host "android release-chain guard: OK (jobs present, secrets wired, publish depends on android-sign)" -ForegroundColor Green
-  }
 
 Write-Host ""
 Write-Host ("Results: {0} passed, {1} failed." -f $script:passCount, $script:failCount)

@@ -12,7 +12,9 @@
     "tauri": "tauri",
     "test": "vitest run",
     "tokens": "node ../../scripts/tokens/build.mjs",
-    "i18n": "node ../../scripts/i18n/build.mjs"
+    "i18n": "node ../../scripts/i18n/build.mjs",
+    "product": "node ../../scripts/product/build.mjs",
+    "prebuild": "npm run tokens && npm run i18n && npm run product"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

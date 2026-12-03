@@ -155,17 +155,15 @@ push v* tag → quality.ps1（fmt/clippy/test/audit/前端测试/build）
 
 ## 已知债务（有意推迟，非遗忘）
 
-- 控制器仍走回环 TCP（已做：每次启动端口冲突自动改选、随机 secret、`no_proxy`）；Windows 命名管道
-  需要自定义 hyper connector，后续评估。
+- 常规控制器 REST 已走 Windows named pipe（`core/pipe_http.rs` 手写 HTTP/1.1 codec，pipe 名由
+  per-install secret 派生，访问依赖 pipe ACL）；`/logs` 长连接仍走带 secret 的 loopback HTTP。
+  回环 TCP 的端口预检/自动改选逻辑保留作为就绪与日志流探测。
 - 订阅 URL（含 token）仍明文保存在 `profiles/*.yaml` 头注释：DPAPI 加密会破坏"整体迁移到另一台机器"
   这一便携核心卖点，暂缓；需要时应提供"导出时脱敏"。
 - Windows ARM64：`assets.lock.json` 仅 amd64 内核与 wintun。
-- Android 冻结，见 `apps/android/README.md`（订阅导入仍是只留 name/type/server 的骨架）。
-  已完成的 Android 预览修复：主线程 I/O（`ProfileRepository.load/rulesDir` 已移至
-  `Dispatchers.IO`）、ERROR 状态保留（`ProxyCoordinator._lastError` + 生命周期互斥锁）、
-  VPN 自流量豁免（`ClashVpnService.establish` 的 `addDisallowedApplication`）、
-  深色/语言响应式生效（`MainActivity` 观测 `AppSettings`）、日志轮转（`Logger.kt`
-  rename → `.old`）、配置损坏日志记录、Red Light 测试恢复、CI keystore 改临时文件。
+- Android 预览版（APK，随 Release 发布）：换网恢复与订阅状态通知已可用，但 Mihomo 内核
+  AAR/JNI 仍为占位实现，暂无真实代理——订阅导入只留 name/type/server 的骨架；正式版前置条件
+  见 `apps/android/README.md`。跨平台业务核合并完成后，应将 Android 路由层迁到共享 Rust 核。
 - 新增修改状态的功能时，一律加 AppController 方法。**整个 `src/` 里只有 `app_controller.rs`、
   `runtime.rs`（仅在控制器持锁时被调用）、`persistence.rs` 可以直接 `set_config(..)`**，
   由 `main.rs::architecture_guards` 测试强制；崩溃自愈 / 启动恢复这类内部路径用
