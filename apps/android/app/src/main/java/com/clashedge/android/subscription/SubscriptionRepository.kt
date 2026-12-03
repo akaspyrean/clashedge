@@ -95,17 +95,18 @@ class SubscriptionRepository(
     private fun looksLikeBase64(s: String): Boolean {
         val t = s.trim()
         if (t.isEmpty()) return false
-        if (t.contains('
-') && t.lines().size > 5) return false // likely URI list
+        if (t.contains("
+") && t.lines().size > 5) return false // likely URI list
         // Base64 alphabet check (loose)
-        return Regex("^[A-Za-z0-9+/=\s]+$").matches(t) && t.length >= 20
+        return Regex("^[A-Za-z0-9+/=\\s]+$").matches(t) && t.length >= 20
     }
 
     /** Heuristic: contains share-link schemes (ss://, vmess://, etc.). */
     private fun looksLikeUriList(s: String): Boolean {
         val t = s.trim()
-        return Regex("(?i)^(ss|vmess|vless|trojan|hysteria2|tuic)://").matches(t) ||
-               t.lines().any { Regex("(?i)^(ss|vmess|vless|trojan|hysteria2|tuic)://").matches(it.trim()) }
+        val schemeRegex = Regex("(?i)^(ss|vmess|vless|trojan|hysteria2|tuic)://")
+        return schemeRegex.matches(t) ||
+               t.lines().any { schemeRegex.matches(it.trim()) }
     }
 
     /** Parse Base64 blob -> decode -> parse as URI list. */
@@ -124,7 +125,8 @@ class SubscriptionRepository(
         for (line in text.lineSequence()) {
             val uri = line.trim()
             if (uri.isEmpty() || uri.startsWith("#")) continue
-            parseShareLink(uri)?.let { nodes.add(it) }
+            val node = parseShareLink(uri)
+            if (node != null) nodes.add(node)
         }
         return deduplicate(nodes)
     }
@@ -233,97 +235,132 @@ class SubscriptionRepository(
 
     // ===== Share-link parsers =====
 
-    private fun parseShadowsocks(uri: URI, name: String): Node {
+    private fun parseShadowsocks(uri: URI, name: String): Node? {
         // ss://base64(method:password)@server:port?params#name
         // ss://base64(method:password@server:port)?params#name  (legacy SIP002)
         val userInfo = uri.userInfo ?: return null
-        val (method, password, host, port) = when {
-            userInfo.contains('@') -> { // legacy: method:password@server:port
-                val parts = userInfo.split('@')
-                val cred = try { String(Base64.getDecoder().decode(parts[0]), Charsets.UTF_8) } catch (e: Exception) { return null }
-                val credParts = cred.split(':', limit = 2)
-                val hp = parts[1].split(':', limit = 2)
-                credParts[0] to credParts[1] to hp[0] to hp[1].toIntOrNull() ?: 0
-            }
-            else -> { // standard SIP002: base64(method:password)@server:port
-                val decoded = try { String(Base64.getDecoder().decode(userInfo), Charsets.UTF_8) } catch (e: Exception) { return null }
-                val credParts = decoded.split(':', limit = 2)
-                val hp = (uri.host ?: "").let { h -> if (h.isEmpty()) userInfo.split('@')[0].split(':') else arrayOf(h, uri.port.toString()) }
-                credParts[0] to credParts[1] to hp[0] to hp[1].toIntOrNull() ?: 0
-            }
-        }
+        val (method, password, host, port) = parseSsUserInfo(userInfo, uri)
         val qp = parseQuery(uri.rawQuery)
         return Node(
-            name = name, type = "ss", server = host, port = port,
+            name = name,
+            type = "ss",
+            server = host,
+            port = port,
+            cipher = method,
+            password = password,
             plugin = qp["plugin"],
             pluginOpts = qp["plugin-opts"],
-            cipher = method, password = password,
             udp = qp["udp"]?.toBoolean() ?: false,
-            plugin = qp["plugin"], // obfs plugin
-            pluginOpts = qp["plugin-opts"],
         )
     }
 
-    private fun parseVmess(uri: URI, name: String): Node {
+    private fun parseSsUserInfo(userInfo: String, uri: URI): Array<String> {
+        val (credPart, hostPart): Pair<String, Array<String>> = if (userInfo.contains("@")) {
+            val parts = userInfo.split("@")
+            val cred = try { String(Base64.getDecoder().decode(parts[0]), Charsets.UTF_8) } catch (e: Exception) { return arrayOf("", "", "", "0") }
+            val hp = parts[1].split(":", limit = 2).toTypedArray()
+            cred to hp
+        } else {
+            val decoded = try { String(Base64.getDecoder().decode(userInfo), Charsets.UTF_8) } catch (e: Exception) { return arrayOf("", "", "", "0") }
+            val hp = arrayOf(uri.host ?: "", uri.port.toString())
+            decoded to hp
+        }
+        val credParts = credPart.split(":", limit = 2)
+        val method = if (credParts.size >= 1) credParts[0] else ""
+        val password = if (credParts.size >= 2) credParts[1] else ""
+        val hpParts = hostPart
+        val host = if (hpParts.size >= 1) hpParts[0] else ""
+        val portStr = if (hpParts.size >= 2) hpParts[1] else "0"
+        val port = portStr.toIntOrNull() ?: 0
+        return arrayOf(method, password, host, port.toString())
+    }
+
+    private fun parseVmess(uri: URI, name: String): Node? {
         // vmess://base64(json)
         val b64 = uri.schemeSpecificPart
         val json = try { String(Base64.getDecoder().decode(b64), Charsets.UTF_8) } catch (e: Exception) { return null }
         val obj = try { kotlinx.serialization.json.Json.decodeFromString<com.clashedge.android.subscription.VmessConfig>(json) } catch (e: Exception) { return null }
+        val port = obj.port.toIntOrNull() ?: 443
         return Node(
-            name = name, type = "vmess", server = obj.add, port = obj.port.toIntOrNull() ?: 443,
-            uuid = obj.id, alterId = obj.aid.toIntOrNull() ?: 0,
-            cipher = obj.scy, security = obj.security,
-            tls = obj.tls == "tls", sni = obj.sni, fingerprint = obj.fp,
+            name = name,
+            type = "vmess",
+            server = obj.add,
+            port = port,
+            uuid = obj.id,
+            alterId = obj.aid.toIntOrNull() ?: 0,
+            cipher = obj.scy,
+            security = obj.security,
+            tls = obj.tls == "tls",
+            sni = obj.sni,
+            fingerprint = obj.fp,
             network = obj.net ?: "tcp",
-            wsPath = obj.path, wsHeaders = parseHeaders(obj.host?.let { "Host:$it" }),
-            httpPath = obj.path, httpHeaders = parseHeaders(obj.host?.let { "Host:$it" }),
+            wsPath = obj.path,
+            wsHeaders = parseHeaders(obj.host?.let { "Host:$it" }),
+            httpPath = obj.path,
+            httpHeaders = parseHeaders(obj.host?.let { "Host:$it" }),
         )
     }
 
-    private fun parseVless(uri: URI, name: String): Node {
+    private fun parseVless(uri: URI, name: String): Node? {
         // vless://uuid@server:port?params#name
         val qp = parseQuery(uri.rawQuery)
+        val port = uri.port
+        val uuid = uri.userInfo?.split("@")?.first() ?: ""
         return Node(
-            name = name, type = "vless", server = uri.host ?: "", port = uri.port,
+            name = name,
+            type = "vless",
+            server = uri.host ?: "",
+            port = port,
             realityPublicKey = qp["pbk"],
             realityShortId = qp["sid"],
             grpcServiceName = qp["serviceName"],
-            uuid = uri.userInfo?.split('@')?.first() ?: "",
-            flow = qp["flow"], security = qp["security"],
+            uuid = uuid,
+            flow = qp["flow"],
+            security = qp["security"],
             tls = qp["security"] == "tls" || qp["security"] == "reality",
-            sni = qp["sni"], fingerprint = qp["fp"] ?: qp["client-fingerprint"],
-            network = qp["type"] ?: "tcp",
-            wsPath = qp["path"], wsHeaders = parseHeaders(qp["host"]?.let { "Host:$it" }),
-            // Reality opts
-            // reality-opts are passed as separate params (pbk, sid, spx)
-        )
-    }
-
-    private fun parseTrojan(uri: URI, name: String): Node {
-        // trojan://password@server:port?params#name
-        val qp = parseQuery(uri.rawQuery)
-        return Node(
-            name = name, type = "trojan", server = uri.host ?: "", port = uri.port,
-            skipCertVerify = qp["allowInsecure"] == "1",
-            password = uri.userInfo?.split('@')?.first() ?: "",
-            tls = true,
-            sni = qp["sni"] ?: uri.host,
+            sni = qp["sni"],
             fingerprint = qp["fp"] ?: qp["client-fingerprint"],
             network = qp["type"] ?: "tcp",
-            wsPath = qp["path"], wsHeaders = parseHeaders(qp["host"]?.let { "Host:$it" }),
-            alpn = parseAlpn(qp["alpn"]),
-            // allowInsecure -> skip-cert-verify
+            wsPath = qp["path"],
+            wsHeaders = parseHeaders(qp["host"]?.let { "Host:$it" }),
         )
     }
 
-    private fun parseHysteria2(uri: URI, name: String): Node {
+    private fun parseTrojan(uri: URI, name: String): Node? {
+        // trojan://password@server:port?params#name
+        val qp = parseQuery(uri.rawQuery)
+        val port = uri.port
+        val password = uri.userInfo?.split("@")?.first() ?: ""
+        return Node(
+            name = name,
+            type = "trojan",
+            server = uri.host ?: "",
+            port = port,
+            skipCertVerify = qp["allowInsecure"] == "1",
+            password = password,
+            tls = true,
+            sni = qp["sni"] ?: uri.host ?: "",
+            fingerprint = qp["fp"] ?: qp["client-fingerprint"],
+            network = qp["type"] ?: "tcp",
+            wsPath = qp["path"],
+            wsHeaders = parseHeaders(qp["host"]?.let { "Host:$it" }),
+            alpn = parseAlpn(qp["alpn"]),
+        )
+    }
+
+    private fun parseHysteria2(uri: URI, name: String): Node? {
         // hysteria2://auth@server:port?params#name
         val qp = parseQuery(uri.rawQuery)
+        val port = uri.port
+        val password = uri.userInfo?.split("@")?.first() ?: ""
         return Node(
-            name = name, type = "hysteria2", server = uri.host ?: "", port = uri.port,
+            name = name,
+            type = "hysteria2",
+            server = uri.host ?: "",
+            port = port,
             skipCertVerify = qp["insecure"] == "1",
-            password = uri.userInfo?.split('@')?.first() ?: "",
-            sni = qp["sni"] ?: uri.host,
+            password = password,
+            sni = qp["sni"] ?: uri.host ?: "",
             alpn = parseAlpn(qp["alpn"]),
             obfs = qp["obfs"],
             obfsPassword = qp["obfs-password"],
@@ -333,17 +370,22 @@ class SubscriptionRepository(
     private fun parseTuic(uri: URI, name: String): Node {
         // tuic://uuid:password@server:port?params#name
         val userInfo = uri.userInfo ?: return null
-        val (uuid, password) = userInfo.split(':', limit = 2).let { (it[0], it.getOrElse(1) { "" }) }
+        val parts = userInfo.split(":", limit = 2)
+        val uuid = parts[0]
+        val password = if (parts.size >= 2) parts[1] else ""
         val qp = parseQuery(uri.rawQuery)
+        val port = uri.port
         return Node(
-            name = name, type = "tuic", server = uri.host ?: "", port = uri.port,
+            name = name,
+            type = "tuic",
+            server = uri.host ?: "",
+            port = port,
+            uuid = uuid,
+            password = password,
             congestionController = qp["congestion_control"] ?: qp["congestion-controller"],
             udpRelayMode = qp["udp_relay_mode"] ?: qp["udp-relay-mode"],
-            uuid = uuid, password = password,
-            sni = qp["sni"] ?: uri.host,
+            sni = qp["sni"] ?: uri.host ?: "",
             alpn = parseAlpn(qp["alpn"]),
-            congestionController = qp["congestion_control"] ?: qp["congestion-controller"],
-            udpRelayMode = qp["udp_relay_mode"] ?: qp["udp-relay-mode"],
         )
     }
 
@@ -351,8 +393,8 @@ class SubscriptionRepository(
     private fun parseQuery(raw: String?): Map<String, String> {
         if (raw == null || raw.isBlank()) return emptyMap()
         val map = mutableMapOf<String, String>()
-        for (pair in raw.split('&')) {
-            val kv = pair.split('=', limit = 2)
+        for (pair in raw.split("&")) {
+            val kv = pair.split("=", limit = 2)
             val key = try { URLDecoder.decode(kv[0], "UTF-8") } catch (e: Exception) { kv[0] }
             val value = if (kv.size == 2) try { URLDecoder.decode(kv[1], "UTF-8") } catch (e: Exception) { kv[1] } else ""
             map[key] = value
@@ -367,7 +409,8 @@ class SubscriptionRepository(
         val reserved = setOf("DIRECT", "REJECT", "FINAL", "PASS", "人工优选", "自动选择", "故障转移", "负载均衡", "Global", "Proxy", "Others")
         for (n in nodes) {
             var name = n.name
-            if (seen.contains(name) || reserved.contains(name, ignoreCase = true)) {
+            val isReserved = reserved.any { it.equals(name, ignoreCase = true) }
+            if (seen.contains(name) || isReserved) {
                 name = "$name (node)"
                 if (seen.contains(name)) continue // already added the renamed variant
             }
