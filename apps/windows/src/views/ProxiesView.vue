@@ -81,7 +81,7 @@ const availableRegions = computed(() => {
   const regions = g.regions ?? {};
   const counts: Record<string, number> = {};
   for (const name of groupNodes.value) {
-    if (name === "DIRECT" || name === "REJECT" || name === "自动优选" || name === "人工优选") continue;
+    if (name === "DIRECT" || name === "REJECT" || ["manual", "auto"].includes(resolveGroupId(name))) continue;
     const r = regions[name] || "其它";
     counts[r] = (counts[r] || 0) + 1;
   }
@@ -118,7 +118,7 @@ const tiles = computed(() => {
     .filter((n) => (q ? n.toLowerCase().includes(q) : true))
     .filter((n) => {
       if (selectedRegion.value === "ALL") return true;
-      if (n === "DIRECT" || n === "REJECT" || n === "自动优选" || n === "人工优选") return true;
+      if (n === "DIRECT" || n === "REJECT" || ["manual", "auto"].includes(resolveGroupId(n))) return true;
       const r = regions[n] || "其它";
       return r === selectedRegion.value;
     })

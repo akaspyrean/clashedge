@@ -499,12 +499,10 @@ fn default_dns_fake_ip_filter() -> Vec<String> {
         "+.local".to_string(),
         "+.home.arpa".to_string(),
         "localhost.ptlogin2.qq.com".to_string(),
+        // `+.domain` already covers the apex and all subdomains in mihomo;
+        // `*.domain` and bare `domain` duplicates are redundant.
         "+.msftconnecttest.com".to_string(),
         "+.msftncsi.com".to_string(),
-        "msftconnecttest.com".to_string(),
-        "msftncsi.com".to_string(),
-        "*.msftconnecttest.com".to_string(),
-        "*.msftncsi.com".to_string(),
         "time.*.com".to_string(),
         "time.*.gov".to_string(),
         "pool.ntp.org".to_string(),
@@ -743,13 +741,9 @@ pub fn migrate_tun_and_dns(config: &mut Config) -> bool {
         config.tun.dns_hijack = default_dns_hijack();
         changed = true;
     }
-    const REQUIRED_FAKE_IP_FILTER: &[&str] = &[
-        "+.msftconnecttest.com",
-        "+.msftncsi.com",
-        "msftconnecttest.com",
-        "msftncsi.com",
-        "stun.*",
-    ];
+    // `+.domain` covers apex + all subdomains in mihomo, matching
+    // default_dns_fake_ip_filter; bare duplicates are never re-added.
+    const REQUIRED_FAKE_IP_FILTER: &[&str] = &["+.msftconnecttest.com", "+.msftncsi.com", "stun.*"];
     for domain in REQUIRED_FAKE_IP_FILTER {
         if !config.dns.fake_ip_filter.iter().any(|d| d == domain) {
             config.dns.fake_ip_filter.push(domain.to_string());

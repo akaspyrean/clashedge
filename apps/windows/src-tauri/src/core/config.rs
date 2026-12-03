@@ -400,14 +400,14 @@ pub fn build_runtime_config(
                     continue;
                 };
 
-                if gname == "自动优选" {
+                if gname == crate::config::model::product_data::GROUP_AUTO {
                     if let Some(plist) = gmap.get_mut("proxies").and_then(|p| p.as_sequence_mut()) {
                         plist.clear();
                         for n in &node_names {
                             plist.push(serde_norway::Value::from(n.clone()));
                         }
                     }
-                } else if gname == "人工优选" {
+                } else if gname == crate::config::model::product_data::GROUP_MANUAL {
                     // 全部有效节点扁平注入：纯手动选择，不含自动组引用。
                     if let Some(plist) = gmap.get_mut("proxies").and_then(|p| p.as_sequence_mut()) {
                         plist.clear();
@@ -415,8 +415,12 @@ pub fn build_runtime_config(
                             plist.push(serde_norway::Value::from(n.clone()));
                         }
                     }
-                } else if matches!(gname.as_str(), "扶梯出行" | "人工智能" | "影音视听")
-                {
+                } else if matches!(
+                    gname.as_str(),
+                    crate::config::model::product_data::GROUP_LADDER
+                        | crate::config::model::product_data::GROUP_AI
+                        | crate::config::model::product_data::GROUP_MEDIA
+                ) {
                     // 解耦非叶子分流策略组：保留原有选项，同时追加全部节点供独立直选，实现分流隔离
                     if let Some(plist) = gmap.get_mut("proxies").and_then(|p| p.as_sequence_mut()) {
                         for n in &node_names {
@@ -454,7 +458,7 @@ pub fn build_runtime_config(
         else {
             continue;
         };
-        if gname == "自动优选" {
+        if gname == crate::config::model::product_data::GROUP_AUTO {
             let is_empty = gmap
                 .get("proxies")
                 .and_then(|p| p.as_sequence())
@@ -468,7 +472,7 @@ pub fn build_runtime_config(
     if drop_auto_group {
         groups.retain(|g| {
             let name = g.get("name").and_then(|n| n.as_str()).unwrap_or("");
-            if name == "自动优选" {
+            if name == crate::config::model::product_data::GROUP_AUTO {
                 return false;
             }
             true
@@ -478,7 +482,8 @@ pub fn build_runtime_config(
                 continue;
             };
             if let Some(plist) = gmap.get_mut("proxies").and_then(|p| p.as_sequence_mut()) {
-                plist.retain(|v| v.as_str() != Some("自动优选"));
+                plist
+                    .retain(|v| v.as_str() != Some(crate::config::model::product_data::GROUP_AUTO));
             }
             let Some(gname) = gmap
                 .get("name")
@@ -487,7 +492,7 @@ pub fn build_runtime_config(
             else {
                 continue;
             };
-            if gname == "人工优选" {
+            if gname == crate::config::model::product_data::GROUP_MANUAL {
                 let is_empty = gmap
                     .get("proxies")
                     .and_then(|p| p.as_sequence())

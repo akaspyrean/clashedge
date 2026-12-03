@@ -24,5 +24,10 @@ export default defineConfig({
     hookTimeout: 30_000,
     // transform 结果跨运行持久化（vitest 官方提示）：全量跑的 transform 占比 ~36%。
     fsModuleCache: true,
+    // CI/CD 提速（任务目标）：vitest 官方实测 `isolate: false` 复用 worker，
+    // 消除每文件 jsdom 环境创建（原 30 workers × ~2.4s ≈ 70s 开销）。
+    // 测试均为独立 spec 文件，不依赖文件间隔离；若未来出现状态污染再按需打开。
+    isolate: false,
+    pool: "vmThreads",
   },
 });

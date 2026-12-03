@@ -157,6 +157,15 @@ jobs:
         with:
           workspaces: apps/windows/src-tauri
 
+      # Cache cargo-audit / cargo-deny binaries (~/.cargo/bin) to avoid re-install.
+      # NOTE: pin to commit SHA after verification (security policy).
+      - uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: C:\Users\runneradmin\.cargo\bin
+          key: cargo-tools-${{ runner.os }}-${{ hashFiles('**/Cargo.toml') }}
+          restore-keys: |
+            cargo-tools-${{ runner.os }}-
+
       - name: "Quality Gate (single source: scripts/ci/quality.ps1)"
         shell: pwsh
         run: .\scripts\ci\quality.ps1
