@@ -27,7 +27,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot   = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $scaff      = Join-Path $repoRoot 'apps\windows'
 $srcTauri  = Join-Path $scaff 'src-tauri'
-$coreManifest = Join-Path $repoRoot 'crates\edge-core\Cargo.toml'
+$coreManifest = Join-Path $repoRoot 'crates\clashedge-core\Cargo.toml'
 
 $script:passCount = 0
 $script:failCount = 0
@@ -89,19 +89,19 @@ Invoke-Step 'cargo test' {
 # The platform-independent core is a separate package (not a Cargo workspace
 # member), so the Windows commands above do not cover it. Run the same gates
 # from src-tauri's directory so the pinned MSVC toolchain applies.
-Invoke-Step 'edge-core cargo fmt --check' {
+Invoke-Step 'clashedge-core cargo fmt --check' {
   Set-Location $srcTauri
   cargo fmt --manifest-path $coreManifest --check
   Set-Location $repoRoot
 }
 
-Invoke-Step 'edge-core cargo clippy (-D warnings)' {
+Invoke-Step 'clashedge-core cargo clippy (-D warnings)' {
   Set-Location $srcTauri
   cargo clippy --manifest-path $coreManifest --all-targets -- -D warnings
   Set-Location $repoRoot
 }
 
-Invoke-Step 'edge-core cargo test' {
+Invoke-Step 'clashedge-core cargo test' {
   Set-Location $srcTauri
   cargo test --manifest-path $coreManifest --all-targets
   Set-Location $repoRoot
@@ -110,7 +110,7 @@ Invoke-Step 'edge-core cargo test' {
 # Portability guard: the shared core must keep compiling for mobile targets.
 # This catches accidental desktop/Windows-only dependencies before the Android
 # shell starts consuming the crate.
-Invoke-Step 'edge-core cross-compiles for Android (aarch64)' {
+Invoke-Step 'clashedge-core cross-compiles for Android (aarch64)' {
   Set-Location $srcTauri
   $target = 'aarch64-linux-android'
   if ((rustup target list --installed) -notcontains $target) {

@@ -158,7 +158,7 @@ jobs:
         with:
           workspaces: |
             apps/windows/src-tauri
-            crates/edge-core
+            crates/clashedge-core
 
       # Cache cargo-audit / cargo-deny binaries (~/.cargo/bin) to avoid re-install.
       # NOTE: pin to commit SHA after verification (security policy).

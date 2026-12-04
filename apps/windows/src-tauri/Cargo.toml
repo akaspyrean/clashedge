@@ -37,7 +37,7 @@ tauri-plugin-notification = "2"
 
 # 平台无关业务核（订阅解析 / 节点归一化 / profile 头协议）：壳层经 path 依赖消费。
 # Windows、Android、iOS 必须绑定同一实现，禁止在平台层复制业务规则。
-edge-core = { path = "../../../crates/edge-core", version = "0.1.0" }
+clashedge-core = { path = "../../../crates/clashedge-core", version = "0.1.0" }
 
 serde = { version = "1", features = ["derive"] }
 serde_norway = "0.9"
