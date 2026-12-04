@@ -18,6 +18,8 @@ pub mod region;
 pub mod route_watch;
 pub mod temp;
 pub mod update_status;
-pub mod uri_list;
+// 分享链接 / Base64 订阅解析已迁至平台无关核 edge-core；保留
+// `crate::util::uri_list::*` 路径，调用方与测试无需感知物理位置。
+pub use edge_core::uri_list;
 
 pub use error::Error;

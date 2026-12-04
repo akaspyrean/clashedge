@@ -34,6 +34,11 @@ tauri-plugin-notification = "2"
 # release 二进制中不必要的调试/攻击面。
 
 # Notifications support subscription expiry / traffic-quota warnings; shell / fs / clipboard / opener remain unused.
+
+# 平台无关业务核（订阅解析 / 节点归一化 / profile 头协议）：壳层经 path 依赖消费。
+# Windows、Android、iOS 必须绑定同一实现，禁止在平台层复制业务规则。
+edge-core = { path = "../../../crates/edge-core", version = "0.1.0" }
+
 serde = { version = "1", features = ["derive"] }
 serde_norway = "0.9"
 serde_json = "1"
@@ -82,3 +87,13 @@ regex = "1"
 # 名称推断不出地区时的兜底：用节点 server 的 IP 查本地 Data/Country.mmdb
 # （匿名节点名如 JMS-1416430@c37s1... 本身不含国家信息）。
 maxminddb = "0.33.0"
+
+# Release is shipped as a portable single executable: trade compile time for a
+# smaller, faster binary. Thin LTO keeps incremental release builds practical
+# while still removing most cross-crate dead code; stripping removes symbols
+# that are useless in production (and shrink the portable ZIP).
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = "s"
+strip = "symbols"

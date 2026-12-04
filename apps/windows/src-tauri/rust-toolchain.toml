@@ -2,5 +2,9 @@
 # are reproducible (a floating "stable" lets new lints break the gate at random).
 # Bump deliberately together with a clippy/fmt pass.
 [toolchain]
-channel = "1.97.1"
+# Pin the host as well as the version. A bare "1.97.1" resolves to the machine's
+# default host (GNU on some Windows setups); Tauri's resource compiler then
+# fails on repository paths containing spaces. The Windows product is built and
+# shipped with MSVC, so make that explicit and reproducible.
+channel = "1.97.1-x86_64-pc-windows-msvc"
 components = ["clippy", "rustfmt"]

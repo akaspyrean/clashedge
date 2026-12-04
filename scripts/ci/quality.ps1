@@ -16,7 +16,10 @@
 param(
   [switch]$SkipCargoAudit,
   [switch]$SkipLauncher,
-  [switch]$Fast
+  [switch]$Fast,
+  # CI 的 build job 已经拿到 lint-test 的全部通过结果；它只需要验证
+  # 发布构建与安装包，不再重复 fmt/clippy/test/typecheck。
+  [switch]$BuildOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,6 +27,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot   = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $scaff      = Join-Path $repoRoot 'apps\windows'
 $srcTauri  = Join-Path $scaff 'src-tauri'
+$coreManifest = Join-Path $repoRoot 'crates\edge-core\Cargo.toml'
 
 $script:passCount = 0
 $script:failCount = 0
@@ -43,11 +47,20 @@ function Invoke-Step {
   $script:passCount++
 }
 
+if ($BuildOnly -and $Fast) {
+  throw '-BuildOnly and -Fast are mutually exclusive.'
+}
+
 Invoke-Step 'npm ci' {
   Set-Location $scaff
   npm ci
   Set-Location $repoRoot
 }
+
+# Everything below is verified once by the lint-test job. The build job only
+# repeats the artifact-producing steps (npm build / launcher), so CI no longer
+# runs the same fmt/clippy/test/typecheck suite twice on every push.
+if (-not $BuildOnly) {
 
 Invoke-Step 'npm run typecheck (Vue/TS type check)' {
   Set-Location $scaff
@@ -73,27 +86,25 @@ Invoke-Step 'cargo test' {
   Set-Location $repoRoot
 }
 
-if (-not $SkipCargoAudit -and -not $Fast) {
-  Invoke-Step 'cargo audit (known vulnerabilities)' {
-    Set-Location $srcTauri
-    # Install only when missing (a fresh `cargo install` on every run costs minutes).
-    if (-not (Get-Command cargo-audit -ErrorAction SilentlyContinue)) {
-      cargo install cargo-audit --locked
-    }
-    if ($LASTEXITCODE -eq 0) { cargo audit }
-    Set-Location $repoRoot
-  }
+# The platform-independent core is a separate package (not a Cargo workspace
+# member), so the Windows commands above do not cover it. Run the same gates
+# from src-tauri's directory so the pinned MSVC toolchain applies.
+Invoke-Step 'edge-core cargo fmt --check' {
+  Set-Location $srcTauri
+  cargo fmt --manifest-path $coreManifest --check
+  Set-Location $repoRoot
 }
 
-if (-not $SkipCargoAudit -and -not $Fast) {
-  Invoke-Step 'cargo deny (licenses / bans / sources)' {
-    Set-Location $srcTauri
-    if (-not (Get-Command cargo-deny -ErrorAction SilentlyContinue)) {
-      cargo install cargo-deny --locked
-    }
-    if ($LASTEXITCODE -eq 0) { cargo deny check licenses bans sources }
-    Set-Location $repoRoot
-  }
+Invoke-Step 'edge-core cargo clippy (-D warnings)' {
+  Set-Location $srcTauri
+  cargo clippy --manifest-path $coreManifest --all-targets -- -D warnings
+  Set-Location $repoRoot
+}
+
+Invoke-Step 'edge-core cargo test' {
+  Set-Location $srcTauri
+  cargo test --manifest-path $coreManifest --all-targets
+  Set-Location $repoRoot
 }
 
 Invoke-Step 'npm audit (critical only — temporary until picomatch 4.0.8)' {
@@ -176,6 +187,34 @@ Invoke-Step 'npm test (Vitest unit + component tests)' {
   Set-Location $scaff
   npm test
   Set-Location $repoRoot
+}
+
+} # end of lint-test-only checks
+
+# Dependency advisories are intentionally absent from the fast PR gate (tool
+# install cost), but both the full local/release gate and the CI build job must
+# still run them. -Fast skips; -BuildOnly runs them.
+if (-not $SkipCargoAudit -and -not $Fast) {
+  Invoke-Step 'cargo audit (known vulnerabilities)' {
+    Set-Location $srcTauri
+    # Install only when missing (a fresh `cargo install` on every run costs minutes).
+    if (-not (Get-Command cargo-audit -ErrorAction SilentlyContinue)) {
+      cargo install cargo-audit --locked
+    }
+    if ($LASTEXITCODE -eq 0) { cargo audit }
+    Set-Location $repoRoot
+  }
+}
+
+if (-not $SkipCargoAudit -and -not $Fast) {
+  Invoke-Step 'cargo deny (licenses / bans / sources)' {
+    Set-Location $srcTauri
+    if (-not (Get-Command cargo-deny -ErrorAction SilentlyContinue)) {
+      cargo install cargo-deny --locked
+    }
+    if ($LASTEXITCODE -eq 0) { cargo deny check licenses bans sources }
+    Set-Location $repoRoot
+  }
 }
 
 if (-not $Fast) {
