@@ -59,7 +59,7 @@ object Logger {
                 if (oldFile.exists()) oldFile.delete()
                 file.renameTo(oldFile)
             }
-            val line = "[${fmt.get().format(Date())}] [$level] $message${System.lineSeparator()}"
+            val line = "[${requireNotNull(fmt.get()).format(Date())}] [$level] $message${System.lineSeparator()}"
             file.appendText(line)
         } catch (t: Throwable) {
             android.util.Log.w(TAG, "log write failed", t)

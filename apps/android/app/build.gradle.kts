@@ -99,7 +99,6 @@ android {
 testOptions {
     unitTests.all {
         it.systemProperty("clashedge.repoRoot", rootProject.projectDir.parentFile.parentFile.absolutePath)
-        // The red-light drift test (SubscriptionGoldenTest) is @Ignore'd for now.
     }
 }
 }

@@ -36,7 +36,7 @@ class ClashEdgeApp : Application() {
         super.onCreate()
         Logger.init(this)
         appConfig = AppConfigStore(this)
-        subscriptions = SubscriptionRepository(this, appConfig)
+        subscriptions = SubscriptionRepository(this)
         profiles = ProfileRepository(this, subscriptions, appConfig)
         coordinator = ProxyCoordinator(this, appConfig, profiles)
         // Load profiles off the main thread
