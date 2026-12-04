@@ -89,7 +89,9 @@ jobs:
           # PackageManager (sing-tun reads /data/system/packages.xml, which
           # modern Android denies to apps) and whose path safety check rejects
           # the app's rule-provider files.
-          gomobile bind -v -target=android -androidapi ${ANDROID_API} \
+          # Only arm + arm64: real devices. x86/x86_64 are emulator-only and
+          # would double the AAR size (and the APK via a universal build).
+          gomobile bind -v -target=android/arm,android/arm64 -androidapi ${ANDROID_API} \
             -tags cmfa \
             -o mihomo-core.aar \
             .
