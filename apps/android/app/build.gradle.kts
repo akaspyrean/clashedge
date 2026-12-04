@@ -87,6 +87,18 @@ android {
         kotlinCompilerExtensionVersion = libs.versions.composeCompiler.get()
     }
 
+    // gomobile 的 libgojni.so 每个 ABI 约 80MB；四个 ABI 全打包会把 universal APK
+    // 撑到 360MB。真实设备只有 arm64-v8a / armeabi-v7a 两种，改为按 ABI 拆分产出，
+    // universalApk=false 确保不再生成包含全部 .so 的巨型 APK。
+    splits {
+        abi {
+            enable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            universalApk = false
+        }
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

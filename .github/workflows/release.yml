@@ -2,7 +2,7 @@ name: Release
 
 # Releases are tag-driven only: pushing a v* tag is the single release trigger.
 # Tag immutability is enforced by the repository's GitHub Rulesets (immutable
-# tags for v*), not by custom scripts — a pushed tag can never be moved or
+# tags for v*), not by custom scripts 闂?a pushed tag can never be moved or
 # re-pointed.
 #
 # A release is not cut by pushing a tag: the tag is created by the `publish`
@@ -13,7 +13,7 @@ name: Release
 # Pre-release semantics: SemVer tags with a hyphen suffix (v1.2.3-beta.1,
 # v1.2.3-rc.1, ...) are published with `gh release create --prerelease`. The
 # client updater reads `releases/latest/download/portable-manifest.json`, and
-# GitHub's `/releases/latest` only follows non-prerelease releases — so a beta
+# GitHub's `/releases/latest` only follows non-prerelease releases 闂?so a beta
 # tag must never become "Latest", otherwise every stable client would be
 # offered a beta.
 #
@@ -31,7 +31,7 @@ on:
   # Primary release flow: run this workflow from the Actions UI and type
   # a v* tag (e.g. v0.2.0). The tag is created by the `publish` job once
   # every build/sign/verify step succeeded; this manual input is the ONLY
-  # way the release version is controlled — no source file needs to be bumped.
+  # way the release version is controlled 闂?no source file needs to be bumped.
   workflow_dispatch:
     inputs:
       tag:
@@ -320,7 +320,7 @@ jobs:
           CLASHEDGE_UPDATE_PUBKEY: ${{ secrets.CLASHEDGE_UPDATE_PUBKEY }}
         run: |
           if ([string]::IsNullOrEmpty($env:CLASHEDGE_UPDATE_PUBKEY)) {
-            throw "CLASHEDGE_UPDATE_PUBKEY is not set — client cannot verify manifests without the embedded public key"
+            throw "CLASHEDGE_UPDATE_PUBKEY is not set 闂?client cannot verify manifests without the embedded public key"
           }
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -462,31 +462,40 @@ jobs:
         run: |
           set -e
           AAPT2="$ANDROID_HOME/build-tools/34.0.0/aapt2"
-          APK="apps/android/app/build/outputs/apk/release/app-release-unsigned.apk"
-          test -f "$APK" || { echo "APK not found: $APK"; exit 1; }
-          # A signed APK without the gomobile JNI library is not a functional VPN client.
-          unzip -Z1 "$APK" | grep -Eq '^lib/[^/]+/libgojni\.so$' || {
-            echo 'FATAL: APK does not contain libgojni.so'; exit 1;
-          }
-          "$AAPT2" dump badging "$APK" | head -1
+          APKDIR="apps/android/app/build/outputs/apk/release"
+          # ABI splits produce one APK per ABI; every one must carry libgojni.so
+          # or the resulting APK is not a functional VPN client.
+          shopt -s nullglob
+          APKs=("$APKDIR"/app-*-release-unsigned.apk)
+          if [ "${#APKs[@]}" -eq 0 ]; then echo "APK not found in $APKDIR"; exit 1; fi
+          for APK in "${APKs[@]}"; do
+            unzip -Z1 "$APK" | grep -Eq '^lib/[^/]+/libgojni\.so$' || {
+              echo "FATAL: $APK does not contain libgojni.so"; exit 1;
+            }
+            echo "  ok: $(basename "$APK") ($("$AAPT2" dump badging "$APK" | head -1))"
+          done
 
       - name: Rename and stage unsigned Android artifact
         run: |
           set -e
           ver="${{ needs.prepare.outputs.version }}"
-          src="apps/android/app/build/outputs/apk/release/app-release-unsigned.apk"
-          dst="ClashEdge-android-$ver-unsigned.apk"
-          cp "$src" "$dst"
-          sha256sum "$dst" | awk '{print $1}' > "$dst.sha256"
-          echo "APK (unsigned): $dst ($(du -h "$dst" | cut -f1))"
+          APKDIR="apps/android/app/build/outputs/apk/release"
+          shopt -s nullglob
+          for src in "$APKDIR"/app-*-release-unsigned.apk; do
+            abi=$(basename "$src" | sed -E 's/^app-(.+)-release-unsigned\.apk$/\1/')
+            dst="ClashEdge-android-$ver-$abi-unsigned.apk"
+            cp "$src" "$dst"
+            sha256sum "$dst" | awk '{print $1}' > "$dst.sha256"
+            echo "APK (unsigned): $dst ($(du -h "$dst" | cut -f1))"
+          done
 
       - name: Upload unsigned Android artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-release-unsigned
           path: |
-            ClashEdge-android-${{ needs.prepare.outputs.version }}-unsigned.apk
-            ClashEdge-android-${{ needs.prepare.outputs.version }}-unsigned.apk.sha256
+            ClashEdge-android-${{ needs.prepare.outputs.version }}-*-unsigned.apk
+            ClashEdge-android-${{ needs.prepare.outputs.version }}-*-unsigned.apk.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -524,42 +533,55 @@ jobs:
           set -e
           ver="${{ needs.prepare.outputs.version }}"
           cd release
-          UNSIGNED="ClashEdge-android-$ver-unsigned.apk"
-          SIGNED="ClashEdge-android-$ver.apk"
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > keystore.jks
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign --ks keystore.jks --ks-pass env:ANDROID_STORE_PASSWORD \
-            --ks-key-alias "$ANDROID_KEY_ALIAS" --key-pass env:ANDROID_KEY_PASSWORD \
-            --out "$SIGNED" "$UNSIGNED"
-          echo "Signed APK: $SIGNED"
+          shopt -s nullglob
+          UNSIGNED_APKS=(ClashEdge-android-$ver-*-unsigned.apk)
+          if [ "${#UNSIGNED_APKS[@]}" -eq 0 ]; then echo "no unsigned APKs found"; exit 1; fi
+          for UNSIGNED in "${UNSIGNED_APKS[@]}"; do
+            abi=$(basename "$UNSIGNED" | sed -E "s/^ClashEdge-android-$ver-(.+)-unsigned\.apk$/\1/")
+            SIGNED="ClashEdge-android-$ver-$abi.apk"
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign --ks keystore.jks --ks-pass env:ANDROID_STORE_PASSWORD \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" --key-pass env:ANDROID_KEY_PASSWORD \
+              --out "$SIGNED" "$UNSIGNED"
+            echo "Signed APK: $SIGNED"
+          done
 
       - name: Verify APK signature and version
         run: |
           set -e
           ver="${{ needs.prepare.outputs.version }}"
           cd release
-          APK="ClashEdge-android-$ver.apk"
           APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
           AAPT2="$ANDROID_HOME/build-tools/34.0.0/aapt2"
-          test -f "$APK" || { echo "APK not found: $APK"; exit 1; }
-          "$APKSIGNER" verify --print-certs "$APK"
-          "$AAPT2" dump badging "$APK" | head -1
+          shopt -s nullglob
+          SIGNED_APKS=(ClashEdge-android-$ver-*.apk)
+          if [ "${#SIGNED_APKS[@]}" -eq 0 ]; then echo "no signed APKs found"; exit 1; fi
+          for APK in "${SIGNED_APKS[@]}"; do
+            test -f "$APK" || { echo "APK not found: $APK"; exit 1; }
+            "$APKSIGNER" verify --print-certs "$APK"
+            "$AAPT2" dump badging "$APK" | head -1
+          done
 
       - name: Stage signed Android artifact
         run: |
           set -e
           ver="${{ needs.prepare.outputs.version }}"
           cd release
-          src="ClashEdge-android-$ver.apk"
-          sha256sum "$src" | awk '{print $1}' > "$src.sha256"
-          echo "APK (signed): $src ($(du -h "$src" | cut -f1))"
+          shopt -s nullglob
+          SIGNED_APKS=(ClashEdge-android-$ver-*.apk)
+          if [ "${#SIGNED_APKS[@]}" -eq 0 ]; then echo "no signed APKs found"; exit 1; fi
+          for src in "${SIGNED_APKS[@]}"; do
+            sha256sum "$src" | awk '{print $1}' > "$src.sha256"
+            echo "APK (signed): $src ($(du -h "$src" | cut -f1))"
+          done
 
       - name: Upload signed Android artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-release
           path: |
-            release/ClashEdge-android-${{ needs.prepare.outputs.version }}.apk
-            release/ClashEdge-android-${{ needs.prepare.outputs.version }}.apk.sha256
+            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-*.apk
+            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-*.apk.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -632,8 +654,8 @@ jobs:
           if (-not $inner) { throw "inner ClashEdge.exe not found in ZIP" }
           Copy-Item $inner.FullName ".\release\ClashEdge-inner.exe"
 
-      # The tag is created here — only after every upstream build/sign/verify
-      # step succeeded — so a failed release never leaves an immutable tag behind.
+      # The tag is created here 闂?only after every upstream build/sign/verify
+      # step succeeded 闂?so a failed release never leaves an immutable tag behind.
       - name: Create git tag
         shell: bash
         env:
@@ -668,11 +690,11 @@ jobs:
           if ($LASTEXITCODE -eq 0 -and $raw) {
             $existing = $raw | ConvertFrom-Json
             if ($existing.isDraft) {
-              Write-Host "Leftover draft found — deleting and recreating."
+              Write-Host "Leftover draft found 闂?deleting and recreating."
               gh release delete $tag --yes
               if ($LASTEXITCODE -ne 0) { throw "Failed to delete leftover draft release" }
             } else {
-              throw "Release $tag already exists and is published — refusing to overwrite."
+              throw "Release $tag already exists and is published 闂?refusing to overwrite."
             }
           }
           if ($prerelease) {
@@ -713,7 +735,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if ([string]::IsNullOrEmpty($env:TAURI_SIGNING_PRIVATE_KEY)) {
-            throw "TAURI_SIGNING_PRIVATE_KEY is not set — releases must be signed"
+            throw "TAURI_SIGNING_PRIVATE_KEY is not set 闂?releases must be signed"
           }
           node node_modules/@tauri-apps/cli/tauri.js signer sign `
             "..\..\release\portable-manifest.json"
@@ -747,20 +769,21 @@ jobs:
           Remove-Item $exe -Force
 
       # Dry-run check: every file referenced by manifest, signature, SHA256,
-      # attestation and upload must exist with a consistent hash — any mismatch
+      # attestation and upload must exist with a consistent hash 闂?any mismatch
       # fails the release before anything is published.
       - name: Validate release artifacts (dry-run)
         shell: pwsh
         run: |
-          $zip = ".\release\$env:ZIP_NAME"
-          $sha = "$zip.sha256"
-          $manifest = ".\release\portable-manifest.json"
-          $sig = "$manifest.minisig"
           $ver = "${{ needs.prepare.outputs.version }}"
-          $apk = ".\release\ClashEdge-android-$ver.apk"
-          $apkSha = "$apk.sha256"
+          # Per-ABI Android APKs: validate every one that was staged.
+          $apks = Get-ChildItem ".\release\ClashEdge-android-$ver-*.apk" -Name
+          if ($apks.Count -eq 0) { throw "No Android APK found in release/" }
+          $apkShas = $apks | ForEach-Object { "$_.sha256" }
 
-          foreach ($f in @($zip, $sha, $manifest, $sig, $apk, $apkSha)) {
+          $candidates = @($zip, $sha, $manifest, $sig) +
+            ($apks | ForEach-Object { ".\release\$_" }) +
+            ($apkShas | ForEach-Object { ".\release\$_" })
+          foreach ($f in $candidates) {
             if (-not (Test-Path $f)) { throw "Missing release artifact: $f" }
           }
 
@@ -771,11 +794,15 @@ jobs:
             throw "ZIP sha256 file mismatch:`n  file says: $shaFileHash`n  actual:    $actualZipSha"
           }
 
-          $actualApkSha = (Get-FileHash $apk -Algorithm SHA256).Hash.ToLower()
-          $apkShaLine = (Get-Content $apkSha -Raw).Trim()
-          $apkShaFileHash = ($apkShaLine -split '\s+')[0].Trim()
-          if (-not $apkShaFileHash.Equals($actualApkSha, [System.StringComparison]::OrdinalIgnoreCase)) {
-            throw "APK sha256 file mismatch:`n  file says: $apkShaFileHash`n  actual:    $actualApkSha"
+          foreach ($apk in $apks) {
+            $actualApkSha = (Get-FileHash ".\release\$apk" -Algorithm SHA256).Hash.ToLower()
+            $apkShaLine = (Get-Content ".\release\$apk.sha256" -Raw).Trim()
+            $apkShaFileHash = ($apkShaLine -split '\s+')[0].Trim()
+            if (-not $apkShaFileHash.Equals($actualApkSha, [System.StringComparison]::OrdinalIgnoreCase)) {
+              throw "APK sha256 file mismatch:`n  file says: $apkShaFileHash`n  actual:    $actualApkSha"
+            }
+            Write-Host "  apk      : $apk ($([math]::Round((Get-Item ".\release\$apk").Length/1MB,1)) MB)"
+            Write-Host "  apk sha  : $actualApkSha"
           }
 
           $m = Get-Content $manifest -Raw | ConvertFrom-Json
@@ -790,9 +817,6 @@ jobs:
           Write-Host "  sha256   : $actualZipSha"
           Write-Host "  manifest : v$($m.version) -> $($m.url)"
           Write-Host "  signature: $sig"
-          Write-Host "  apk      : $apk ($([math]::Round((Get-Item $apk).Length/1MB,1)) MB)"
-          Write-Host "  apk sha  : $actualApkSha"
-
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -800,8 +824,10 @@ jobs:
             release/ClashEdge-portable-win64.zip
             release/portable-manifest.json
             release/portable-manifest.json.minisig
-            release/ClashEdge-android-${{ needs.prepare.outputs.version }}.apk
-            release/ClashEdge-android-${{ needs.prepare.outputs.version }}.apk.sha256
+            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-arm64-v8a.apk
+            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-arm64-v8a.apk.sha256
+            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-armeabi-v7a.apk
+            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-armeabi-v7a.apk.sha256
 
       - name: Upload release assets
         shell: pwsh
@@ -813,12 +839,17 @@ jobs:
           $manifest = ".\release\portable-manifest.json"
           $sig = "$manifest.minisig"
           $ver = "${{ needs.prepare.outputs.version }}"
-          $apk = ".\release\ClashEdge-android-$ver.apk"
-          $apkSha = "$apk.sha256"
-          foreach ($f in @($zip, $sha, $manifest, $sig, $apk, $apkSha)) {
+          $apks = Get-ChildItem ".\release\ClashEdge-android-$ver-*.apk" -Name
+          if ($apks.Count -eq 0) { throw "No Android APK found in release/" }
+          $upload = @($zip, $sha, $manifest, $sig)
+          foreach ($apk in $apks) {
+            $upload += ".\release\$apk"
+            $upload += ".\release\$apk.sha256"
+          }
+          foreach ($f in $upload) {
             if (-not (Test-Path $f)) { throw "Upload source missing: $f" }
           }
-          gh release upload ${{ needs.prepare.outputs.tag }} $zip $sha $manifest $sig $apk $apkSha --clobber
+          gh release upload ${{ needs.prepare.outputs.tag }} $upload --clobber
 
       - name: Publish release
         shell: pwsh
@@ -859,7 +890,7 @@ jobs:
             $latestView = gh release view $latest --json isPrerelease | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0 -or -not $latestView) { throw "Cannot read latest release $latest" }
             if ($latestView.isPrerelease) {
-              throw "releases/latest points at pre-release $latest — stable clients would be offered a beta"
+              throw "releases/latest points at pre-release $latest 闂?stable clients would be offered a beta"
             }
             Write-Host "releases/latest: $latest (stable)"
           }
