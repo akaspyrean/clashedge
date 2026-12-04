@@ -52,6 +52,12 @@ build/assets/           # prepare.ps1 的缓存与 staging（gitignored）
 Windows 已通过 path 依赖消费该核；Android 仍是 Kotlin 实现，迁移并完成真机验证前
 不得宣称跨平台业务逻辑已统一。
 
+### 命名约定（规划）
+
+跨平台共享 crate 统一使用 `clashedge-` 前缀（如 `clashedge-core`）。当前 `edge-core`
+与 Windows 包名 `clash-edge` 是历史名称；改名会牵动 `Cargo.lock`、CI 缓存 key、发布脚本
+与文档引用，因此放在一次独立的品牌化提交中完成，不与业务修复或功能改动混在一起。
+
 ## Windows 端
 
 前端 Vue 3 + Pinia + Router + vue-i18n + Element Plus；后端 Rust + Tokio + Tauri 2。
