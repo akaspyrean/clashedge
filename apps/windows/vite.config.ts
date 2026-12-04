@@ -42,4 +42,27 @@ export default defineConfig(async () => ({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
+  build: {
+    // Split the two largest, least frequently changing dependency groups out of
+    // the entry chunk. Tauri embeds assets locally, so this is about parse cost
+    // and cache stability rather than network latency.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "element-plus",
+              test: /node_modules[\\/]element-plus[\\/]/,
+              priority: 2,
+            },
+            {
+              name: "vue-vendor",
+              test: /node_modules[\\/](@vue|vue|vue-router|vue-i18n|pinia)[\\/]/,
+              priority: 1,
+            },
+          ],
+        },
+      },
+    },
+  },
 }));

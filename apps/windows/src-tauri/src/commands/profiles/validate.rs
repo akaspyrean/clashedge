@@ -3,12 +3,12 @@
 //! 按协议的必要字段校验（防止字段缺失导致 mihomo 启动失败）。
 
 use crate::util::error::{Error, Result};
+// 节点上限由共享业务核定义：校验与归一化必须使用同一个数字，避免两处漂移。
+use edge_core::normalize::MAX_NODE_COUNT;
 
 // 订阅资源限制
 /// 最大 YAML 内容大小（10 MB 文本）
 const MAX_YAML_CONTENT_BYTES: u64 = 10 * 1024 * 1024;
-/// 最大节点数量
-const MAX_NODE_COUNT: usize = 1000;
 /// 最大节点名称长度
 const MAX_NODE_NAME_LENGTH: usize = 100;
 /// 任意字段值的最大长度（防止异常超长字段）

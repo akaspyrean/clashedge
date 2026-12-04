@@ -19,28 +19,21 @@
 //! 远程 provider 的拉取复用 SSRF 防护的 `fetch::get_direct_first`；本地 file 型
 //! provider 只允许解析应用数据目录内的相对安全路径，拒绝任意绝对路径读取。
 
+use edge_core::normalize::{append_prefixed, MAX_NODE_COUNT};
 use serde_norway::Value;
 use tauri::AppHandle;
 
 use crate::util::error::{Error, Result};
 
-/// 归一化结果：标准节点集 + 过程提示（跳过/失败的原因，供前端与日志反馈）。
-pub struct NormalizedSubscription {
-    pub proxies: Vec<Value>,
-    pub warnings: Vec<String>,
-}
+/// 归一化结果由共享业务核定义，平台壳层不再维护第二份结构。
+pub use edge_core::normalize::NormalizedSubscription;
 
 /// 单次 provider 拉取的最大字节数（防御恶意超大响应）。
 const MAX_PROVIDER_BYTES: u64 = 10 * 1024 * 1024;
-/// 单个订阅允许声明的 proxy-provider 数量上限（防止恶意订阅声明成百上千个
-/// provider，导致应用顺序访问大量远程地址、长时间占住网络）。
-const MAX_PROVIDER_COUNT: usize = 32;
 /// 所有 http provider 拉取的总字节上限（防多个 provider 累加超量）。
 const MAX_TOTAL_PROVIDER_BYTES: u64 = 20 * 1024 * 1024;
 /// 整次归一化的总时间上限（含所有 provider 拉取；防慢速/挂起远程拖垮导入）。
 const TOTAL_NORMALIZE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
-/// 归一化后节点总数上限（与 profiles.rs 的 MAX_NODE_COUNT 对齐）。
-const MAX_NODE_COUNT: usize = 1000;
 
 /// 把订阅内容归一化为标准节点集。
 ///
@@ -82,39 +75,13 @@ pub const RESERVED_NODE_NAMES: &[&str] = &[
 
 /// 节点名是否为保留名（大小写不敏感）。
 pub fn is_reserved_node_name(name: &str) -> bool {
-    let n = name.trim();
-    RESERVED_NODE_NAMES
-        .iter()
-        .any(|r| r.eq_ignore_ascii_case(n))
+    edge_core::normalize::is_reserved_node_name(name, RESERVED_NODE_NAMES)
 }
 
-/// 去重 + 保留名改名 + 数量上限（归一化的统一收尾）。
-fn finalize(mut proxies: Vec<Value>, warnings: Vec<String>) -> Result<NormalizedSubscription> {
-    if proxies.len() > MAX_NODE_COUNT {
-        return Err(Error::Subscription(format!(
-            "Normalized node count {} exceeds limit of {}",
-            proxies.len(),
-            MAX_NODE_COUNT
-        )));
-    }
-    proxies = dedupe_by_name(proxies);
-    let mut warnings = warnings;
-    for node in proxies.iter_mut() {
-        let Some(m) = node.as_mapping_mut() else {
-            continue;
-        };
-        if let Some(Value::String(name)) = m.get("name").cloned() {
-            if is_reserved_node_name(&name) {
-                let renamed = format!("{} (node)", name);
-                warnings.push(format!(
-                    "node '{}' conflicts with a built-in name; renamed to '{}'",
-                    name, renamed
-                ));
-                m.insert(Value::String("name".into()), Value::String(renamed));
-            }
-        }
-    }
-    Ok(NormalizedSubscription { proxies, warnings })
+/// 去重 + 保留名改名 + 数量上限（归一化的统一收尾，规则由 edge-core 实现）。
+fn finalize(proxies: Vec<Value>, warnings: Vec<String>) -> Result<NormalizedSubscription> {
+    edge_core::normalize::finalize(proxies, warnings, RESERVED_NODE_NAMES, MAX_NODE_COUNT)
+        .map_err(|e| Error::Subscription(e.to_string()))
 }
 
 /// 非 YAML 订阅（URI 列表 / Base64）转节点；不是此类格式返回 None。
@@ -227,15 +194,10 @@ async fn normalize_inner(app: &AppHandle, body: &str) -> Result<NormalizedSubscr
     finalize(proxies, warnings)
 }
 
-/// 校验单订阅声明的 proxy-provider 数量上限（纯函数，供运行时与测试共用）。
+/// 校验单订阅声明的 proxy-provider 数量上限（规则由 edge-core 实现）。
 fn validate_provider_count(count: usize) -> Result<()> {
-    if count > MAX_PROVIDER_COUNT {
-        return Err(Error::Subscription(format!(
-            "proxy-providers count {} exceeds limit of {}",
-            count, MAX_PROVIDER_COUNT
-        )));
-    }
-    Ok(())
+    edge_core::normalize::validate_provider_count(count)
+        .map_err(|e| Error::Subscription(e.to_string()))
 }
 
 /// 拉取 http 型 provider 的远端 YAML，抽取其顶层 `proxies`。
@@ -366,76 +328,10 @@ fn expand_file_provider(
         .unwrap_or_default())
 }
 
-/// 把 provider 节点追加进总集，节点名加 `{provider}-` 前缀（mihomo 惯例，防跨 provider 冲突）。
-fn append_prefixed(out: &mut Vec<Value>, provider: &str, nodes: Vec<Value>) {
-    for mut node in nodes {
-        if !provider.is_empty() {
-            if let Some(m) = node.as_mapping_mut() {
-                if let Some(name) = m.get_mut("name") {
-                    let orig = name.as_str().unwrap_or("");
-                    *name = Value::from(format!("{}-{}", provider, orig));
-                }
-            }
-        }
-        out.push(node);
-    }
-}
-
-/// 按 `name` 去重，保留首个出现。
-fn dedupe_by_name(nodes: Vec<Value>) -> Vec<Value> {
-    let mut seen = std::collections::HashSet::new();
-    nodes
-        .into_iter()
-        .filter(|n| {
-            let name = n
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            seen.insert(name)
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn dedupe_keeps_first() {
-        let node = |n: &str| -> Value {
-            serde_norway::from_str(&format!(
-                "name: {}\ntype: ss\nserver: 1.1.1.1\nport: 8388\ncipher: aes-128-gcm\npassword: x\n",
-                n
-            ))
-            .unwrap()
-        };
-        let out = dedupe_by_name(vec![node("a"), node("b"), node("a")]);
-        let names: Vec<&str> = out
-            .iter()
-            .filter_map(|n| n.get("name").and_then(|v| v.as_str()))
-            .collect();
-        assert_eq!(names, vec!["a", "b"]);
-    }
-
-    #[test]
-    fn prefix_provider_nodes() {
-        let node = serde_norway::from_str::<Value>(
-            "name: n1\ntype: ss\nserver: 1.1.1.1\nport: 8388\ncipher: aes-128-gcm\npassword: x\n",
-        )
-        .unwrap();
-        let mut out = Vec::new();
-        append_prefixed(&mut out, "p1", vec![node]);
-        assert_eq!(out[0].get("name").and_then(|v| v.as_str()), Some("p1-n1"));
-    }
-
-    /// 订阅兼容性 fixtures：provider 数量上限边界。
-    #[test]
-    fn validate_provider_count_boundary() {
-        assert!(validate_provider_count(0).is_ok());
-        assert!(validate_provider_count(MAX_PROVIDER_COUNT).is_ok());
-        assert!(validate_provider_count(MAX_PROVIDER_COUNT + 1).is_err());
-    }
+    use edge_core::normalize::MAX_PROVIDER_COUNT;
 
     /// 订阅兼容性 fixtures：混合 provider 的纯解析（inline 展开 + unsupported 记录 +
     /// 需要网络的 http/file 计数），不依赖 AppHandle/网络。

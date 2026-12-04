@@ -15,8 +15,9 @@ ClashEdge 是 **Mihomo 之上的跨平台控制层**：订阅提供节点，Clas
 ## Non-goals
 
 ClashEdge ≠ Mihomo fork、≠ Sub-Store、≠ 规则编辑 IDE、≠ 云同步平台、≠ 插件平台。
-高级用户直接编辑 Mihomo YAML；不为 Android 提前抽象"跨平台公共框架"——
-Windows 是 Rust/Tauri，Android 是 Kotlin/Compose/VpnService，允许重复少量业务代码。
+高级用户直接编辑 Mihomo YAML。平台壳层只负责 UI、权限与生命周期；订阅解析、
+节点归一化、profile 头协议等确定性业务规则必须放在 `crates/edge-core`，
+禁止在 Windows / Android / iOS 各写一份。
 
 ## 仓库结构
 
@@ -25,6 +26,8 @@ assets.lock.json        # 第三方资产（内核/驱动/规则集）的版本/
 apps/
   windows/              # 正式产品：Tauri 2（Rust 后端 + Vue 3 前端）
   android/              # 冻结实验：无真实内核，进入发布链路前须过 apps/android/README 的前置项
+crates/
+  edge-core/            # 平台无关业务核：订阅解码 / 节点归一化 / profile 头协议
 packaging/windows/      # 便携包模板（DefaultData、launcher 源码、Other/Help）
 scripts/
   assets/prepare.ps1    # 下载 → 校验 SHA256 → 缓存 → stage 第三方资产
@@ -34,6 +37,20 @@ scripts/
 tests/                  # 跨语言共享的测试夹具（Rust 测试使用内联 YAML，无需外部文件）
 build/assets/           # prepare.ps1 的缓存与 staging（gitignored）
 ```
+
+## 共享业务核（crates/edge-core）
+
+一个不依赖 Tauri、Windows API 或 UI 的 Rust 库。当前承载：
+
+- `uri_list`：分享链接（ss/vmess/vless/trojan/hysteria2/tuic）与 Base64 订阅解码；
+- `normalize`：节点数量 / provider 数量上限、按名去重、保留名改名；
+- `subscription`：`# subscribe-url` / `-userinfo` / `-etag` / `-last-modified` /
+  `-user-agent` 头部的解析、净化与写回。
+
+边界规则：core 只做确定性纯逻辑，网络、文件、权限、生命周期留在壳层。这样同一份
+订阅在便携导出、Windows 导入与未来移动端之间字节兼容，安全净化规则也只修一处。
+Windows 已通过 path 依赖消费该核；Android 仍是 Kotlin 实现，迁移并完成真机验证前
+不得宣称跨平台业务逻辑已统一。
 
 ## Windows 端
 
@@ -147,8 +164,10 @@ push v* tag → quality.ps1（fmt/clippy/test/audit/前端测试/build）
 
 ## 测试与质量
 
-- `scripts/ci/quality.ps1` 是唯一质量门：cargo fmt/clippy/test、cargo audit、cargo deny
-  （licenses/bans/sources，见 `src-tauri/deny.toml`）、npm audit、Vitest、前端 build；CI（push/PR）与 Release（tag）调用同一份。
+- `scripts/ci/quality.ps1` 是唯一质量门：Windows 壳与 `edge-core` 的 cargo fmt/clippy/test、
+  cargo audit、cargo deny（licenses/bans/sources，见 `src-tauri/deny.toml`）、npm audit、
+  Vitest、前端 build；CI（push/PR）与 Release（tag）调用同一份。CI 的 `build` job 用
+  `-BuildOnly` 只跑产物步骤，不重复 `lint-test` 已通过的检查。
 - Launcher 故障注入测试（`ClashEdge.exe --test-recovery`）纳入 Release：
   5 个 kill 点（pending/verified/swapping/committed/nojournal）必须全部恢复成功。
 - 需要人工观察的场景不进仓库门禁，靠长期实际使用发现。
@@ -163,7 +182,8 @@ push v* tag → quality.ps1（fmt/clippy/test/audit/前端测试/build）
 - Windows ARM64：`assets.lock.json` 仅 amd64 内核与 wintun。
 - Android 预览版（APK，随 Release 发布）：换网恢复与订阅状态通知已可用，但 Mihomo 内核
   AAR/JNI 仍为占位实现，暂无真实代理——订阅导入只留 name/type/server 的骨架；正式版前置条件
-  见 `apps/android/README.md`。跨平台业务核合并完成后，应将 Android 路由层迁到共享 Rust 核。
+  见 `apps/android/README.md`。Windows 已消费 `crates/edge-core`；Android 的 Kotlin
+  订阅解析器仍是重复实现，应在具备 Android 工具链时迁移到共享核并做真机验证。
 - 新增修改状态的功能时，一律加 AppController 方法。**整个 `src/` 里只有 `app_controller.rs`、
   `runtime.rs`（仅在控制器持锁时被调用）、`persistence.rs` 可以直接 `set_config(..)`**，
   由 `main.rs::architecture_guards` 测试强制；崩溃自愈 / 启动恢复这类内部路径用

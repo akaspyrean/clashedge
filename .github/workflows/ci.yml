@@ -1,12 +1,13 @@
 # CI — push/PR 上的质量检查。
 #
-# Two-phase design:
-#   lint-test  — fast gate for every PR and main push (fmt, clippy, test, npm test,
-#                design tokens, colour check, npm audit, android guard).
+# Two-phase design (checks run exactly once per commit):
+#   lint-test  — correctness gate for every PR and main push (fmt, clippy, tests,
+#                npm typecheck/test, generated-file drift, colour check, npm audit).
 #                Skips cargo-audit/deny install, npm build, launcher compile.
-#   build      — full gate for every PR and main push (everything in quality.ps1).
+#   build      — artifact gate: cargo audit/deny, frontend build, launcher compile
+#                and recovery tests. It does NOT repeat the lint-test checks.
 #                Release uses its own quality job (release.yml calls quality.ps1
-#                without -Fast).
+#                without -Fast or -BuildOnly).
 #
 # push 只监听 main；其他分支通过 pull_request 触发，避免同一提交重复跑两遍。
 # concurrency 以事件 + 分支归组；同一分支的新提交会取消旧的 run。
@@ -45,7 +46,9 @@ jobs:
 
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: apps/windows/src-tauri
+          workspaces: |
+            apps/windows/src-tauri
+            crates/edge-core
 
       - name: "Quality Gate (fast: fmt/clippy/test/npm-test/tokens/audit)"
         shell: pwsh
@@ -71,7 +74,9 @@ jobs:
 
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: apps/windows/src-tauri
+          workspaces: |
+            apps/windows/src-tauri
+            crates/edge-core
 
       # Cache cargo-audit / cargo-deny binaries (~/.cargo/bin) to avoid re-install.
       - uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
@@ -81,6 +86,6 @@ jobs:
           restore-keys: |
             cargo-tools-${{ runner.os }}-
 
-      - name: "Quality Gate (full: +cargo-audit/deny/npm-build/launcher)"
+      - name: "Build Gate (cargo-audit/deny + npm build + launcher)"
         shell: pwsh
-        run: .\scripts\ci\quality.ps1
+        run: .\scripts\ci\quality.ps1 -BuildOnly

@@ -14,6 +14,14 @@ use super::validate::{validate_profile_strict, validate_subscription_content};
 use crate::util::error::{Error, Result};
 use crate::util::paths::get_profiles_dir;
 
+// Profile 头协议由平台无关核实现（Windows / Android / iOS 必须字节兼容）。
+pub(super) use edge_core::subscription::{
+    append_etag, append_last_modified, apply_header_user_agent, build_header,
+    extract_subscribe_url, extract_subscribe_user_agent, extract_subscription_etag,
+    extract_subscription_last_modified, extract_subscription_userinfo, sanitize_etag,
+    sanitize_last_modified, sanitize_user_agent, sanitize_userinfo, strip_subscribe_header,
+};
+
 /// 最大下载大小（10 MB）
 const MAX_DOWNLOAD_BYTES: u64 = 10 * 1024 * 1024;
 
@@ -22,42 +30,6 @@ const MAX_DOWNLOAD_BYTES: u64 = 10 * 1024 * 1024;
 /// （path 可能携带 token，如 `/api/v1/client/<token>`）。解析失败返回 `"***"`。
 pub(super) fn redact_url(url: &str) -> String {
     crate::util::fetch::redact_url_for_log(url)
-}
-
-/// 从 profile 文件内容提取订阅 URL（`# subscribe-url: <url>` 注释头）。
-/// 无订阅地址的本地配置返回 None，前端据此不显示「更新」按钮。
-pub(super) fn extract_subscribe_url(content: &str) -> Option<String> {
-    content.lines().find_map(|line| {
-        let line = line.trim();
-        let rest = line
-            .strip_prefix("# subscribe-url:")
-            .or_else(|| line.strip_prefix("#subscribe-url:"))?;
-        let url = rest.trim();
-        if url.is_empty() {
-            None
-        } else {
-            Some(url.to_string())
-        }
-    })
-}
-
-/// 去掉 `# subscribe-url:` / `# subscription-userinfo:` / `# subscribe-user-agent:`
-/// 注释头，返回订阅正文（供归一化解析；Base64 订阅不能夹杂注释行）。
-pub(super) fn strip_subscribe_header(content: &str) -> String {
-    content
-        .lines()
-        .filter(|l| {
-            let t = l.trim_start();
-            !(t.starts_with("# subscribe-url:")
-                || t.starts_with("#subscribe-url:")
-                || t.starts_with("# subscription-userinfo:")
-                || t.starts_with("# subscription-etag:")
-                || t.starts_with("# subscription-last-modified:")
-                || t.starts_with("# subscribe-user-agent:")
-                || t.starts_with("#subscribe-user-agent:"))
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// 只读取 profile 文件开头的一小段（头注释都在文件最前面）。
@@ -73,49 +45,6 @@ pub(super) fn read_profile_head(path: &Path) -> String {
     String::from_utf8_lossy(&buf).to_string()
 }
 
-/// 从 profile 头注释提取 `Subscription-Userinfo`（`upload=..; download=..; total=..; expire=..`）。
-pub(super) fn extract_subscription_userinfo(content: &str) -> Option<String> {
-    content.lines().find_map(|line| {
-        let rest = line.trim().strip_prefix("# subscription-userinfo:")?;
-        let v = rest.trim();
-        if v.is_empty() {
-            None
-        } else {
-            Some(v.to_string())
-        }
-    })
-}
-
-fn extract_subscription_etag(content: &str) -> Option<String> {
-    content.lines().find_map(|line| {
-        let rest = line.trim().strip_prefix("# subscription-etag:")?;
-        sanitize_etag(rest.trim())
-    })
-}
-
-fn sanitize_etag(raw: &str) -> Option<String> {
-    let value = raw.trim();
-    if value.is_empty() || value.len() > 500 || !value.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
-        return None;
-    }
-    Some(value.to_string())
-}
-
-fn extract_subscription_last_modified(content: &str) -> Option<String> {
-    content.lines().find_map(|line| {
-        let rest = line.trim().strip_prefix("# subscription-last-modified:")?;
-        sanitize_last_modified(rest.trim())
-    })
-}
-
-fn sanitize_last_modified(raw: &str) -> Option<String> {
-    let value = raw.trim();
-    if value.is_empty() || value.len() > 128 || !value.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
-        return None;
-    }
-    Some(value.to_string())
-}
-
 fn subscription_validators(etag: Option<&str>, last_modified: Option<&str>) -> HeaderMap {
     let mut validators = HeaderMap::new();
     if let Some(etag) = etag.and_then(sanitize_etag) {
@@ -129,56 +58,6 @@ fn subscription_validators(etag: Option<&str>, last_modified: Option<&str>) -> H
         }
     }
     validators
-}
-
-/// 从 profile 头注释提取自定义 User-Agent（`# subscribe-user-agent: <ua>`，
-/// 审计 B7：部分服务端按 UA 决定返回格式，允许为单个订阅覆盖）。
-pub(super) fn extract_subscribe_user_agent(content: &str) -> Option<String> {
-    content.lines().find_map(|line| {
-        let line = line.trim();
-        let rest = line
-            .strip_prefix("# subscribe-user-agent:")
-            .or_else(|| line.strip_prefix("#subscribe-user-agent:"))?;
-        let v = rest.trim();
-        if v.is_empty() {
-            None
-        } else {
-            Some(v.to_string())
-        }
-    })
-}
-
-/// 自定义 User-Agent 白名单净化：仅保留可见 ASCII（0x20–0x7E），删除控制字符
-/// 与 DEL（防止头注释注入换行、HTTP 头注入与 `HeaderValue` 构造失败），
-/// 限长 200；trim 后非空才有效，空/全不可用返回 None（回到内置默认 UA）。
-pub(super) fn sanitize_user_agent(raw: &str) -> Option<String> {
-    let cleaned: String = raw
-        .chars()
-        .filter(|c| ('\x20'..='\x7e').contains(c))
-        .take(200)
-        .collect();
-    let cleaned = cleaned.trim().to_string();
-    if cleaned.is_empty() {
-        None
-    } else {
-        Some(cleaned)
-    }
-}
-
-/// 响应头 `Subscription-Userinfo` 白名单净化：仅保留数字 / 字母 / `=;. _-`，
-/// 限长，防止头注释注入换行或超长内容。
-pub(super) fn sanitize_userinfo(raw: &str) -> Option<String> {
-    let cleaned: String = raw
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '=' | ';' | '.' | ' ' | '_' | '-'))
-        .take(200)
-        .collect();
-    let cleaned = cleaned.trim().to_string();
-    if cleaned.contains('=') {
-        Some(cleaned)
-    } else {
-        None
-    }
 }
 
 pub(super) fn notify_subscription_health(app: &AppHandle, name: &str, userinfo: Option<&str>) {
@@ -226,71 +105,6 @@ pub(super) fn notify_subscription_health(app: &AppHandle, name: &str, userinfo: 
             }
         }
     }
-}
-
-/// 组装 profile 头注释（订阅地址 + 可选流量信息 + 可选自定义 UA）。
-pub(super) fn build_header(url: &str, userinfo: Option<&str>, user_agent: Option<&str>) -> String {
-    let mut h = format!("# subscribe-url: {}\n", url);
-    if let Some(u) = userinfo {
-        h.push_str(&format!("# subscription-userinfo: {}\n", u));
-    }
-    if let Some(ua) = user_agent {
-        h.push_str(&format!("# subscribe-user-agent: {}\n", ua));
-    }
-    h
-}
-
-pub(super) fn append_etag(header: &mut String, etag: Option<&str>) {
-    if let Some(etag) = etag.and_then(sanitize_etag) {
-        header.push_str("# subscription-etag: ");
-        header.push_str(&etag);
-        header.push('\n');
-    }
-}
-
-pub(super) fn append_last_modified(header: &mut String, last_modified: Option<&str>) {
-    if let Some(last_modified) = last_modified.and_then(sanitize_last_modified) {
-        header.push_str("# subscription-last-modified: ");
-        header.push_str(&last_modified);
-        header.push('\n');
-    }
-}
-
-/// 更新 profile 头注释中的自定义 User-Agent 行（纯函数，可测）：
-/// - `Some(ua)`：替换既有行，或插入到 `# subscribe-url:` 行之后（无则插到最前）；
-/// - `None`：移除该行（回到内置默认 UA）。
-///
-/// 保留原文的结尾换行风格。
-pub(super) fn apply_header_user_agent(content: &str, user_agent: Option<&str>) -> String {
-    let ends_with_newline = content.ends_with('\n');
-    let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
-    let ua_idx = lines.iter().position(|l| {
-        let t = l.trim_start();
-        t.starts_with("# subscribe-user-agent:") || t.starts_with("#subscribe-user-agent:")
-    });
-    match (user_agent, ua_idx) {
-        (Some(ua), Some(i)) => lines[i] = format!("# subscribe-user-agent: {}", ua),
-        (Some(ua), None) => {
-            let insert_at = lines
-                .iter()
-                .position(|l| {
-                    let t = l.trim_start();
-                    t.starts_with("# subscribe-url:") || t.starts_with("#subscribe-url:")
-                })
-                .map(|i| i + 1)
-                .unwrap_or(0);
-            lines.insert(insert_at, format!("# subscribe-user-agent: {}", ua));
-        }
-        (None, Some(i)) => {
-            lines.remove(i);
-        }
-        (None, None) => {}
-    }
-    let mut out = lines.join("\n");
-    if ends_with_newline {
-        out.push('\n');
-    }
-    out
 }
 
 /// 归一化订阅正文为 proxies-only 的 YAML 文档（Subscription Normalizer）。

@@ -134,6 +134,16 @@ pub async fn resolve_real_addrs(host: &str) -> Result<Vec<IpAddr>> {
 /// 核心实现（可测）：按顺序回退尝试 `endpoints`，端点内 A/AAAA 并行。
 /// 端点间串行：避免双端点同时打不可达网络。
 async fn resolve_with_endpoints(host: &str, endpoints: &[String]) -> Result<Vec<IpAddr>> {
+    resolve_with_endpoints_timeout(host, endpoints, DOH_TIMEOUT).await
+}
+
+/// 与 `resolve_with_endpoints` 相同，但允许测试注入更短的超时，避免用真实
+/// 2s 超时做墙钟断言（CI 负载下会误报）。
+async fn resolve_with_endpoints_timeout(
+    host: &str,
+    endpoints: &[String],
+    timeout: Duration,
+) -> Result<Vec<IpAddr>> {
     // 缓存查找
     {
         let mut cache = DOH_CACHE.lock().unwrap();
@@ -147,7 +157,7 @@ async fn resolve_with_endpoints(host: &str, endpoints: &[String]) -> Result<Vec<
     }
 
     let client = reqwest::Client::builder()
-        .timeout(DOH_TIMEOUT)
+        .timeout(timeout)
         .no_proxy()
         .build()?;
 
@@ -427,19 +437,50 @@ mod tests {
         assert_eq!(addrs[0], "9.9.9.9".parse::<std::net::IpAddr>().unwrap());
     }
 
-    /// 两个端点都不可达时总耗时 ≤ 4×2s（两端点 × 单查询2s超时，串行回退）。
-    /// 用超时包裹验证，不必精确。
+    /// 两个端点都不可达时总耗时受超时约束（串行回退）。
+    /// 用本地“接受连接但不响应”的端点验证，不依赖外网，CI 上结果稳定。
     #[tokio::test]
     async fn both_endpoints_unreachable_timeout_bound() {
         clear_cache();
-        // 使用一个不存在的地址，连接会立即失败（Connection refused），总耗时应远小于 8s
+        // 两个端点都接受连接但永不返回响应：注入 200ms 超时后，每个端点约
+        // 200ms 失败，串行回退两个端点 → 总耗时约 400ms。
+        let listener1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr1 = listener1.local_addr().unwrap();
+        let addr2 = listener2.local_addr().unwrap();
+        let hang = |listener: tokio::net::TcpListener| {
+            tokio::spawn(async move {
+                let mut held = Vec::new();
+                loop {
+                    let Ok((sock, _)) = listener.accept().await else {
+                        break;
+                    };
+                    held.push(sock);
+                }
+            })
+        };
+        let server1 = hang(listener1);
+        let server2 = hang(listener2);
+
         let start = Instant::now();
-        let res = resolve_real_addrs("unreachable.invalid.test").await;
+        let res = resolve_with_endpoints_timeout(
+            "unreachable.invalid.test",
+            &[
+                format!("http://{addr1}/dns-query"),
+                format!("http://{addr2}/dns-query"),
+            ],
+            Duration::from_millis(200),
+        )
+        .await;
         let elapsed = start.elapsed();
+
+        server1.abort();
+        server2.abort();
         assert!(res.is_err());
-        // 给足余量：连接被拒很快，即使有重试也应在 5s 内结束
+        // 注入 200ms 超时：两个端点串行回退约 400ms。断言 2s 上限既吸收 CI
+        // 调度抖动，又能抓住“每端点重试多次 / 回退无界”的回归。
         assert!(
-            elapsed < Duration::from_secs(5),
+            elapsed < Duration::from_secs(2),
             "total timeout should be bounded, got {:?}",
             elapsed
         );
