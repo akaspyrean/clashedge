@@ -2,10 +2,10 @@ package com.clashedge.android.ui
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
@@ -68,7 +68,7 @@ fun MainScreen(
             2 -> MoreScreen(modifier = contentModifier, onSelect = { next -> tab = next })
             3 -> ProfilesScreen(modifier = contentModifier, viewModel = viewModel,
                 profiles = viewModel.profiles)
-            4 -> LogsScreen(modifier = contentModifier, viewModel = viewModel,
+            4 -> LogsScreen(modifier = contentModifier,
                 logs = viewModel.logs)
             5 -> SettingsScreen(modifier = contentModifier, viewModel = viewModel)
             else -> HomeScreen(
@@ -87,7 +87,7 @@ fun MainScreen(
 @Composable
 internal fun iconFor(key: String): ImageVector =
     when (key) {
-        "proxies" -> Icons.Filled.List
+        "proxies" -> Icons.AutoMirrored.Filled.List
         "profiles" -> Icons.Filled.Person
         "logs" -> Icons.Filled.Info
         "settings" -> Icons.Filled.Build

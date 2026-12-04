@@ -9,7 +9,7 @@ release workflow (`android-build` job, v0.1.0 was the first tagged release to
 include it). It is installable and exercises the full UI / VPN permission flow,
 but the Mihomo core is still a placeholder, so it cannot proxy real traffic yet.
 
-Current state (as of 2026-10-12):
+Current state (as of 2026-12-04):
 
 - **Release chain integrated**: `android-build` runs in `release.yml` with the
   `release` environment; the APK and its `.sha256` are attached to every
@@ -25,9 +25,15 @@ Current state (as of 2026-10-12):
   placeholder — the `MihomoCoreImpl` class in `mihomo/MihomoCore.kt` is a no-op
   stub and the dependency coordinate in `gradle/libs.versions.toml` is still
   commented out. The app cannot provide a real VPN.
-- **Subscription import is a skeleton**: `SubscriptionRepository` keeps only `name/type/server`
-  (credentials are dropped), so generated nodes cannot connect. Real node retention must reuse
-  the Windows normalizer rules before this platform is shipped.
+- **Subscription parsing is covered by shared fixtures**: parsing lives in the
+  pure `SubscriptionParser`, and `SubscriptionGoldenTest` runs the same
+  `tests/fixtures/subscription` inputs as Windows, comparing credentials and
+  transport fields. The existing path-filtered `Android CI` workflow runs these
+  tests plus lint and `assembleRelease` on every Android change. The parser is
+  still Kotlin (duplicated with `edge-core`); `edge-core` now cross-compiles
+  for `aarch64-linux-android`, which is the prerequisite for replacing it.
+- **Local build baseline (2026-12-04)**: JDK 17 + SDK 34, `assembleDebug`
+  succeeds; 8 unit tests pass, 0 skipped; debug APK is 12.6 MiB.
 
 Prerequisites before Android can leave the preview stage:
 
