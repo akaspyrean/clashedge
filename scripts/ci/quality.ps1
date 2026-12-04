@@ -107,6 +107,19 @@ Invoke-Step 'edge-core cargo test' {
   Set-Location $repoRoot
 }
 
+# Portability guard: the shared core must keep compiling for mobile targets.
+# This catches accidental desktop/Windows-only dependencies before the Android
+# shell starts consuming the crate.
+Invoke-Step 'edge-core cross-compiles for Android (aarch64)' {
+  Set-Location $srcTauri
+  $target = 'aarch64-linux-android'
+  if ((rustup target list --installed) -notcontains $target) {
+    rustup target add $target
+  }
+  cargo check --manifest-path $coreManifest --target $target
+  Set-Location $repoRoot
+}
+
 Invoke-Step 'npm audit (critical only — temporary until picomatch 4.0.8)' {
   Set-Location $scaff
   npm audit --audit-level=critical
