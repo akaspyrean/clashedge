@@ -49,7 +49,7 @@ jobs:
         with:
           workspaces: |
             apps/windows/src-tauri
-            crates/edge-core
+            crates/clashedge-core
 
       - name: "Quality Gate (fast: fmt/clippy/test/npm-test/tokens/audit)"
         shell: pwsh
@@ -77,7 +77,7 @@ jobs:
         with:
           workspaces: |
             apps/windows/src-tauri
-            crates/edge-core
+            crates/clashedge-core
 
       # Cache cargo-audit / cargo-deny binaries (~/.cargo/bin) to avoid re-install.
       - uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57

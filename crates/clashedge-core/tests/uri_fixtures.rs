@@ -2,7 +2,7 @@
 //!
 //! These fixtures are the cross-platform source of truth consumed by the
 //! Windows golden test and (once migrated) by mobile shells. Keeping a copy of
-//! the contract inside `edge-core` means the core can be validated on its own,
+//! the contract inside `clashedge-core` means the core can be validated on its own,
 //! without compiling the Tauri shell.
 
 use std::path::{Path, PathBuf};
@@ -41,12 +41,12 @@ fn uri_list_fixtures_match_expected_output() {
             .trim_start_matches('\u{feff}')
             .to_string();
         assert!(
-            edge_core::uri_list::looks_like_uri_list(&body),
+            clashedge_core::uri_list::looks_like_uri_list(&body),
             "{}: fixture is not recognized as a URI list",
             input.display()
         );
 
-        let parsed = edge_core::uri_list::parse(&body);
+        let parsed = clashedge_core::uri_list::parse(&body);
         let actual: Vec<serde_json::Value> = parsed
             .proxies
             .iter()

@@ -15,7 +15,7 @@ use crate::util::error::{Error, Result};
 use crate::util::paths::get_profiles_dir;
 
 // Profile 头协议由平台无关核实现（Windows / Android / iOS 必须字节兼容）。
-pub(super) use edge_core::subscription::{
+pub(super) use clashedge_core::subscription::{
     append_etag, append_last_modified, apply_header_user_agent, build_header,
     extract_subscribe_url, extract_subscribe_user_agent, extract_subscription_etag,
     extract_subscription_last_modified, extract_subscription_userinfo, sanitize_etag,

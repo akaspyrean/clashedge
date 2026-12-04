@@ -16,7 +16,7 @@ ClashEdge 是 **Mihomo 之上的跨平台控制层**：订阅提供节点，Clas
 
 ClashEdge ≠ Mihomo fork、≠ Sub-Store、≠ 规则编辑 IDE、≠ 云同步平台、≠ 插件平台。
 高级用户直接编辑 Mihomo YAML。平台壳层只负责 UI、权限与生命周期；订阅解析、
-节点归一化、profile 头协议等确定性业务规则必须放在 `crates/edge-core`，
+节点归一化、profile 头协议等确定性业务规则必须放在 `crates/clashedge-core`，
 禁止在 Windows / Android / iOS 各写一份。
 
 ## 仓库结构
@@ -27,7 +27,7 @@ apps/
   windows/              # 正式产品：Tauri 2（Rust 后端 + Vue 3 前端）
   android/              # 冻结实验：无真实内核，进入发布链路前须过 apps/android/README 的前置项
 crates/
-  edge-core/            # 平台无关业务核：订阅解码 / 节点归一化 / profile 头协议
+  clashedge-core/            # 平台无关业务核：订阅解码 / 节点归一化 / profile 头协议
 packaging/windows/      # 便携包模板（DefaultData、launcher 源码、Other/Help）
 scripts/
   assets/prepare.ps1    # 下载 → 校验 SHA256 → 缓存 → stage 第三方资产
@@ -38,7 +38,7 @@ tests/                  # 跨语言共享的测试夹具（Rust 测试使用内�
 build/assets/           # prepare.ps1 的缓存与 staging（gitignored）
 ```
 
-## 共享业务核（crates/edge-core）
+## 共享业务核（crates/clashedge-core）
 
 一个不依赖 Tauri、Windows API 或 UI 的 Rust 库。当前承载：
 
@@ -52,11 +52,11 @@ build/assets/           # prepare.ps1 的缓存与 staging（gitignored）
 Windows 已通过 path 依赖消费该核；Android 仍是 Kotlin 实现，迁移并完成真机验证前
 不得宣称跨平台业务逻辑已统一。
 
-### 命名约定（规划）
+### 命名约定
 
-跨平台共享 crate 统一使用 `clashedge-` 前缀（如 `clashedge-core`）。当前 `edge-core`
-与 Windows 包名 `clash-edge` 是历史名称；改名会牵动 `Cargo.lock`、CI 缓存 key、发布脚本
-与文档引用，因此放在一次独立的品牌化提交中完成，不与业务修复或功能改动混在一起。
+跨平台共享 crate 统一使用 `clashedge-` 前缀；共享业务核已由 `edge-core` 更名为
+`crates/clashedge-core`（2026-12，独立品牌化提交）。Windows 包名 `clash-edge` 是历史
+名称，改名会牵动安装包路径与升级链，暂不调整。
 
 ## Windows 端
 
@@ -170,7 +170,7 @@ push v* tag → quality.ps1（fmt/clippy/test/audit/前端测试/build）
 
 ## 测试与质量
 
-- `scripts/ci/quality.ps1` 是唯一质量门：Windows 壳与 `edge-core` 的 cargo fmt/clippy/test、
+- `scripts/ci/quality.ps1` 是唯一质量门：Windows 壳与 `clashedge-core` 的 cargo fmt/clippy/test、
   cargo audit、cargo deny（licenses/bans/sources，见 `src-tauri/deny.toml`）、npm audit、
   Vitest、前端 build；CI（push/PR）与 Release（tag）调用同一份。CI 的 `build` job 用
   `-BuildOnly` 只跑产物步骤，不重复 `lint-test` 已通过的检查。
@@ -190,7 +190,7 @@ push v* tag → quality.ps1（fmt/clippy/test/audit/前端测试/build）
   AAR/JNI 仍为占位实现，暂无真实代理。订阅解析已提取为纯 Kotlin `SubscriptionParser`，
   Node 保留凭据字段，并跑与 Windows 相同的 `tests/fixtures/subscription` 契约测试；
   路径过滤的 `Android CI` 会在每次 Android 改动时执行单测、lint 与 `assembleRelease`。
-  解析器仍是 Kotlin 重复实现；`edge-core` 已加入 `aarch64-linux-android` 交叉编译门禁，
+  解析器仍是 Kotlin 重复实现；`clashedge-core` 已加入 `aarch64-linux-android` 交叉编译门禁，
   这是迁移到共享核的前置条件，正式版仍需真机验证。详见 `apps/android/README.md`。
 - 新增修改状态的功能时，一律加 AppController 方法。**整个 `src/` 里只有 `app_controller.rs`、
   `runtime.rs`（仅在控制器持锁时被调用）、`persistence.rs` 可以直接 `set_config(..)`**，

@@ -19,14 +19,14 @@
 //! 远程 provider 的拉取复用 SSRF 防护的 `fetch::get_direct_first`；本地 file 型
 //! provider 只允许解析应用数据目录内的相对安全路径，拒绝任意绝对路径读取。
 
-use edge_core::normalize::{append_prefixed, MAX_NODE_COUNT};
+use clashedge_core::normalize::{append_prefixed, MAX_NODE_COUNT};
 use serde_norway::Value;
 use tauri::AppHandle;
 
 use crate::util::error::{Error, Result};
 
 /// 归一化结果由共享业务核定义，平台壳层不再维护第二份结构。
-pub use edge_core::normalize::NormalizedSubscription;
+pub use clashedge_core::normalize::NormalizedSubscription;
 
 /// 单次 provider 拉取的最大字节数（防御恶意超大响应）。
 const MAX_PROVIDER_BYTES: u64 = 10 * 1024 * 1024;
@@ -75,12 +75,12 @@ pub const RESERVED_NODE_NAMES: &[&str] = &[
 
 /// 节点名是否为保留名（大小写不敏感）。
 pub fn is_reserved_node_name(name: &str) -> bool {
-    edge_core::normalize::is_reserved_node_name(name, RESERVED_NODE_NAMES)
+    clashedge_core::normalize::is_reserved_node_name(name, RESERVED_NODE_NAMES)
 }
 
-/// 去重 + 保留名改名 + 数量上限（归一化的统一收尾，规则由 edge-core 实现）。
+/// 去重 + 保留名改名 + 数量上限（归一化的统一收尾，规则由 clashedge-core 实现）。
 fn finalize(proxies: Vec<Value>, warnings: Vec<String>) -> Result<NormalizedSubscription> {
-    edge_core::normalize::finalize(proxies, warnings, RESERVED_NODE_NAMES, MAX_NODE_COUNT)
+    clashedge_core::normalize::finalize(proxies, warnings, RESERVED_NODE_NAMES, MAX_NODE_COUNT)
         .map_err(|e| Error::Subscription(e.to_string()))
 }
 
@@ -194,9 +194,9 @@ async fn normalize_inner(app: &AppHandle, body: &str) -> Result<NormalizedSubscr
     finalize(proxies, warnings)
 }
 
-/// 校验单订阅声明的 proxy-provider 数量上限（规则由 edge-core 实现）。
+/// 校验单订阅声明的 proxy-provider 数量上限（规则由 clashedge-core 实现）。
 fn validate_provider_count(count: usize) -> Result<()> {
-    edge_core::normalize::validate_provider_count(count)
+    clashedge_core::normalize::validate_provider_count(count)
         .map_err(|e| Error::Subscription(e.to_string()))
 }
 
@@ -331,7 +331,7 @@ fn expand_file_provider(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use edge_core::normalize::MAX_PROVIDER_COUNT;
+    use clashedge_core::normalize::MAX_PROVIDER_COUNT;
 
     /// 订阅兼容性 fixtures：混合 provider 的纯解析（inline 展开 + unsupported 记录 +
     /// 需要网络的 http/file 计数），不依赖 AppHandle/网络。
