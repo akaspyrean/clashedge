@@ -92,10 +92,10 @@ android {
     // universalApk=false 确保不再生成包含全部 .so 的巨型 APK。
     splits {
         abi {
-            enable = true
+            isEnable = true
             reset()
             include("arm64-v8a", "armeabi-v7a")
-            universalApk = false
+            isUniversalApk = false
         }
     }
 
