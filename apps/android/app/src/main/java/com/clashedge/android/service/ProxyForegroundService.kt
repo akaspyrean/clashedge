@@ -31,7 +31,11 @@ class ProxyForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val config = intent?.getStringExtra(EXTRA_CONFIG)
+        val serviceIntent = intent ?: run {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val config = serviceIntent.getStringExtra(EXTRA_CONFIG)
         if (config.isNullOrBlank()) {
             stopSelf(startId)
             return START_NOT_STICKY
@@ -39,7 +43,7 @@ class ProxyForegroundService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification())
         val vpn = Intent(this, ClashVpnService::class.java)
         vpn.putExtra(EXTRA_CONFIG, config)
-        vpn.putExtra(EXTRA_MODE, intent?.getStringExtra(EXTRA_MODE).orEmpty())
+        vpn.putExtra(EXTRA_MODE, serviceIntent.getStringExtra(EXTRA_MODE).orEmpty())
         startService(vpn)
         // Automatic restart with a null Intent must never connect without a config.
         return START_NOT_STICKY

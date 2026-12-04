@@ -37,9 +37,15 @@ object RuntimeConfigGenerator {
                 n.cipher?.let { append(", cipher: "); append(escapeYaml(it)) }
                 if (n.udp) append(", udp: true")
                 if (n.tls) append(", tls: true")
-                n.sni?.let { append(", sni: "); append(escapeYaml(it)) }
+                n.sni?.let {
+                    // mihomo reads servername for vmess/vless and sni for the others.
+                    val key = if (n.type == "vmess" || n.type == "vless") "servername" else "sni"
+                    append(", $key: ")
+                    append(escapeYaml(it))
+                }
                 if (n.alpn.isNotEmpty()) { append(", alpn: ["); append(n.alpn.map { escapeYaml(it) }.joinToString(", ")); append("]") }
-                n.fingerprint?.let { append(", fingerprint: "); append(escapeYaml(it)) }
+                n.fingerprint?.let { append(", client-fingerprint: "); append(escapeYaml(it)) }
+                if (n.skipCertVerify) append(", skip-cert-verify: true")
                 if (n.network != "tcp") { append(", network: "); append(escapeYaml(n.network)) }
                 if (n.wsPath != null || n.wsHeaders.isNotEmpty()) {
                     append(", ws-opts: { ")
@@ -54,7 +60,8 @@ object RuntimeConfigGenerator {
                     append(" }")
                 }
                 if (n.httpPath != null || n.httpHeaders.isNotEmpty()) {
-                    append(", http-opts: { ")
+                    val key = if (n.network == "h2") "h2-opts" else "http-opts"
+                    append(", $key: { ")
                     val parts = mutableListOf<String>()
                     n.httpPath?.let { parts += "path: [${escapeYaml(it)}]" }
                     if (n.httpHeaders.isNotEmpty()) {
@@ -65,13 +72,29 @@ object RuntimeConfigGenerator {
                     append(parts.joinToString(", "))
                     append(" }")
                 }
+                n.grpcServiceName?.let {
+                    append(", grpc-opts: { grpc-service-name: ")
+                    append(escapeYaml(it))
+                    append(" }")
+                }
+                if (n.realityPublicKey != null || n.realityShortId != null) {
+                    append(", reality-opts: { ")
+                    val parts = mutableListOf<String>()
+                    n.realityPublicKey?.let { parts += "public-key: ${escapeYaml(it)}" }
+                    n.realityShortId?.let { parts += "short-id: ${escapeYaml(it)}" }
+                    append(parts.joinToString(", "))
+                    append(" }")
+                }
                 n.upMbps?.let { append(", up: "); append(it.toString()) }
                 n.downMbps?.let { append(", down: "); append(it.toString()) }
                 n.authStr?.let { append(", auth-str: "); append(escapeYaml(it)) }
                 n.method?.let { append(", method: "); append(escapeYaml(it)) }
                 n.flow?.let { append(", flow: "); append(escapeYaml(it)) }
                 n.alterId?.let { append(", alter-id: "); append(it.toString()) }
-                n.security?.let { append(", security: "); append(escapeYaml(it)) }
+                n.congestionController?.let { append(", congestion-controller: "); append(escapeYaml(it)) }
+                n.udpRelayMode?.let { append(", udp-relay-mode: "); append(escapeYaml(it)) }
+                n.obfs?.let { append(", obfs: "); append(escapeYaml(it)) }
+                n.obfsPassword?.let { append(", obfs-password: "); append(escapeYaml(it)) }
                 append(" }")
             }
         }.joinToString("\n")

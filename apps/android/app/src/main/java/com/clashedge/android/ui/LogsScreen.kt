@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.StateFlow
 @Composable
 fun LogsScreen(
     modifier: Modifier = Modifier,
-    viewModel: MainViewModel,
     logs: StateFlow<List<LogEntry>>,
 ) {
     val entries by logs.collectAsState()
