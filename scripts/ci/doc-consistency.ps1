@@ -42,6 +42,7 @@ $Rules = @(
 $AllowList = @(
     @{ FilePattern = '^docs/ARCHITECTURE\.md$';        LinePattern = 'edge-core' },  # 历史更名记录
     @{ FilePattern = '^apps/android/README\.md$';      LinePattern = 'renamed from|duplicated with.*edge-core' },
+    @{ FilePattern = '^scripts/ci/doc-consistency\.ps1$'; LinePattern = '.*' },  # 扫描器自身
     @{ FilePattern = '^CHANGELOG\.md$';                LinePattern = '.*' },
     @{ FilePattern = '^docs/releases/';                LinePattern = '.*' }
 )
