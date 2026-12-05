@@ -801,8 +801,13 @@ jobs:
             if (-not $apkShaFileHash.Equals($actualApkSha, [System.StringComparison]::OrdinalIgnoreCase)) {
               throw "APK sha256 file mismatch:`n  file says: $apkShaFileHash`n  actual:    $actualApkSha"
             }
-            Write-Host "  apk      : $apk ($([math]::Round((Get-Item ".\release\$apk").Length/1MB,1)) MB)"
+            $apkMb = [math]::Round((Get-Item ".\release\$apk").Length/1MB,1)
+            Write-Host "  apk      : $apk ($apkMb MB)"
             Write-Host "  apk sha  : $actualApkSha"
+            # Regression gate: per-ABI APK must not exceed 110 MB (baseline ~90 MB + margin)
+            if ($apkMb -gt 110) {
+              throw "APK SIZE REGRESSION: $apk is $apkMb MB (>110 MB limit). Expected ~90 MB per ABI."
+            }
           }
 
           $m = Get-Content $manifest -Raw | ConvertFrom-Json

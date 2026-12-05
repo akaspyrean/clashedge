@@ -27,6 +27,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  doc-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Doc consistency check
+        shell: pwsh
+        run: .\scripts\ci\doc-consistency.ps1
+
+      - name: Update Android README artifact baseline
+        shell: pwsh
+        run: .\scripts\ci\update-android-readme.ps1
+
+      - name: Verify no drift in generated docs
+        shell: pwsh
+        run: |
+          if (git status --porcelain -- apps/android/README.md | Select-String '\S') {
+            Write-Error "README drift detected — run 'pwsh scripts/ci/update-android-readme.ps1' locally and commit"
+            git diff -- apps/android/README.md
+            exit 1
+          }
+
   lint-test:
     runs-on: windows-latest
     timeout-minutes: 15
