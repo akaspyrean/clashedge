@@ -44,7 +44,7 @@ if (Test-Path $aarYml) {
     if ($m -and $m.Matches.Count -gt 0) { $targets = $m.Matches[0].Groups[1].Value }
 }
 
-$today = (Get-Date).ToString('yyyy-MM-dd')
+$today = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
 
 # Read template and substitute placeholders
 $template = Get-Content $TemplatePath -Raw -Encoding UTF8
@@ -52,7 +52,7 @@ $body = $template -replace '__TODAY__', $today
 $body = $body -replace '__TARGETS__', $targets
 $body = $body -replace '__MIHOMO_VERSION__', $mihomoVersion
 
-$newBlock = $beginTag + "`r`n" + $body + "`r`n" + $endTag
+$newBlock = $beginTag + "`n" + $body + "`n" + $endTag
 Write-Verbose "NewBlock length: $($newBlock.Length)"
 
 # Replace existing block or append
@@ -62,11 +62,12 @@ if ($beginIdx -ge 0 -and $endIdx -gt $beginIdx) {
     $newContent = $before + $newBlock + $after
     Write-Verbose "Replaced existing block"
 } else {
-    $newContent = $content.TrimEnd() + "`r`n`r`n" + $newBlock
+    $newContent = $content.TrimEnd() + "`n`n" + $newBlock
     Write-Verbose "Appended new block"
 }
 
-# UTF-8 no BOM write
+# UTF-8 no BOM write, normalize to LF
 $encoding = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllText($ReadmePath, $newContent, $encoding)
+$normalized = $newContent -replace "`r`n", "`n"
+[System.IO.File]::WriteAllText($ReadmePath, $normalized, $encoding)
 Write-Host "Updated AUTO-GENERATED artifact baseline in $ReadmePath"

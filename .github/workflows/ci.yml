@@ -44,7 +44,9 @@ jobs:
       - name: Verify no drift in generated docs
         shell: pwsh
         run: |
-          if (git status --porcelain -- apps/android/README.md | Select-String '\S') {
+          # Check for actual content changes, ignoring line endings (CRLF vs LF)
+          $diff = git diff --ignore-space-at-eol --ignore-cr-at-eol -- apps/android/README.md
+          if ($diff) {
             Write-Error "README drift detected — run 'pwsh scripts/ci/update-android-readme.ps1' locally and commit"
             git diff -- apps/android/README.md
             exit 1
