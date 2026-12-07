@@ -7,7 +7,8 @@
 target-dir = "apps/windows/src-tauri/target"
 
 # TypeScript contract export directory for clashedge-contracts tests (T05.5):
-# packages/clashedge-ui/src/platform-bridge/generated, relative to this file
-# (i.e. the repository root).
+# apps/windows/src/platform-bridge/generated, relative to this file
+# (i.e. the repository root). 生成文件随前端源码入库（与 product-groups.ts
+# 同一模式）：质量门用漂移检查保证 cargo test 输出与提交内容一致。
 [env]
-TS_RS_EXPORT_DIR = { value = "packages/clashedge-ui/src/platform-bridge/generated", relative = true }
+TS_RS_EXPORT_DIR = { value = "apps/windows/src/platform-bridge/generated", relative = true }
