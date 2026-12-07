@@ -532,6 +532,7 @@ version = "1.1.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
+ "clashedge-application",
  "clashedge-contracts",
  "clashedge-core",
  "directories",
@@ -569,6 +570,11 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "clashedge-contracts",
+ "ipnet",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

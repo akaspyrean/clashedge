@@ -20,7 +20,8 @@ use tokio::process::{Child, Command};
 use tracing::{info, warn};
 
 use crate::config::model::Config;
-use crate::core::config::build_runtime_config;
+use crate::core::controller::controller_pipe_name;
+use clashedge_application::config::build_runtime_config as app_build_runtime_config;
 use crate::util::error::{Error, Result};
 use crate::util::job::assign_child_to_job;
 use crate::util::paths::sanitize_profile_name;
@@ -69,7 +70,9 @@ pub fn read_active_profile(data_dir: &Path, config: &Config) -> Option<String> {
 /// 哈希用于"配置无实质变化则跳过热重载"（审计 B8）。
 pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf, String)> {
     let profile = read_active_profile(data_dir, config);
-    let runtime = build_runtime_config(config, profile.as_deref())?;
+    let pipe = controller_pipe_name(&config.proxy.secret);
+    let runtime = app_build_runtime_config(config, profile.as_deref(), &pipe)
+        .map_err(|e| Error::Other(format!("build runtime config: {}", e)))?;
     let yaml = serde_norway::to_string(&runtime)?;
     let path = runtime_config_path(data_dir);
     crate::util::atomic::atomic_write(&path, yaml.as_bytes())?;

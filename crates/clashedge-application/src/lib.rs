@@ -20,11 +20,13 @@
 //! written against them.)
 
 pub mod capabilities;
+pub mod config;
 
 pub use capabilities::{
     ApplicationEventSink, ConfigurationStore, MihomoRuntime, NetworkAccess, NetworkChangeMonitor,
     NotificationService, PlatformPaths, ProfileStore, UnsupportedPlatform,
 };
+pub use config::{build_runtime_config, merge_rules, builtin_rule_sets};
 
 #[cfg(test)]
 mod dependency_guards {

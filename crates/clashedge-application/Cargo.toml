@@ -9,3 +9,8 @@ description = "Application capability interfaces (T05.4): configuration, profile
 [dependencies]
 async-trait.workspace = true
 clashedge-contracts = { path = "../clashedge-contracts", version = "0.1.0" }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+serde_norway.workspace = true
+thiserror.workspace = true
+ipnet = "2"

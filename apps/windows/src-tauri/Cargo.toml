@@ -89,6 +89,9 @@ regex = "1"
 maxminddb = "0.33.0"
 # T05：shell 的 config/model.rs 重新导出 contracts 配置模型。
 clashedge-contracts = { path = "../../../crates/clashedge-contracts", version = "0.1.0" }
+# 统一业务核：运行时配置合成（build_runtime_config / merge_rules）已下沉，
+# Windows shell 只做薄平台适配层（原子写入 / pipe 名 / 进程生命周期）。
+clashedge-application = { path = "../../../crates/clashedge-application", version = "0.1.0" }
 
 [dev-dependencies]
 
