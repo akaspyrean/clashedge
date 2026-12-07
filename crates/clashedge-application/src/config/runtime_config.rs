@@ -10,6 +10,7 @@ use clashedge_contracts::configuration::product_data::{
     GROUP_AI, GROUP_AUTO, GROUP_GLOBAL, GROUP_LADDER, GROUP_MANUAL, GROUP_MEDIA,
 };
 use clashedge_contracts::configuration::{default_rule_providers, default_tun_stack};
+use clashedge_contracts::configuration::model::{migrate_builtin_proxy_groups, migrate_builtin_rule_providers, migrate_tun_and_dns};
 use clashedge_contracts::{ApplicationConfig, ApplicationError, ErrorCategory};
 
 use crate::config::constants::{
@@ -398,6 +399,11 @@ pub fn build_runtime_config(
 /// - geodata_mode 应用级空串回退 "manual"；
 /// - 激活 Profile 名为空时回退内置 "DIRECT"。
 pub fn merge_rules(mut config: ApplicationConfig) -> ApplicationConfig {
+    // 旧版配置迁移：内置 http provider → 本地 file；内置代理组骨架更新；TUN/DNS 兼容性自愈。
+    migrate_builtin_rule_providers(&mut config.rule_providers);
+    migrate_builtin_proxy_groups(&mut config.proxy_groups);
+    migrate_tun_and_dns(&mut config);
+
     if config.general.proxy_mode.is_empty()
         || !VALID_PROXY_MODES.contains(&config.general.proxy_mode.as_str())
     {

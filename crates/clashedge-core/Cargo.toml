@@ -12,3 +12,4 @@ description = "Platform-independent business core shared by every ClashEdge shel
 base64 = "0.23"
 serde_norway = "0.9"
 serde_json = "1"
+thiserror = "2"

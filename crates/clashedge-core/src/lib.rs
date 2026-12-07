@@ -10,3 +10,4 @@
 pub mod normalize;
 pub mod subscription;
 pub mod uri_list;
+pub mod validate;
