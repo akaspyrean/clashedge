@@ -6,10 +6,10 @@
 
 use serde_norway::{Mapping, Value};
 
-use clashedge_contracts::configuration::{default_rule_providers, default_tun_stack};
 use clashedge_contracts::configuration::product_data::{
     GROUP_AI, GROUP_AUTO, GROUP_GLOBAL, GROUP_LADDER, GROUP_MANUAL, GROUP_MEDIA,
 };
+use clashedge_contracts::configuration::{default_rule_providers, default_tun_stack};
 use clashedge_contracts::{ApplicationConfig, ApplicationError, ErrorCategory};
 
 use crate::config::constants::{
@@ -24,9 +24,8 @@ fn sniffer_val() -> &'static Value {
     SNIFFER_VAL.get_or_init(|| serde_norway::from_str(SNIFFER_YAML).expect("SNIFFER_YAML"))
 }
 fn profile_section_val() -> &'static Value {
-    PROFILE_SECTION_VAL.get_or_init(|| {
-        serde_norway::from_str(PROFILE_SECTION_YAML).expect("PROFILE_SECTION_YAML")
-    })
+    PROFILE_SECTION_VAL
+        .get_or_init(|| serde_norway::from_str(PROFILE_SECTION_YAML).expect("PROFILE_SECTION_YAML"))
 }
 
 /// 序列化失败统一映射为结构化配置错误（普通配置数据不会失败；
@@ -97,10 +96,19 @@ pub fn build_runtime_config(
     };
     put!("log-level", Value::from(log_level));
     put!("ipv6", Value::from(app.general.ipv6));
-    put!("find-process-mode", Value::from(app.general.find_process_mode.clone()));
-    put!("external-controller", Value::from(app.proxy.external_controller.clone()));
+    put!(
+        "find-process-mode",
+        Value::from(app.general.find_process_mode.clone())
+    );
+    put!(
+        "external-controller",
+        Value::from(app.proxy.external_controller.clone())
+    );
     put!("secret", Value::from(app.proxy.secret.clone()));
-    put!("external-controller-pipe", Value::from(external_controller_pipe.to_string()));
+    put!(
+        "external-controller-pipe",
+        Value::from(external_controller_pipe.to_string())
+    );
     put!("tun", ser(&app.tun)?);
     if app.general.sniffer {
         put!("sniffer", sniffer_val().clone());
@@ -215,8 +223,13 @@ pub fn build_runtime_config(
             .collect();
         if !node_names.is_empty() {
             for group in groups.iter_mut() {
-                let Some(gmap) = group.as_mapping_mut() else { continue };
-                let Some(gname) = gmap.get("name").and_then(|n| n.as_str()).map(str::to_string)
+                let Some(gmap) = group.as_mapping_mut() else {
+                    continue;
+                };
+                let Some(gname) = gmap
+                    .get("name")
+                    .and_then(|n| n.as_str())
+                    .map(str::to_string)
                 else {
                     continue;
                 };
@@ -256,14 +269,20 @@ pub fn build_runtime_config(
     //    自动优选（url-test）零节点时整组删除并剔除全部引用；
     //    人工优选（select）补 DIRECT 兜底。
     let mut drop_auto_group = false;
-    let has_real_nodes = effective_proxies
-        .as_ref()
-        .is_some_and(|proxies| {
-            proxies.iter().any(|p| p.get("name").and_then(|n| n.as_str()).is_some())
-        });
+    let has_real_nodes = effective_proxies.as_ref().is_some_and(|proxies| {
+        proxies
+            .iter()
+            .any(|p| p.get("name").and_then(|n| n.as_str()).is_some())
+    });
     for group in groups.iter_mut() {
-        let Some(gmap) = group.as_mapping_mut() else { continue };
-        let Some(gname) = gmap.get("name").and_then(|n| n.as_str()).map(str::to_string) else {
+        let Some(gmap) = group.as_mapping_mut() else {
+            continue;
+        };
+        let Some(gname) = gmap
+            .get("name")
+            .and_then(|n| n.as_str())
+            .map(str::to_string)
+        else {
             continue;
         };
         if gname == GROUP_AUTO {
@@ -280,11 +299,17 @@ pub fn build_runtime_config(
     if drop_auto_group {
         groups.retain(|g| g.get("name").and_then(|n| n.as_str()).unwrap_or("") != GROUP_AUTO);
         for group in groups.iter_mut() {
-            let Some(gmap) = group.as_mapping_mut() else { continue };
+            let Some(gmap) = group.as_mapping_mut() else {
+                continue;
+            };
             if let Some(plist) = gmap.get_mut("proxies").and_then(|p| p.as_sequence_mut()) {
                 plist.retain(|v| v.as_str() != Some(GROUP_AUTO));
             }
-            let Some(gname) = gmap.get("name").and_then(|n| n.as_str()).map(str::to_string) else {
+            let Some(gname) = gmap
+                .get("name")
+                .and_then(|n| n.as_str())
+                .map(str::to_string)
+            else {
                 continue;
             };
             if gname == GROUP_MANUAL {
@@ -309,14 +334,20 @@ pub fn build_runtime_config(
             group.get("name").and_then(|name| name.as_str()) != Some(MANUAL_FALLBACK_GROUP)
         });
         let mut fallback = Mapping::new();
-        fallback.insert(Value::String("name".to_string()), Value::from(MANUAL_FALLBACK_GROUP));
+        fallback.insert(
+            Value::String("name".to_string()),
+            Value::from(MANUAL_FALLBACK_GROUP),
+        );
         fallback.insert(Value::String("type".to_string()), Value::from("fallback"));
         fallback.insert(
             Value::String("url".to_string()),
             Value::from("https://cp.cloudflare.com/generate_204"),
         );
         fallback.insert(Value::String("interval".to_string()), Value::from(60));
-        fallback.insert(Value::String("max-failed-times".to_string()), Value::from(2));
+        fallback.insert(
+            Value::String("max-failed-times".to_string()),
+            Value::from(2),
+        );
         fallback.insert(Value::String("timeout".to_string()), Value::from(5000));
         fallback.insert(
             Value::String("proxies".to_string()),
@@ -325,12 +356,15 @@ pub fn build_runtime_config(
         groups.push(Value::Mapping(fallback));
         let route_groups = [GROUP_GLOBAL, GROUP_LADDER, GROUP_AI, GROUP_MEDIA];
         for group in groups.iter_mut() {
-            let Some(name) = group.get("name").and_then(|name| name.as_str()) else { continue };
+            let Some(name) = group.get("name").and_then(|name| name.as_str()) else {
+                continue;
+            };
             if !route_groups.contains(&name) {
                 continue;
             }
-            let Some(proxies) =
-                group.get_mut("proxies").and_then(|proxies| proxies.as_sequence_mut())
+            let Some(proxies) = group
+                .get_mut("proxies")
+                .and_then(|proxies| proxies.as_sequence_mut())
             else {
                 continue;
             };
@@ -339,7 +373,10 @@ pub fn build_runtime_config(
                     *value = Value::from(MANUAL_FALLBACK_GROUP);
                 }
             }
-            if !proxies.iter().any(|value| value.as_str() == Some(MANUAL_FALLBACK_GROUP)) {
+            if !proxies
+                .iter()
+                .any(|value| value.as_str() == Some(MANUAL_FALLBACK_GROUP))
+            {
                 proxies.push(Value::from(MANUAL_FALLBACK_GROUP));
             }
         }
@@ -437,7 +474,10 @@ mod tests {
             map.get("external-controller").unwrap().as_str(),
             Some("127.0.0.1:11111")
         );
-        assert_eq!(map.get("external-controller-pipe").unwrap().as_str(), Some("pipe:x"));
+        assert_eq!(
+            map.get("external-controller-pipe").unwrap().as_str(),
+            Some("pipe:x")
+        );
         assert_eq!(map.get("mode").unwrap().as_str(), Some("rule"));
         assert!(map.get("rules").is_some());
         assert!(map.get("proxy-groups").is_some());
@@ -447,15 +487,16 @@ mod tests {
     #[test]
     fn injects_nodes_into_leaf_groups() {
         let app = test_app();
-        let profile = serde_norway::to_string(&Value::Sequence(vec![
-            ss_node("Node1"),
-            ss_node("Node2"),
-        ]))
-        .unwrap();
+        let profile =
+            serde_norway::to_string(&Value::Sequence(vec![ss_node("Node1"), ss_node("Node2")]))
+                .unwrap();
         let profile = format!("proxies:\n{profile}");
         let runtime = build_runtime_config(&app, Some(&profile), "pipe:x").unwrap();
         let map = runtime.as_mapping().unwrap();
-        assert_eq!(map.get("proxies").unwrap().as_sequence().map(|s| s.len()), Some(2));
+        assert_eq!(
+            map.get("proxies").unwrap().as_sequence().map(|s| s.len()),
+            Some(2)
+        );
         let groups = map.get("proxy-groups").unwrap().as_sequence().unwrap();
         let manual = groups
             .iter()
@@ -496,7 +537,9 @@ mod tests {
             .unwrap()
             .as_sequence()
             .unwrap();
-        assert!(!groups.iter().any(|g| g.get("name").and_then(|n| n.as_str()) == Some(GROUP_AUTO)));
+        assert!(!groups
+            .iter()
+            .any(|g| g.get("name").and_then(|n| n.as_str()) == Some(GROUP_AUTO)));
         for name in [GROUP_GLOBAL, GROUP_LADDER, GROUP_AI, GROUP_MEDIA] {
             let group = groups
                 .iter()
@@ -510,7 +553,10 @@ mod tests {
                 .iter()
                 .filter_map(|p| p.as_str())
                 .collect();
-            assert!(!names.contains(&GROUP_AUTO), "{name} must not reference dropped auto group");
+            assert!(
+                !names.contains(&GROUP_AUTO),
+                "{name} must not reference dropped auto group"
+            );
         }
         let manual = groups
             .iter()
@@ -531,16 +577,29 @@ mod tests {
     fn disable_doh_falls_back_to_plain_nameservers() {
         let mut app = test_app();
         let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
-        let dns = runtime.as_mapping().unwrap().get("dns").unwrap().as_mapping().unwrap();
+        let dns = runtime
+            .as_mapping()
+            .unwrap()
+            .get("dns")
+            .unwrap()
+            .as_mapping()
+            .unwrap();
         let ns = dns.get("nameserver").unwrap().as_sequence().unwrap();
         assert!(
-            ns.iter().any(|v| v.as_str().is_some_and(|s| s.starts_with("https://"))),
+            ns.iter()
+                .any(|v| v.as_str().is_some_and(|s| s.starts_with("https://"))),
             "default nameserver must keep DoH endpoints"
         );
 
         app.dns.disable_doh = true;
         let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
-        let dns = runtime.as_mapping().unwrap().get("dns").unwrap().as_mapping().unwrap();
+        let dns = runtime
+            .as_mapping()
+            .unwrap()
+            .get("dns")
+            .unwrap()
+            .as_mapping()
+            .unwrap();
         let ns: Vec<String> = dns
             .get("nameserver")
             .unwrap()
@@ -551,7 +610,10 @@ mod tests {
             .collect();
         assert!(!ns.is_empty() && ns.iter().all(|s| !s.starts_with("https://")));
         assert_eq!(&ns, &app.dns.proxy_server_nameserver);
-        assert!(dns.get("disable-doh").is_none(), "app-level key must not reach runtime");
+        assert!(
+            dns.get("disable-doh").is_none(),
+            "app-level key must not reach runtime"
+        );
     }
 
     #[test]

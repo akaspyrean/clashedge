@@ -21,11 +21,11 @@ use tracing::{info, warn};
 
 use crate::config::model::Config;
 use crate::core::controller::controller_pipe_name;
-use clashedge_application::config::build_runtime_config as app_build_runtime_config;
 use crate::util::error::{Error, Result};
 use crate::util::job::assign_child_to_job;
 use crate::util::paths::sanitize_profile_name;
 use crate::util::process::{owns_pid, port_owner, terminate_owned};
+use clashedge_application::config::build_runtime_config as app_build_runtime_config;
 
 /// 单个 mihomo 日志文件的轮转阈值
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;

@@ -26,7 +26,7 @@ pub use capabilities::{
     ApplicationEventSink, ConfigurationStore, MihomoRuntime, NetworkAccess, NetworkChangeMonitor,
     NotificationService, PlatformPaths, ProfileStore, UnsupportedPlatform,
 };
-pub use config::{build_runtime_config, merge_rules, builtin_rule_sets};
+pub use config::{build_runtime_config, builtin_rule_sets, merge_rules};
 
 #[cfg(test)]
 mod dependency_guards {

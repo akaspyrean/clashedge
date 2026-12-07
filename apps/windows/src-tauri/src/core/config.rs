@@ -22,7 +22,6 @@ const VALID_FIND_PROCESS_MODES: &[&str] = &["off", "strict", "always"];
 /// 非法值归一为 `mixed`（对普通 Windows 用户优先原生驱动、复杂场景回退用户态栈）。
 const VALID_TUN_STACKS: &[&str] = &["mixed", "system", "gvisor"];
 
-
 /// 代理组嵌套解析上限：扶梯出行 / 自动优选 → 子组 → 节点最多四层，防止
 /// 恶意订阅构造深层嵌套导致解析盲区或递归开销。
 pub const MAX_GROUP_HOPS: usize = 4;
