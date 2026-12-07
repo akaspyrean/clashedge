@@ -1,0 +1,19 @@
+[package]
+name = "clashedge-contracts"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+license.workspace = true
+description = "Platform-independent contracts: shared types, commands, events and errors for every ClashEdge shell"
+
+[dependencies]
+# Contracts carry data only. No Tauri, no Tokio, no Windows API, no JNI — the
+# same crate compiles for every platform shell and feeds the TypeScript bridge.
+serde.workspace = true
+serde_json.workspace = true
+serde_norway.workspace = true
+thiserror.workspace = true
+ts-rs = { version = "12", features = ["serde-compat", "serde-json-impl"] }
+
+[build-dependencies]
+serde_json.workspace = true

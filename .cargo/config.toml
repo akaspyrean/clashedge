@@ -1,0 +1,13 @@
+# The Cargo workspace lives at the repository root, but the Windows product's
+# build artifacts keep their historical location: scripts/windows/*.ps1, the
+# Tauri dev sidecar staging script and the CI caches all consume
+# apps/windows/src-tauri/target. Keeping the target directory here preserves
+# the existing packaging paths without restoring a nested workspace or lock.
+[build]
+target-dir = "apps/windows/src-tauri/target"
+
+# TypeScript contract export directory for clashedge-contracts tests (T05.5):
+# packages/clashedge-ui/src/platform-bridge/generated, relative to this file
+# (i.e. the repository root).
+[env]
+TS_RS_EXPORT_DIR = { value = "packages/clashedge-ui/src/platform-bridge/generated", relative = true }
