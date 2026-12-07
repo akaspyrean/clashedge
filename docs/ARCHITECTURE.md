@@ -23,11 +23,18 @@ ClashEdge ≠ Mihomo fork、≠ Sub-Store、≠ 规则编辑 IDE、≠ 云同步
 
 ```text
 assets.lock.json        # 第三方资产（内核/驱动/规则集）的版本/URL/SHA256 锁定
+Cargo.toml              # Cargo workspace（default-members 仅 clashedge-core）
+.cargo/config.toml      # target-dir 保持历史打包路径；ts-rs 合同导出目录
 apps/
   windows/              # 正式产品：Tauri 2（Rust 后端 + Vue 3 前端）
   android/              # 冻结实验：无真实内核，进入发布链路前须过 apps/android/README 的前置项
 crates/
   clashedge-core/            # 平台无关业务核：订阅解码 / 节点归一化 / profile 头协议
+  clashedge-contracts/       # 应用契约：配置模型 / 状态 / 命令 / 事件 / 结构化错误；
+                             #   ts-rs 生成 TS 绑定 → apps/windows/src/platform-bridge/generated
+  clashedge-application/     # 统一业务应用层：运行时配置合成（build_runtime_config）、
+                             #   语义归一（merge_rules）、八个平台能力 trait
+shared/product.json       # 产品单一来源：组名 / 内置规则集 / 规则链（构建期生成两端常量）
 packaging/windows/      # 便携包模板（DefaultData、launcher 源码、Other/Help）
 scripts/
   assets/prepare.ps1    # 下载 → 校验 SHA256 → 缓存 → stage 第三方资产
@@ -37,6 +44,19 @@ scripts/
 tests/                  # 跨语言共享的测试夹具（Rust 测试使用内联 YAML，无需外部文件）
 build/assets/           # prepare.ps1 的缓存与 staging（gitignored）
 ```
+
+## 分层与依赖规则
+
+```text
+clashedge-contracts（serde/ts-rs，无运行时依赖）
+        ↑
+clashedge-application（业务逻辑 + 能力 trait，无平台依赖）
+        ↑
+平台壳层 apps/windows（Tauri/Windows API）· apps/android（JNI，冻结）
+```
+
+守卫测试强制 contracts / application 不依赖 tauri/tokio/windows/jni/reqwest；
+平台壳层只做 I/O、权限与生命周期，禁止复制业务规则。
 
 ## 共享业务核（crates/clashedge-core）
 
@@ -51,6 +71,22 @@ build/assets/           # prepare.ps1 的缓存与 staging（gitignored）
 订阅在便携导出、Windows 导入与未来移动端之间字节兼容，安全净化规则也只修一处。
 Windows 已通过 path 依赖消费该核；Android 仍是 Kotlin 实现，迁移并完成真机验证前
 不得宣称跨平台业务逻辑已统一。
+
+## 统一业务应用层（crates/clashedge-application）
+
+运行时配置合成与语义归一已从 Windows shell 下沉至此（单一业务核，禁止各平台复制）：
+
+- `config::build_runtime_config`：AppConfig + 激活 Profile → 只含 mihomo 顶层合法键的
+  运行时配置；订阅严格白名单（仅 `proxies`）、内置组骨架注入、零节点兜底、
+  人工兜底故障切换组；序列化 / 解析失败以结构化 `ApplicationError` 上抛，不静默；
+- `config::merge_rules`：运行时语义校验与归一（proxy mode / find-process-mode /
+  tun.stack / geodata-mode / 激活 Profile 兜底）；
+- `capabilities`：八个平台能力 trait（ConfigurationStore / ProfileStore / MihomoRuntime /
+  NetworkAccess / EventSink / NetworkChangeMonitor / Notification / PlatformPaths），
+  不支持必须返回 `PlatformUnsupported`，禁止伪造成功。
+
+Windows shell 仅保留平台 I/O 薄封装：named pipe 名生成、原子落盘、SHA256 哈希、
+进程生命周期与注册表副作用。
 
 ### 命名约定
 
