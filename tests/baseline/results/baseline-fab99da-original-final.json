@@ -1,0 +1,159 @@
+{
+    "schema_version":  1,
+    "environment":  {
+                        "measured_at_utc":  "2026-12-07T20:27:38.0330932Z",
+                        "commit":  "fab99dae744cdae662146a6214e4d1e0cca84928",
+                        "commit_short":  "fab99da",
+                        "commit_subject":  "ci(android): add Maven/Gradle mirrors to avoid CI rate limiting",
+                        "branch":  "HEAD",
+                        "dirty":  true,
+                        "run_mode":  "full",
+                        "os":  "Windows_NT",
+                        "os_arch":  "AMD64",
+                        "cpu":  "Intel64 Family 6 Model 197 Stepping 2, GenuineIntel",
+                        "cpu_cores":  14,
+                        "ram_gb":  null,
+                        "toolchain":  {
+                                          "pwsh":  "5.1.26100.9444",
+                                          "cargo":  "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+                                          "node":  "v26.13.0",
+                                          "rustc":  "rustc 1.100.1 (20ddd0171 2026-11-25)"
+                                      }
+                    },
+    "repo":  {
+                 "git_dir_bytes":  8626417,
+                 "git_common_dir":  "D:/900 AIWork/910 GitHub/AkasHub/clashedge/.git",
+                 "pack_size_kb":  null,
+                 "pack_count":  null,
+                 "loose_objects":  null
+             },
+    "code":  {
+                 "tracked_files":  336,
+                 "total_bytes":  16461641,
+                 "total_lines":  418371,
+                 "total_code_lines":  412120,
+                 "duplicated_lines":  6305,
+                 "duplicated_ratio":  0.213454,
+                 "by_language":  {
+                                     "other":  {
+                                                   "files":  28,
+                                                   "bytes":  381183,
+                                                   "lines":  9681,
+                                                   "code_lines":  8754
+                                               },
+                                     "yaml":  {
+                                                  "files":  24,
+                                                  "bytes":  13675444,
+                                                  "lines":  354771,
+                                                  "code_lines":  354528
+                                              },
+                                     "markdown":  {
+                                                      "files":  21,
+                                                      "bytes":  208053,
+                                                      "lines":  4015,
+                                                      "code_lines":  3087
+                                                  },
+                                     "kotlin":  {
+                                                    "files":  31,
+                                                    "bytes":  133886,
+                                                    "lines":  3297,
+                                                    "code_lines":  2996
+                                                },
+                                     "xml":  {
+                                                 "files":  7,
+                                                 "bytes":  8396,
+                                                 "lines":  173,
+                                                 "code_lines":  157
+                                             },
+                                     "toml":  {
+                                                  "files":  5,
+                                                  "bytes":  11326,
+                                                  "lines":  203,
+                                                  "code_lines":  187
+                                              },
+                                     "json":  {
+                                                  "files":  17,
+                                                  "bytes":  133267,
+                                                  "lines":  3707,
+                                                  "code_lines":  3691
+                                              },
+                                     "rust":  {
+                                                  "files":  77,
+                                                  "bytes":  1169431,
+                                                  "lines":  29070,
+                                                  "code_lines":  26806
+                                              },
+                                     "image":  {
+                                                   "files":  6,
+                                                   "bytes":  253622,
+                                                   "lines":  0,
+                                                   "code_lines":  0
+                                               },
+                                     "text":  {
+                                                  "files":  6,
+                                                  "bytes":  47886,
+                                                  "lines":  938,
+                                                  "code_lines":  795
+                                              },
+                                     "vue":  {
+                                                 "files":  32,
+                                                 "bytes":  178779,
+                                                 "lines":  5864,
+                                                 "code_lines":  5221
+                                             },
+                                     "typescript":  {
+                                                        "files":  73,
+                                                        "bytes":  211506,
+                                                        "lines":  5521,
+                                                        "code_lines":  4900
+                                                    },
+                                     "powershell":  {
+                                                        "files":  7,
+                                                        "bytes":  41415,
+                                                        "lines":  931,
+                                                        "code_lines":  836
+                                                    },
+                                     "python":  {
+                                                    "files":  2,
+                                                    "bytes":  7447,
+                                                    "lines":  200,
+                                                    "code_lines":  162
+                                                }
+                                 }
+             },
+    "toolchain":  {
+                      "cargo_fmt_check_ms":  {
+                                                 "Name":  "cargo fmt --check (workspace)",
+                                                 "Status":  "ok",
+                                                 "ElapsedMs":  2955.646,
+                                                 "Error":  null
+                                             },
+                      "cargo_clippy_ms":  {
+                                              "Name":  "cargo clippy --all-targets -D warnings",
+                                              "Status":  "failed",
+                                              "ElapsedMs":  103790.075,
+                                              "Error":  "cargo clippy --all-targets -D warnings exited with code 101"
+                                          },
+                      "cargo_test_ms":  {
+                                            "Name":  "cargo test --all-targets",
+                                            "Status":  "failed",
+                                            "ElapsedMs":  189074.786,
+                                            "Error":  "cargo test --all-targets exited with code 101"
+                                        },
+                      "clashedge_core_ms":  {
+                                                "Name":  "clashedge-core fmt/clippy/test",
+                                                "Status":  "ok",
+                                                "ElapsedMs":  12435.602,
+                                                "Error":  null
+                                            }
+                  },
+    "subscription_pipeline":  {
+                                  "harness_available":  false
+                              },
+    "artifacts":  {
+                      "available":  false
+                  },
+    "notes":  [
+                  "subscription_pipeline_unavailable: crates/clashedge-bench not present in this tree"
+              ]
+}
