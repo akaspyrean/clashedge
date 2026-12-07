@@ -1,0 +1,16 @@
+[package]
+name = "clashedge-application"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+license.workspace = true
+description = "Application capability interfaces (T05.4): configuration, profile, Mihomo runtime, network access, events, network change, notifications, platform paths"
+
+[dependencies]
+async-trait.workspace = true
+clashedge-contracts = { path = "../clashedge-contracts", version = "0.1.0" }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+serde_norway.workspace = true
+thiserror.workspace = true
+ipnet = "2"

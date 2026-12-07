@@ -39,6 +39,10 @@ apps/android/.idea/
 *.aab
 **/.gradle/
 
+# 沙箱/CI 环境缺失 SystemDrive 变量时，Windows 组件可能在工作目录创建字面量目录；
+# 防御性忽略，绝不入库。
+/%SystemDrive%/
+
 # ---- 构建诊断输出 ----
 cargo-check-out.txt
 cargo-check-tests.txt

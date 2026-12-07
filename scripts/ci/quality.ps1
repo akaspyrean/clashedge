@@ -209,7 +209,10 @@ Invoke-Step 'npm test (Vitest unit + component tests)' {
 # still run them. -Fast skips; -BuildOnly runs them.
 if (-not $SkipCargoAudit -and -not $Fast) {
   Invoke-Step 'cargo audit (known vulnerabilities)' {
-    Set-Location $srcTauri
+    # Single source of dependency truth: the workspace-root Cargo.lock (T03).
+    # Stale per-member locks were removed; scanning here prevents a drifted
+    # member lock from shadowing the audited dependency set.
+    Set-Location $repoRoot
     # Install only when missing (a fresh `cargo install` on every run costs minutes).
     if (-not (Get-Command cargo-audit -ErrorAction SilentlyContinue)) {
       cargo install cargo-audit --locked
@@ -221,11 +224,12 @@ if (-not $SkipCargoAudit -and -not $Fast) {
 
 if (-not $SkipCargoAudit -and -not $Fast) {
   Invoke-Step 'cargo deny (licenses / bans / sources)' {
-    Set-Location $srcTauri
+    # deny.toml lives beside the Windows shell manifest; --manifest-path makes
+    # cargo-deny resolve the workspace-root Cargo.lock as its dependency set.
     if (-not (Get-Command cargo-deny -ErrorAction SilentlyContinue)) {
       cargo install cargo-deny --locked
     }
-    if ($LASTEXITCODE -eq 0) { cargo deny check licenses bans sources }
+    if ($LASTEXITCODE -eq 0) { cargo deny --manifest-path "$srcTauri\Cargo.toml" check licenses bans sources }
     Set-Location $repoRoot
   }
 }

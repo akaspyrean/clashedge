@@ -1,0 +1,58 @@
+# ClashEdge Rust workspace (T03).
+#
+# One workspace, one Cargo.lock: the Windows shell and the platform-independent
+# shared crates resolve from the same dependency graph. Future contract /
+# application / platform crates join here as they are created (T05-T08).
+[workspace]
+resolver = "2"
+members = [
+  "apps/windows/src-tauri",
+  "crates/clashedge-core",
+  "crates/clashedge-contracts",
+  "crates/clashedge-application",
+]
+# Bare `cargo check/build/test` from the repository root only touches
+# platform-independent crates. Windows CI explicitly selects the shell package,
+# and Linux/Android never have to compile Windows-native code by default.
+default-members = ["crates/clashedge-core"]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+authors = ["akaspyrean"]
+
+# Common dependency versions live in exactly one place. Members inherit these
+# with `foo.workspace = true`; platform-specific dependencies stay in the
+# member that owns them (Windows API crates under cfg(windows)).
+[workspace.dependencies]
+base64 = "0.23"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_norway = "0.9"
+thiserror = "2.0"
+# TypeScript contract generation (T05.5): ts-rs derives .ts bindings from the
+# serde shapes of the IPC contract types at `cargo test -p clashedge-contracts`.
+# Output directory is pinned via TS_RS_EXPORT_DIR in .cargo/config.toml.
+ts-rs = { version = "12", features = ["serde-compat", "serde-json-impl"] }
+# Capability trait ergonomics (T05.4): object-safe async traits for the
+# platform capability interfaces consumed by the application layer.
+async-trait = "0.1"
+tokio = { version = "1.38", features = [
+  "rt-multi-thread",
+  "macros",
+  "time",
+  "net",
+  "fs",
+  "process",
+  "sync",
+  "io-util",
+] }
+
+# Release profile is workspace-wide. `opt-level = "s"` + thin LTO keeps the
+# portable single executable small without making incremental release builds
+# impractical; stripping removes symbols that are useless in production.
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = "s"
+strip = "symbols"

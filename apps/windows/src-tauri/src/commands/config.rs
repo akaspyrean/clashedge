@@ -20,7 +20,9 @@
 //! 激活 Profile/语言），因此命令完成后再刷新托盘菜单勾选态与文案。
 
 use crate::config::model::Config;
+use crate::core::controller::controller_pipe_name;
 use crate::util::error::{Error, Result};
+use clashedge_application::config::build_runtime_config as app_build_runtime_config;
 use tauri::{command, AppHandle, State};
 use tracing::info;
 
@@ -236,8 +238,12 @@ pub async fn export_config(app: AppHandle, state: State<'_, crate::AppState>) ->
     };
 
     // 生成运行时配置并落盘
-    let mut runtime =
-        crate::core::config::build_runtime_config(&config, profile_content.as_deref())?;
+    let mut runtime = app_build_runtime_config(
+        &config,
+        profile_content.as_deref(),
+        &controller_pipe_name(&config.proxy.secret),
+    )
+    .map_err(|e| Error::Other(format!("build runtime config: {}", e)))?;
     // 导出脱敏：控制器密钥替换为占位符，避免导出文件泄露真实 secret。
     // 注意：节点密码（proxies 内 password/uuid 等）仍是敏感信息，导出后需妥善保管。
     if let Some(map) = runtime.as_mapping_mut() {
