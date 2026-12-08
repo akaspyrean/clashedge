@@ -33,13 +33,13 @@ export function usePolling(
   let inFlight = false;
   let disposed = false;
   let failures = 0;
-  const { fail } = useNotify();
+  const { /* baseInterval, enableEventDriven not used */ fail } = useNotify();
 
   const {
-    baseInterval = 500,
+    // baseInterval = 500,  // not used, kept for interface compatibility
     maxBackoff = 30_000,
     backoffMultiplier = 2,
-    enableEventDriven = true,
+    // enableEventDriven = true,  // not used, kept for interface compatibility
   } = options;
 
   function stop() {

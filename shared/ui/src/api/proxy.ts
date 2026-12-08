@@ -27,6 +27,8 @@ export interface NodeHealthSummary {
   last_available: boolean;
   last_latency_ms: number | null;
   last_tested_at_ms: number;
+  /** T13: 自适应检测间隔建议（秒），由后端根据节点稳定性计算。 */
+  recommended_probe_interval: number | null;
 }
 
 export const proxyApi = {

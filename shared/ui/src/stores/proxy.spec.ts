@@ -29,6 +29,7 @@ function healthSummary(node: string, delay: number): NodeHealthSummary {
     last_available: available,
     last_latency_ms: available ? delay : null,
     last_tested_at_ms: 0,
+    recommended_probe_interval: null,
   };
 }
 

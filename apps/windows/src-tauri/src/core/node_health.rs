@@ -79,6 +79,10 @@ pub struct NodeHealthSummary {
     pub last_available: bool,
     pub last_latency_ms: Option<u64>,
     pub last_tested_at_ms: u64,
+    /// 延迟波动（标准差）：低延迟但高波动的节点不应优先于稳定节点。
+    pub latency_jitter_ms: Option<u64>,
+    /// 延迟波动系数（jitter / median）：用于智能切换的稳定性评估。
+    pub jitter_ratio: Option<f64>,
 }
 
 /// Thread-safe owner for the local rolling history.
@@ -191,6 +195,69 @@ impl NodeHealthHistory {
         Ok(summary)
     }
 
+    /// T13: 智能切换建议 - 判断是否应该切换到更优节点。
+    /// 返回建议切换的目标节点名（如果有明显更优的候选）。
+    pub fn suggest_better_node(&self, profile: &str, current: &str, candidates: &[String]) -> Option<String> {
+        let file = self
+            .file
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let current_key = history_key(profile, current);
+        let current_summary = file.nodes.get(&current_key).map(|sessions| summarize(current, sessions));
+        
+        let current_score = current_summary.as_ref().map(|s| s.score).unwrap_or(0.0);
+        let current_availability = current_summary.as_ref().map(|s| s.availability).unwrap_or(0.0);
+        
+        // 当前节点健康度低于阈值时，才考虑切换
+        const SWITCH_THRESHOLD: f64 = 0.7; // 可用率 < 70% 考虑切换
+        if current_availability >= SWITCH_THRESHOLD {
+            return None;
+        }
+        
+        // 寻找明显更优的候选：可用率 ≥ 80%，且分数比当前高 20% 以上
+        let mut best: Option<(String, f64)> = None;
+        for candidate in candidates {
+            if candidate == current { continue; }
+            let key = history_key(profile, candidate);
+            let Some(sessions) = file.nodes.get(&key) else { continue; };
+            let summary = summarize(candidate, sessions);
+            if summary.availability < 0.8 { continue; }
+            let improvement = (summary.score - current_score) / current_score.max(1.0);
+            if improvement > 0.2 {
+                if best.as_ref().map(|(_, score)| summary.score > *score).unwrap_or(true) {
+                    best = Some((candidate.clone(), summary.score));
+                }
+            }
+        }
+        best.map(|(name, _)| name)
+    }
+
+    /// T13: 自适应检测频率 - 稳定节点降低检测频率，异常节点增加检测频率。
+    /// 返回建议的检测间隔（秒）。
+    pub fn recommended_probe_interval(&self, profile: &str, node: &str) -> u64 {
+        let file = self
+            .file
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let key = history_key(profile, node);
+        let Some(sessions) = file.nodes.get(&key) else {
+            return 60; // 新节点：每 60s 检测一次（快速建立基线）
+        };
+        let summary = summarize(node, sessions);
+        // 稳定节点（可用率 ≥ 90% 且波动 ≤ 0.2）：每 300s 检测一次
+        if summary.availability >= 0.9 && summary.jitter_ratio.map(|r| r <= 0.2).unwrap_or(true) {
+            300
+        }
+        // 异常节点（可用率 ≤ 50% 或连续失败 ≥ 2 次）：每 30s 检测一次
+        else if summary.availability <= 0.5 || sessions.iter().rev().take(2).filter(|s| !s.available()).count() >= 2 {
+            30
+        }
+        // 正常节点：每 120s 检测一次
+        else {
+            120
+        }
+    }
+
     pub fn summaries(&self, profile: &str, names: Option<&[String]>) -> Vec<NodeHealthSummary> {
         let file = self
             .file
@@ -236,19 +303,44 @@ fn summarize(node: &str, sessions: &VecDeque<ProbeSession>) -> NodeHealthSummary
         .flat_map(|session| session.points.iter().cloned())
         .collect();
     let median_latency_ms = median_latency(&all_points);
+    
+    // T13: 计算延迟波动（标准差）和波动系数
+    let latencies: Vec<u64> = all_points
+        .iter()
+        .filter_map(|point| point.delay_ms)
+        .filter(|delay| *delay > 0)
+        .collect();
+    let (latency_jitter_ms, jitter_ratio) = if latencies.len() >= 2 {
+        let mean = latencies.iter().sum::<u64>() as f64 / latencies.len() as f64;
+        let variance = latencies.iter()
+            .map(|d| (*d as f64 - mean).powi(2))
+            .sum::<f64>() / latencies.len() as f64;
+        let std_dev = variance.sqrt();
+        let ratio = if mean > 0.0 { std_dev / mean } else { 0.0 };
+        (Some(std_dev.round() as u64), Some(ratio))
+    } else {
+        (None, None)
+    };
+    
     let latency_score = median_latency_ms
         .map(|latency| 1000.0 / (1000.0 + latency as f64) * 100.0)
         .unwrap_or(0.0);
+    
+    // T13: 波动惩罚 - 高波动节点得分下降
+    let jitter_penalty = jitter_ratio.map(|r| r * 30.0).unwrap_or(0.0);
+    
     let last = sessions.back();
     NodeHealthSummary {
         node: node.to_string(),
-        score: availability * 70.0 + latency_score * 0.30,
+        score: availability * 70.0 + latency_score * 0.30 - jitter_penalty,
         availability,
         median_latency_ms,
         sessions: sessions.len(),
         last_available: last.is_some_and(ProbeSession::available),
         last_latency_ms: last.and_then(ProbeSession::median_latency_ms),
         last_tested_at_ms: last.map(|session| session.tested_at_ms).unwrap_or(0),
+        latency_jitter_ms,
+        jitter_ratio,
     }
 }
 
