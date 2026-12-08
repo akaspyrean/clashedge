@@ -7,6 +7,7 @@ const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({
+  root: "../../shared/ui",
   plugins: [vue()],
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
@@ -39,10 +40,12 @@ export default defineConfig(async () => ({
   resolve: {
     alias: {
       // 注意：不要用 `new URL(...).pathname` —— 含空格路径会被 URL 编码成 %20。
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "@": fileURLToPath(new URL("../../shared/ui/src", import.meta.url)),
     },
   },
   build: {
+    outDir: fileURLToPath(new URL("./dist", import.meta.url)),
+    emptyOutDir: true,
     // Split the two largest, least frequently changing dependency groups out of
     // the entry chunk. Tauri embeds assets locally, so this is about parse cost
     // and cache stability rather than network latency.

@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const tokens = JSON.parse(readFileSync(resolve(root, "design", "tokens.json"), "utf8"));
-const cssOut = resolve(root, "apps", "windows", "src", "styles", "tokens.css");
+const cssOut = resolve(root, "shared", "ui", "src", "styles", "tokens.css");
 const ktOut = resolve(
   root,
   "apps/android/app/src/main/java/com/clashedge/android/ui/theme/Tokens.kt",

@@ -6,6 +6,7 @@ import ElementPlus from "element-plus";
 import { createI18n } from "vue-i18n";
 import { mount, type ComponentMountingOptions } from "@vue/test-utils";
 import type { Component } from "vue";
+import { vi } from "vitest";
 
 export function testI18n() {
   return createI18n({ legacy: false, locale: "zh-CN", messages: { "zh-CN": {} }, missingWarn: false, fallbackWarn: false });
