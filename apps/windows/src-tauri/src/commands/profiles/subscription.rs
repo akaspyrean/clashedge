@@ -565,7 +565,9 @@ pub async fn refresh_all_subscriptions(app: &AppHandle) -> usize {
             info!("Forced subscription refresh: {}", name);
             let outcome = refresh_subscription(&app, &name).await;
             match &outcome {
-                Ok(()) => { ok_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst); }
+                Ok(()) => {
+                    ok_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
                 Err(e) => warn!("Forced subscription refresh failed for '{}': {}", name, e),
             }
             if let Some(data_dir) = data_dir.as_ref() {

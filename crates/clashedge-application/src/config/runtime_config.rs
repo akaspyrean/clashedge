@@ -6,11 +6,13 @@
 
 use serde_norway::{Mapping, Value};
 
+use clashedge_contracts::configuration::model::{
+    migrate_builtin_proxy_groups, migrate_builtin_rule_providers, migrate_tun_and_dns,
+};
 use clashedge_contracts::configuration::product_data::{
     GROUP_AI, GROUP_AUTO, GROUP_GLOBAL, GROUP_LADDER, GROUP_MANUAL, GROUP_MEDIA,
 };
 use clashedge_contracts::configuration::{default_rule_providers, default_tun_stack};
-use clashedge_contracts::configuration::model::{migrate_builtin_proxy_groups, migrate_builtin_rule_providers, migrate_tun_and_dns};
 use clashedge_contracts::{ApplicationConfig, ApplicationError, ErrorCategory};
 
 use crate::config::constants::{

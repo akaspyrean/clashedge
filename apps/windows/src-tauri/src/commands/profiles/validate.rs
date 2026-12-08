@@ -7,10 +7,8 @@
 
 use crate::util::error::{Error, Result};
 use clashedge_core::validate::{
-    validate_node_protocol as core_node_protocol,
-    validate_profile_strict as core_strict,
-    validate_subscription_content as core_content,
-    ValidationError,
+    validate_node_protocol as core_node_protocol, validate_profile_strict as core_strict,
+    validate_subscription_content as core_content, ValidationError,
 };
 
 /// 校验订阅内容是否符合资源限制。

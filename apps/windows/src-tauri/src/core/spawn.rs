@@ -91,7 +91,10 @@ pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf
             .map(|b| format!("{:02x}", b))
             .collect();
         if existing_hash == hash {
-            debug!("Runtime config unchanged (hash {}); skipping disk write", hash);
+            debug!(
+                "Runtime config unchanged (hash {}); skipping disk write",
+                hash
+            );
             return Ok((path, hash));
         }
     }

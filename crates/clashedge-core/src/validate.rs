@@ -7,7 +7,7 @@ use std::net::IpAddr;
 
 use serde_norway::Value;
 
-use crate::normalize::{MAX_NODE_COUNT, is_reserved_node_name};
+use crate::normalize::{is_reserved_node_name, MAX_NODE_COUNT};
 
 /// 校验失败类型（仅本地语义错误，不含网络/权限错误）。
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -23,7 +23,11 @@ pub enum ValidationError {
     #[error("Node count {actual} exceeds limit of {limit}")]
     TooManyNodes { actual: usize, limit: usize },
     #[error("Node #{index} name length {actual} exceeds limit of {limit}")]
-    NodeNameTooLong { index: usize, actual: usize, limit: usize },
+    NodeNameTooLong {
+        index: usize,
+        actual: usize,
+        limit: usize,
+    },
     #[error("Node #{index} contains a field value exceeding {limit} bytes")]
     FieldValueTooLong { index: usize, limit: usize },
     #[error("Profile must contain a non-empty 'proxies' list")]
@@ -33,17 +37,39 @@ pub enum ValidationError {
     #[error("Node #{index} is missing required field 'type'")]
     MissingType { index: usize },
     #[error("Node #{index} ('{name}', {protocol}) is missing required field 'server'")]
-    MissingServer { index: usize, name: String, protocol: String },
+    MissingServer {
+        index: usize,
+        name: String,
+        protocol: String,
+    },
     #[error("Node #{index} ('{name}', {protocol}) has an unsafe server '{server}': {reason}")]
-    UnsafeServer { index: usize, name: String, protocol: String, server: String, reason: String },
+    UnsafeServer {
+        index: usize,
+        name: String,
+        protocol: String,
+        server: String,
+        reason: String,
+    },
     #[error("Node #{index} ({protocol}) requires {fields}")]
-    MissingProtocolFields { index: usize, protocol: String, fields: String },
+    MissingProtocolFields {
+        index: usize,
+        protocol: String,
+        fields: String,
+    },
     #[error("Node #{index} name '{name}' conflicts with a built-in group / reserved policy name")]
     ReservedNameConflict { index: usize, name: String },
     #[error("Duplicate node name '{name}' (nodes #{first} and #{second})")]
-    DuplicateName { name: String, first: usize, second: usize },
+    DuplicateName {
+        name: String,
+        first: usize,
+        second: usize,
+    },
     #[error("Node #{index} ('{name}', {protocol}) 'name' must be a string")]
-    NameMustBeString { index: usize, name: String, protocol: String },
+    NameMustBeString {
+        index: usize,
+        name: String,
+        protocol: String,
+    },
 }
 
 /// 订阅资源限制（与 Windows shell、Android 保持一致）。
@@ -220,8 +246,10 @@ pub fn validate_subscription_content(text: &str) -> Result<(), ValidationError> 
 pub fn validate_profile_strict(text: &str) -> Result<(), ValidationError> {
     validate_subscription_content(text)?;
     validate_yaml_complexity(text)?;
-    let value = serde_norway::from_str::<Value>(text)
-        .map_err(|_| ValidationError::ContentTooLarge { limit: MAX_YAML_CONTENT_BYTES })?;
+    let value =
+        serde_norway::from_str::<Value>(text).map_err(|_| ValidationError::ContentTooLarge {
+            limit: MAX_YAML_CONTENT_BYTES,
+        })?;
     let proxies = value
         .get("proxies")
         .and_then(|v| v.as_sequence())
@@ -326,7 +354,12 @@ pub fn validate_node_protocol(node: &Value, index: usize) -> Result<(), Validati
             }
         }
         "ssr" => {
-            if !has("port") || !has("cipher") || !has("password") || !has("protocol") || !has("obfs") {
+            if !has("port")
+                || !has("cipher")
+                || !has("password")
+                || !has("protocol")
+                || !has("obfs")
+            {
                 return Err(ValidationError::MissingProtocolFields {
                     index,
                     protocol: protocol.to_string(),
@@ -437,7 +470,10 @@ pub fn validate_node_server(server: &str) -> Result<(), ValidationError> {
                 name: "".to_string(),
                 protocol: "".to_string(),
                 server: server.to_string(),
-                reason: format!("Node server host '{}' is not a globally routable public address", ip),
+                reason: format!(
+                    "Node server host '{}' is not a globally routable public address",
+                    ip
+                ),
             });
         }
     }
@@ -460,7 +496,8 @@ fn is_globally_routable(ip: IpAddr) -> bool {
                 && !ip.is_documentation()
                 && !ip.is_multicast()
                 && !ip.is_unspecified()
-                && !(ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1])) // CGNAT 100.64.0.0/10
+                && !(ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1]))
+            // CGNAT 100.64.0.0/10
         }
         IpAddr::V6(ip) => {
             !ip.is_loopback()
@@ -468,7 +505,8 @@ fn is_globally_routable(ip: IpAddr) -> bool {
                 && !ip.is_multicast()
                 && !ip.octets().starts_with(&[0xfe, 0x80]) // link-local fe80::/10
                 && !ip.octets().starts_with(&[0xfc]) // ULA fc00::/7
-                && !(ip.octets()[0] == 0x20 && ip.octets()[1] == 0x01 && ip.octets()[2] == 0x00 && ip.octets()[3] == 0x00 && ip.octets()[4] == 0x00 && ip.octets()[5] == 0x00 && ip.octets()[6] == 0x00 && ip.octets()[7] == 0x00) // 2001:db8::/32 documentation
+                && !(ip.octets()[0] == 0x20 && ip.octets()[1] == 0x01 && ip.octets()[2] == 0x00 && ip.octets()[3] == 0x00 && ip.octets()[4] == 0x00 && ip.octets()[5] == 0x00 && ip.octets()[6] == 0x00 && ip.octets()[7] == 0x00)
+            // 2001:db8::/32 documentation
         }
     }
 }

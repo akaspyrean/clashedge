@@ -8,11 +8,11 @@
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 
-use crate::validate::{validate_node_protocol, validate_node_server};
-use crate::uri_list::parse as parse_uri_list;
 use crate::normalize::finalize as normalize_finalize;
-use crate::normalize::{MAX_NODE_COUNT};
+use crate::normalize::MAX_NODE_COUNT;
+use crate::uri_list::parse as parse_uri_list;
 use crate::validate::RESERVED_NODE_NAMES;
+use crate::validate::{validate_node_protocol, validate_node_server};
 use serde_norway::Value;
 
 /// C ABI：校验节点服务器地址（SSRF 预检）。
@@ -65,10 +65,10 @@ pub unsafe extern "C" fn clashedge_validate_node_protocol(
 #[no_mangle]
 pub unsafe extern "C" fn clashedge_parse_subscription(payload: *const c_char) -> *mut c_char {
     let payload_str = unsafe { CStr::from_ptr(payload) }.to_string_lossy();
-    
+
     // 1. URI list / Base64 / YAML 解析
     let parsed = parse_uri_list(&payload_str);
-    
+
     // 2. 归一化（上限、去重、保留名冲突重命名）
     let normalized = match normalize_finalize(
         parsed.proxies,
@@ -82,7 +82,7 @@ pub unsafe extern "C" fn clashedge_parse_subscription(payload: *const c_char) ->
             return msg.into_raw();
         }
     };
-    
+
     // 3. 序列化为 JSON 返回
     let result = serde_json::json!({
         "nodes": normalized.proxies,
@@ -91,7 +91,11 @@ pub unsafe extern "C" fn clashedge_parse_subscription(payload: *const c_char) ->
     });
     let json = match serde_json::to_string(&result) {
         Ok(s) => s,
-        Err(e) => return CString::new(format!("JSON serialize error: {}", e)).unwrap_or_default().into_raw(),
+        Err(e) => {
+            return CString::new(format!("JSON serialize error: {}", e))
+                .unwrap_or_default()
+                .into_raw()
+        }
     };
     CString::new(json).unwrap_or_default().into_raw()
 }
@@ -139,7 +143,7 @@ mod tests {
     #[test]
     fn validate_node_protocol_ffi_accepts_valid_node() {
         let yaml = std::ffi::CString::new(
-            "name: test\ntype: ss\nserver: 1.1.1.1\nport: 8388\ncipher: aes-128-gcm\npassword: x\n"
+            "name: test\ntype: ss\nserver: 1.1.1.1\nport: 8388\ncipher: aes-128-gcm\npassword: x\n",
         )
         .unwrap();
         let result = unsafe { clashedge_validate_node_protocol(yaml.as_ptr(), 1) };
@@ -149,7 +153,7 @@ mod tests {
     #[test]
     fn validate_node_protocol_ffi_rejects_missing_name() {
         let yaml = std::ffi::CString::new(
-            "type: ss\nserver: 1.1.1.1\nport: 8388\ncipher: aes-128-gcm\npassword: x\n"
+            "type: ss\nserver: 1.1.1.1\nport: 8388\ncipher: aes-128-gcm\npassword: x\n",
         )
         .unwrap();
         let result = unsafe { clashedge_validate_node_protocol(yaml.as_ptr(), 1) };
@@ -178,7 +182,7 @@ mod tests {
         assert!(json.contains("b"), "json: {}", json);
         unsafe { clashedge_free_string(result) };
     }
-    
+
     #[test]
     fn parse_subscription_ffi_returns_error_on_invalid() {
         let bad = std::ffi::CString::new("not a valid subscription\n").unwrap();
