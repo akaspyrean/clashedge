@@ -55,6 +55,18 @@ pub enum CoreStatus {
     Stopping,
     /// 错误状态
     Error(String),
+    /// T14: 恢复中 - 崩溃后自动恢复流程进行中
+    Recovering {
+        /// 恢复原因（如 "crash", "network_change", "config_error"）
+        reason: String,
+        /// 已进行的恢复尝试次数（含本次）
+        attempt: u32,
+    },
+    /// T14: 降级运行 - 部分功能不可用但核心服务仍在运行
+    Degraded {
+        /// 降级原因（如 "config_corrupt", "rule_update_failed", "geo_update_failed"）
+        reason: String,
+    },
 }
 
 impl fmt::Display for CoreStatus {
@@ -65,6 +77,12 @@ impl fmt::Display for CoreStatus {
             CoreStatus::Running => "running",
             CoreStatus::Stopping => "stopping",
             CoreStatus::Error(e) => return write!(f, "error: {}", e),
+            CoreStatus::Recovering { reason, attempt } => {
+                return write!(f, "recovering: {} (attempt {})", reason, attempt)
+            }
+            CoreStatus::Degraded { reason } => {
+                return write!(f, "degraded: {}", reason)
+            }
         };
         f.write_str(s)
     }
