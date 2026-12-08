@@ -36,7 +36,10 @@ pub fn verify_core_integrity(kernel_bytes: &[u8], expected_hash_hex: &str) -> Co
 }
 
 /// Mihopo 内核完整性校验（从文件路径）。
-pub fn verify_core_file_integrity(path: &std::path::Path, expected_hash_hex: &str) -> CoreIntegrityResult {
+pub fn verify_core_file_integrity(
+    path: &std::path::Path,
+    expected_hash_hex: &str,
+) -> CoreIntegrityResult {
     match std::fs::read(path) {
         Ok(bytes) => verify_core_integrity(&bytes, expected_hash_hex),
         Err(_) => CoreIntegrityResult::Missing,
@@ -88,7 +91,7 @@ pub fn redact_subscription_userinfo(userinfo: &str) -> Option<String> {
                     safe.push('=');
                     safe.push_str(value);
                 }
-                _ => {}, // 未知键一律丢弃，防止 token 泄露
+                _ => {} // 未知键一律丢弃，防止 token 泄露
             }
         }
     }
@@ -110,16 +113,27 @@ pub struct AssetLockEntry {
 }
 
 /// 第三方资源完整性校验：逐字节校验 SHA256，版本降级拒绝。
-pub fn verify_asset_integrity(content: &[u8], expected_sha256_hex: &str, expected_version: &str, entry_version: &str) -> Result<(), String> {
+pub fn verify_asset_integrity(
+    content: &[u8],
+    expected_sha256_hex: &str,
+    expected_version: &str,
+    entry_version: &str,
+) -> Result<(), String> {
     // 1. SHA256 完整性校验
     let digest = Sha256::digest(content);
     let actual = hex::encode(digest);
     if !actual.eq_ignore_ascii_case(expected_sha256_hex) {
-        return Err(format!("SHA256 mismatch: expected {}, actual {}", expected_sha256_hex, actual));
+        return Err(format!(
+            "SHA256 mismatch: expected {}, actual {}",
+            expected_sha256_hex, actual
+        ));
     }
     // 2. 版本降级防护：入库版本必须不低于预期版本（语义化比较，简化实现）
     if entry_version < expected_version {
-        return Err(format!("Version downgrade: expected >= {}, actual {}", expected_version, entry_version));
+        return Err(format!(
+            "Version downgrade: expected >= {}, actual {}",
+            expected_version, entry_version
+        ));
     }
     Ok(())
 }
@@ -136,7 +150,8 @@ pub fn is_globally_routable(ip: IpAddr) -> bool {
                 && !ip.is_documentation()
                 && !ip.is_multicast()
                 && !ip.is_unspecified()
-                && !(ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1])) // CGNAT 100.64.0.0/10
+                && !(ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1]))
+            // CGNAT 100.64.0.0/10
         }
         IpAddr::V6(ip) => {
             !ip.is_loopback()
@@ -144,7 +159,8 @@ pub fn is_globally_routable(ip: IpAddr) -> bool {
                 && !ip.is_multicast()
                 && !ip.octets().starts_with(&[0xfe, 0x80]) // link-local fe80::/10
                 && !ip.octets().starts_with(&[0xfc]) // ULA fc00::/7
-                && !(ip.octets()[0] == 0x20 && ip.octets()[1] == 0x01 && ip.octets()[2] == 0x00 && ip.octets()[3] == 0x00 && ip.octets()[4] == 0x00 && ip.octets()[5] == 0x00 && ip.octets()[6] == 0x00 && ip.octets()[7] == 0x00) // 2001:db8::/32 documentation
+                && !(ip.octets()[0] == 0x20 && ip.octets()[1] == 0x01 && ip.octets()[2] == 0x00 && ip.octets()[3] == 0x00 && ip.octets()[4] == 0x00 && ip.octets()[5] == 0x00 && ip.octets()[6] == 0x00 && ip.octets()[7] == 0x00)
+            // 2001:db8::/32 documentation
         }
     }
 }
@@ -227,14 +243,20 @@ mod tests {
         let content = b"fake kernel content";
         let digest = Sha256::digest(content);
         let hash = hex::encode(digest);
-        assert_eq!(verify_core_integrity(content, &hash), CoreIntegrityResult::Valid);
+        assert_eq!(
+            verify_core_integrity(content, &hash),
+            CoreIntegrityResult::Valid
+        );
     }
 
     #[test]
     fn verify_core_integrity_mismatch_hash() {
         let content = b"fake kernel content";
         assert!(matches!(
-            verify_core_integrity(content, "0000000000000000000000000000000000000000000000000000000000000000"),
+            verify_core_integrity(
+                content,
+                "0000000000000000000000000000000000000000000000000000000000000000"
+            ),
             CoreIntegrityResult::InvalidHash { .. }
         ));
     }
@@ -251,9 +273,15 @@ mod tests {
 
     #[test]
     fn is_forbidden_kernel_source_blocks_user_provided_urls() {
-        assert!(is_forbidden_kernel_source("https://example.com/mihomo-core.exe"));
-        assert!(is_forbidden_kernel_source("https://example.com/clash-meta-core.exe"));
-        assert!(!is_forbidden_kernel_source("https://clashedge.example.com/assets/kernel"));
+        assert!(is_forbidden_kernel_source(
+            "https://example.com/mihomo-core.exe"
+        ));
+        assert!(is_forbidden_kernel_source(
+            "https://example.com/clash-meta-core.exe"
+        ));
+        assert!(!is_forbidden_kernel_source(
+            "https://clashedge.example.com/assets/kernel"
+        ));
     }
 
     #[test]

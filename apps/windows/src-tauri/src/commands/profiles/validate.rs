@@ -65,10 +65,7 @@ mod tests {
             "name: n\ntype: ss\nserver: 1.1.1.1\nport: 8388\ncipher: aes-128-gcm\npassword: x\n",
         )
         .unwrap();
-        assert!(
-            core_node_protocol(&ok, 4).is_ok(),
-            "valid node accepted"
-        );
+        assert!(core_node_protocol(&ok, 4).is_ok(), "valid node accepted");
     }
 
     #[test]
