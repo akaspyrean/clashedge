@@ -252,7 +252,7 @@ pub fn validate_profile_strict(text: &str) -> Result<(), ValidationError> {
 }
 
 /// 内置分组 / mihomo 保留策略名（与 product.json 组名同源，见 build.rs）。
-const RESERVED_NODE_NAMES: &[&str] = &[
+pub const RESERVED_NODE_NAMES: &[&str] = &[
     "DIRECT",
     "REJECT",
     "REJECT-DROP",
