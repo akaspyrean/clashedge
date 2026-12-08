@@ -5,8 +5,12 @@
 //! identical on every platform, so they live here exactly once. Platform shells
 //! (Tauri desktop, Android/iOS) only supply I/O, permissions and lifecycle.
 
-#![forbid(unsafe_code)]
+#![cfg_attr(not(feature = "ffi"), forbid(unsafe_code))]
 
 pub mod normalize;
 pub mod subscription;
 pub mod uri_list;
+pub mod validate;
+
+#[cfg(feature = "ffi")]
+pub mod ffi;

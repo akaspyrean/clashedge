@@ -578,6 +578,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "clashedge-bench"
+version = "0.1.0"
+dependencies = [
+ "clashedge-application",
+ "clashedge-contracts",
+ "clashedge-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clashedge-contracts"
 version = "0.1.0"
 dependencies = [
@@ -595,6 +606,7 @@ dependencies = [
  "base64 0.23.1",
  "serde_json",
  "serde_norway",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

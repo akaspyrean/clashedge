@@ -10,6 +10,7 @@ members = [
   "crates/clashedge-core",
   "crates/clashedge-contracts",
   "crates/clashedge-application",
+  "crates/clashedge-bench",
 ]
 # Bare `cargo check/build/test` from the repository root only touches
 # platform-independent crates. Windows CI explicitly selects the shell package,

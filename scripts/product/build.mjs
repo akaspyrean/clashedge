@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const productJson = JSON.parse(readFileSync(resolve(root, "shared/product.json"), "utf8"));
-const outPath = resolve(root, "apps/windows/src/constants/product-groups.ts");
+const outPath = resolve(root, "shared/ui/src/constants/product-groups.ts");
 
 const groups = productJson.proxy_groups;
 

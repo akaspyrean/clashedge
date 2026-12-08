@@ -548,26 +548,44 @@ pub async fn refresh_all_subscriptions(app: &AppHandle) -> usize {
     names.sort();
 
     let data_dir = crate::util::paths::get_app_data_dir(app).ok();
-    let mut ok_count = 0usize;
+    let ok_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut handles = Vec::with_capacity(names.len());
+    // 并发刷新（限流 3 并发）：多数用户只有 1-3 个订阅；并发拉取
+    // 可以把多订阅场景的刷新耗时从 sum(单个) 降至 max(单个)。
+    // 限流 3 避免打爆上游订阅服务器。
+    const MAX_CONCURRENT_REFRESH: usize = 3;
     for name in names {
-        let key = crate::util::update_status::subscription_key(&name);
-        // Forced full refresh (periodic 6h task / degraded-pool recovery) ignores
-        // failure backoff: those paths are already rate-limited by their callers.
-        info!("Forced subscription refresh: {}", name);
-        let outcome = refresh_subscription(app, &name).await;
-        match &outcome {
-            Ok(()) => ok_count += 1,
-            Err(e) => warn!("Forced subscription refresh failed for '{}': {}", name, e),
-        }
-        if let Some(data_dir) = data_dir.as_ref() {
-            let (ok, err) = match &outcome {
-                Ok(()) => (true, String::new()),
-                Err(e) => (false, e.to_string()),
-            };
-            crate::util::update_status::record(data_dir, &key, ok, &err);
+        let app = app.clone();
+        let data_dir = data_dir.clone();
+        let ok_count = ok_count.clone();
+        handles.push(tauri::async_runtime::spawn(async move {
+            let key = crate::util::update_status::subscription_key(&name);
+            // Forced full refresh (periodic 6h task / degraded-pool recovery) ignores
+            // failure backoff: those paths are already rate-limited by their callers.
+            info!("Forced subscription refresh: {}", name);
+            let outcome = refresh_subscription(&app, &name).await;
+            match &outcome {
+                Ok(()) => {
+                    ok_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+                Err(e) => warn!("Forced subscription refresh failed for '{}': {}", name, e),
+            }
+            if let Some(data_dir) = data_dir.as_ref() {
+                let (ok, err) = match &outcome {
+                    Ok(()) => (true, String::new()),
+                    Err(e) => (false, e.to_string()),
+                };
+                crate::util::update_status::record(data_dir, &key, ok, &err);
+            }
+        }));
+    }
+    // 限流：分批等待（每批 MAX_CONCURRENT_REFRESH 个）
+    for chunk in handles.chunks_mut(MAX_CONCURRENT_REFRESH) {
+        for h in chunk {
+            let _ = (&mut *h).await;
         }
     }
-    ok_count
+    ok_count.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// Retry only failed subscriptions whose persisted backoff has elapsed.

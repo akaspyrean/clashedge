@@ -11,4 +11,4 @@ target-dir = "apps/windows/src-tauri/target"
 # (i.e. the repository root). 生成文件随前端源码入库（与 product-groups.ts
 # 同一模式）：质量门用漂移检查保证 cargo test 输出与提交内容一致。
 [env]
-TS_RS_EXPORT_DIR = { value = "apps/windows/src/platform-bridge/generated", relative = true }
+TS_RS_EXPORT_DIR = { value = "shared/ui/src/platform-bridge/generated", relative = true }

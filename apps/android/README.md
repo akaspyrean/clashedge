@@ -119,7 +119,7 @@ sync, multi-core switching, complex rule editor.
 ## Release 产物基线（自动生成，CI 校验一致性）
 
 > 数据由 `scripts/ci/update-android-readme.ps1` 同步，`doc-check` job 失败即阻塞合并。
-> 最后更新：2026-12-07
+> 最后更新：2026-12-08
 
 | ABI | APK 命名模板 | 预期大小* | 说明 |
 |-----|--------------|-----------|------|

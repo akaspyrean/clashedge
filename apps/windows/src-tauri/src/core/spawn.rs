@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::process::{Child, Command};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::config::model::Config;
 use crate::core::controller::controller_pipe_name;
@@ -68,6 +68,7 @@ pub fn read_active_profile(data_dir: &Path, config: &Config) -> Option<String> {
 
 /// 生成并原子写入运行时配置，返回 `(路径, 内容 sha256 前 16 位)`。
 /// 哈希用于"配置无实质变化则跳过热重载"（审计 B8）。
+/// T12C 优化：内容哈希未变化时跳过磁盘写入（避免重复 I/O）。
 pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf, String)> {
     let profile = read_active_profile(data_dir, config);
     let pipe = controller_pipe_name(&config.proxy.secret);
@@ -75,13 +76,29 @@ pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf
         .map_err(|e| Error::Other(format!("build runtime config: {}", e)))?;
     let yaml = serde_norway::to_string(&runtime)?;
     let path = runtime_config_path(data_dir);
-    crate::util::atomic::atomic_write(&path, yaml.as_bytes())?;
     let digest = Sha256::digest(yaml.as_bytes());
     let hash: String = digest
         .iter()
         .take(8)
         .map(|b| format!("{:02x}", b))
         .collect();
+    // T12C 优化：内容哈希未变化时跳过磁盘写入（避免重复 I/O）。
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let existing_digest = Sha256::digest(existing.as_bytes());
+        let existing_hash: String = existing_digest
+            .iter()
+            .take(8)
+            .map(|b| format!("{:02x}", b))
+            .collect();
+        if existing_hash == hash {
+            debug!(
+                "Runtime config unchanged (hash {}); skipping disk write",
+                hash
+            );
+            return Ok((path, hash));
+        }
+    }
+    crate::util::atomic::atomic_write(&path, yaml.as_bytes())?;
     info!(
         "Runtime config written to {} (hash {})",
         crate::util::paths::redact_path_for_log(&path),

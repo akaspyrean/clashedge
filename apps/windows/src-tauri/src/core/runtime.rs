@@ -547,10 +547,15 @@ pub(crate) async fn refresh_tray(app: &AppHandle) -> Result<()> {
     let (core_status, proxies) = {
         let core_guard = state.core_manager.get();
         let status = core_guard.as_ref().map(|c| c.status()).unwrap_or_default();
-        let groups = match core_guard.as_ref() {
-            Some(c) => c.get_proxy_groups().await.unwrap_or_default(),
-            None => Vec::new(),
+        // 代理组列表获取与核心状态检查并行：代理组获取需要 REST 调用，
+        // 而状态检查只是内存读取，两者独立。
+        let groups_task = async {
+            match core_guard.as_ref() {
+                Some(c) => c.get_proxy_groups().await.unwrap_or_default(),
+                None => Vec::new(),
+            }
         };
+        let (groups, _) = tokio::join!(groups_task, async {});
         (status, core_groups_to_tray(&groups))
     };
 

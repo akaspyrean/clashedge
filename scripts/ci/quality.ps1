@@ -51,8 +51,12 @@ if ($BuildOnly -and $Fast) {
   throw '-BuildOnly and -Fast are mutually exclusive.'
 }
 
+# T09: npm workspaces live at repo root (apps/windows + shared/ui). Install from
+# root so bare imports inside shared/ui/src resolve to the hoisted root
+# node_modules; previously `npm ci` ran only in apps/windows, which left
+# shared/ui sources unable to resolve vue/pinia/etc in CI.
 Invoke-Step 'npm ci' {
-  Set-Location $scaff
+  Set-Location $repoRoot
   npm ci
   Set-Location $repoRoot
 }
@@ -121,7 +125,7 @@ Invoke-Step 'clashedge-core cross-compiles for Android (aarch64)' {
 }
 
 Invoke-Step 'npm audit (critical only — temporary until picomatch 4.0.8)' {
-  Set-Location $scaff
+  Set-Location $repoRoot
   npm audit --audit-level=critical
   Set-Location $repoRoot
 }
@@ -130,7 +134,7 @@ Invoke-Step 'npm audit (critical only — temporary until picomatch 4.0.8)' {
 # generated files, otherwise someone edited a generated file by hand or forgot to run the generator.
 Invoke-Step 'design tokens are up to date (npm run tokens)' {
   $generated = @(
-    (Join-Path $scaff 'src\styles\tokens.css'),
+    (Join-Path $repoRoot 'shared\ui\src\styles\tokens.css'),
     (Join-Path $repoRoot 'apps\android\app\src\main\java\com\clashedge\android\ui\theme\Tokens.kt')
   )
   Set-Location $scaff
@@ -171,7 +175,7 @@ Invoke-Step 'android strings are up to date (npm run i18n)' {
 # the generator after changing product.json.
 Invoke-Step 'product groups are up to date (npm run product)' {
   $generated = @(
-    (Join-Path $scaff 'src\constants\product-groups.ts')
+    (Join-Path $repoRoot 'shared\ui\src\constants\product-groups.ts')
   )
   Set-Location $scaff
   npm run product
@@ -185,7 +189,7 @@ Invoke-Step 'product groups are up to date (npm run product)' {
 }
 # Views and components may only reference --ce-* tokens: no hex or rgb()/rgba() literals.
 Invoke-Step 'no colour literals in views / components' {
-  $src = Join-Path $scaff 'src'
+  $src = Join-Path $repoRoot 'shared\ui\src'
   $files = @(Get-ChildItem (Join-Path $src 'views'), (Join-Path $src 'components') -Recurse -Include *.vue,*.ts -File |
              Where-Object { $_.Name -notlike '*.spec.ts' })
   $files += Get-Item (Join-Path $src 'App.vue')
