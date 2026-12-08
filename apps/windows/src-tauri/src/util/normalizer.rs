@@ -74,10 +74,6 @@ pub const RESERVED_NODE_NAMES: &[&str] = &[
 ];
 
 /// 节点名是否为保留名（大小写不敏感）。
-pub fn is_reserved_node_name(name: &str) -> bool {
-    clashedge_core::normalize::is_reserved_node_name(name, RESERVED_NODE_NAMES)
-}
-
 /// 去重 + 保留名改名 + 数量上限（归一化的统一收尾，规则由 clashedge-core 实现）。
 fn finalize(proxies: Vec<Value>, warnings: Vec<String>) -> Result<NormalizedSubscription> {
     clashedge_core::normalize::finalize(proxies, warnings, RESERVED_NODE_NAMES, MAX_NODE_COUNT)

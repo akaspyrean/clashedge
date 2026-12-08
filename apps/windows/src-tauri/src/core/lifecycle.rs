@@ -198,7 +198,7 @@ impl CoreManager {
                 // 版本缓存与 watcher 并行：版本信息是非关键路径，
                 // 不应阻塞 watcher 启动。
                 let version_task = self.version();
-                let (version_result, _) = tokio::join!(version_task, async { () });
+                let (version_result, _) = tokio::join!(version_task, async {});
                 if let Ok(v) = version_result {
                     *self
                         .version_cache

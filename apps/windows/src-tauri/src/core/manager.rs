@@ -80,9 +80,7 @@ impl fmt::Display for CoreStatus {
             CoreStatus::Recovering { reason, attempt } => {
                 return write!(f, "recovering: {} (attempt {})", reason, attempt)
             }
-            CoreStatus::Degraded { reason } => {
-                return write!(f, "degraded: {}", reason)
-            }
+            CoreStatus::Degraded { reason } => return write!(f, "degraded: {}", reason),
         };
         f.write_str(s)
     }

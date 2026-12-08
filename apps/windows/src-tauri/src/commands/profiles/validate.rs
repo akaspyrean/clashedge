@@ -6,9 +6,11 @@
 //! 此文件仅做错误类型映射：ValidationError → crate::util::error::Error。
 
 use crate::util::error::{Error, Result};
+#[cfg(test)]
+use clashedge_core::validate::validate_node_protocol as core_node_protocol;
 use clashedge_core::validate::{
-    validate_node_protocol as core_node_protocol, validate_profile_strict as core_strict,
-    validate_subscription_content as core_content, ValidationError,
+    validate_profile_strict as core_strict, validate_subscription_content as core_content,
+    ValidationError,
 };
 
 /// 校验订阅内容是否符合资源限制。
@@ -27,6 +29,7 @@ pub(super) fn validate_profile_strict(text: &str) -> Result<()> {
 }
 
 /// 单节点协议字段校验（供旧测试复用，逻辑完全等价于核心实现）。
+#[cfg(test)]
 pub(super) fn validate_node_protocol(node: &serde_norway::Value, index: usize) -> Result<()> {
     core_node_protocol(node, index).map_err(|e: ValidationError| Error::Subscription(e.to_string()))
 }

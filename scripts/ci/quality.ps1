@@ -51,8 +51,12 @@ if ($BuildOnly -and $Fast) {
   throw '-BuildOnly and -Fast are mutually exclusive.'
 }
 
+# T09: npm workspaces live at repo root (apps/windows + shared/ui). Install from
+# root so bare imports inside shared/ui/src resolve to the hoisted root
+# node_modules; previously `npm ci` ran only in apps/windows, which left
+# shared/ui sources unable to resolve vue/pinia/etc in CI.
 Invoke-Step 'npm ci' {
-  Set-Location $scaff
+  Set-Location $repoRoot
   npm ci
   Set-Location $repoRoot
 }
@@ -121,7 +125,7 @@ Invoke-Step 'clashedge-core cross-compiles for Android (aarch64)' {
 }
 
 Invoke-Step 'npm audit (critical only — temporary until picomatch 4.0.8)' {
-  Set-Location $scaff
+  Set-Location $repoRoot
   npm audit --audit-level=critical
   Set-Location $repoRoot
 }

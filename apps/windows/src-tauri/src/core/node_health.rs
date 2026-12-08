@@ -197,6 +197,7 @@ impl NodeHealthHistory {
 
     /// T13: 智能切换建议 - 判断是否应该切换到更优节点。
     /// 返回建议切换的目标节点名（如果有明显更优的候选）。
+    #[allow(dead_code)] // T13: reserved for upcoming UI/command wiring
     pub fn suggest_better_node(
         &self,
         profile: &str,
@@ -240,14 +241,13 @@ impl NodeHealthHistory {
                 continue;
             }
             let improvement = (summary.score - current_score) / current_score.max(1.0);
-            if improvement > 0.2 {
-                if best
+            if improvement > 0.2
+                && best
                     .as_ref()
                     .map(|(_, score)| summary.score > *score)
                     .unwrap_or(true)
-                {
-                    best = Some((candidate.clone(), summary.score));
-                }
+            {
+                best = Some((candidate.clone(), summary.score));
             }
         }
         best.map(|(name, _)| name)
@@ -255,6 +255,7 @@ impl NodeHealthHistory {
 
     /// T13: 自适应检测频率 - 稳定节点降低检测频率，异常节点增加检测频率。
     /// 返回建议的检测间隔（秒）。
+    #[allow(dead_code)] // T13: reserved for upcoming UI/command wiring
     pub fn recommended_probe_interval(&self, profile: &str, node: &str) -> u64 {
         let file = self
             .file

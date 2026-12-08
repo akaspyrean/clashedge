@@ -555,7 +555,7 @@ pub(crate) async fn refresh_tray(app: &AppHandle) -> Result<()> {
                 None => Vec::new(),
             }
         };
-        let (groups, _) = tokio::join!(groups_task, async { () });
+        let (groups, _) = tokio::join!(groups_task, async {});
         (status, core_groups_to_tray(&groups))
     };
 

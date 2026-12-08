@@ -16,15 +16,7 @@
     "product": "node ../../scripts/product/build.mjs",
     "prebuild": "npm run tokens && npm run i18n && npm run product"
   },
-  "dependencies": {
-    "@tauri-apps/api": "^2",
-    "element-plus": "^2.14.9",
-    "lucide-vue-next": "1.0.0",
-    "pinia": "^4.1.0",
-    "vue": "^3.5.46",
-    "vue-i18n": "^11.4.24",
-    "vue-router": "^5.5.3"
-  },
+  "dependencies": {},
   "devDependencies": {
     "@tauri-apps/cli": "^2",
     "@vitejs/plugin-vue": "^6.0.10",
@@ -34,15 +26,5 @@
     "vite": "^8.4.0",
     "vitest": "^5.1.2",
     "vue-tsc": "^3.3.14"
-  },
-  "overrides": {
-    "esbuild": "^0.25.0",
-    "glob": "^14.0.6",
-    "minimatch": "^11.0.1",
-    "js-beautify": "^1.15.0",
-    "editorconfig": "^2.0.0"
-  },
-  "allowScripts": {
-    "esbuild": true
   }
 }
