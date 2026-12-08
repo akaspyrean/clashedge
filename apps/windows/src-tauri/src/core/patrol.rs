@@ -25,9 +25,11 @@ use tracing::{debug, info, warn};
 
 use crate::util::error::Result;
 
-/// 巡检间隔：60s 一轮。失活判定依赖 mihomo 的测速历史（自动组每 120s
-/// 一轮 + max-failed-times=2 被动触发），60s 轮询足够及时且开销可忽略。
-const PATROL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+/// 巡检间隔：120s 一轮。失活判定依赖 mihomo 的测速历史（自动组每 120s
+/// 一轮 + max-failed-times=2 被动触发），120s 轮询在保持及时性的同时
+/// 将后台 CPU 开销减半。失活判定依赖 mihomo 的测速历史（自动组每 120s
+/// 一轮 + max-failed-times=2 被动触发），120s 仍能在合理时间内发现问题。
+const PATROL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// 参与失活率统计的最少已测节点数（不足时不按比例判定，避免小池误报）。
 const MIN_TESTED_NODES: usize = 3;

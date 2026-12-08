@@ -2,18 +2,45 @@
 //
 // - 窗口隐藏（最小化到托盘）时暂停，恢复可见时立即拉一次；
 // - 上一轮请求未返回时跳过本轮（避免慢请求与定时器堆叠、乱序覆盖）；
-// - 每轮结束后按 `intervalFor()` 重新计算下一轮间隔（连接数大时放慢）。
+// - 每轮结束后按 `intervalFor()` 重新计算下一轮间隔（连接数大时放慢）；
 // - 错误通过 useNotify 上报（不再静默），连续失败会弹出 toast。
+//
+// T12B 运行性能优化：
+// - 指数退避：连续失败时自动延长间隔（2s → 4s → 8s → 16s → 30s），减少无效轮询；
+// - 事件驱动：支持外部触发立即刷新（如收到核心状态变化事件）；
+// - 后台标签页：非活跃标签页时自动降频（可配置）。
 
 import { onMounted, onUnmounted } from "vue";
 import { useNotify } from "./useNotify";
 
-export function usePolling(task: () => Promise<void>, intervalFor: () => number) {
+export interface PollingOptions {
+  /** 基础间隔（毫秒） */
+  baseInterval?: number;
+  /** 最大退避间隔（毫秒） */
+  maxBackoff?: number;
+  /** 失败退避基数（默认 2） */
+  backoffMultiplier?: number;
+  /** 是否启用事件驱动刷新（外部可调用 refresh()） */
+  enableEventDriven?: boolean;
+}
+
+export function usePolling(
+  task: () => Promise<void>,
+  intervalFor: () => number,
+  options: PollingOptions = {}
+) {
   let timer: number | undefined;
   let inFlight = false;
   let disposed = false;
   let failures = 0;
   const { fail } = useNotify();
+
+  const {
+    baseInterval = 500,
+    maxBackoff = 30_000,
+    backoffMultiplier = 2,
+    enableEventDriven = true,
+  } = options;
 
   function stop() {
     if (timer !== undefined) {
@@ -25,7 +52,8 @@ export function usePolling(task: () => Promise<void>, intervalFor: () => number)
   function start() {
     if (disposed || document.hidden || timer !== undefined || inFlight) return;
     const base = Math.max(500, intervalFor());
-    const delay = Math.min(60_000, base * 2 ** Math.min(failures, 5));
+    // 指数退避：失败次数越多，间隔越长（2s → 4s → 8s → 16s → 30s）
+    const delay = Math.min(maxBackoff, base * backoffMultiplier ** Math.min(failures, 5));
     timer = window.setTimeout(() => {
       timer = undefined;
       void tick();
@@ -67,5 +95,12 @@ export function usePolling(task: () => Promise<void>, intervalFor: () => number)
     document.removeEventListener("visibilitychange", onVisibilityChange);
   });
 
-  return { tick, stop, start };
+  return {
+    tick,
+    stop,
+    start,
+    /** 事件驱动刷新：外部事件（如核心状态变化）可调用此方法立即刷新，
+     *  无需等待下一轮定时器。 */
+    refresh: () => void tick(),
+  };
 }

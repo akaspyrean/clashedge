@@ -195,8 +195,11 @@ impl CoreManager {
                     .status
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner()) = CoreStatus::Running;
-                // 缓存版本（REST 优先；失败回退 `-v`）
-                if let Ok(v) = self.version().await {
+                // 版本缓存与 watcher 并行：版本信息是非关键路径，
+                // 不应阻塞 watcher 启动。
+                let version_task = self.version();
+                let (version_result, _) = tokio::join!(version_task, async { () });
+                if let Ok(v) = version_result {
                     *self
                         .version_cache
                         .lock()

@@ -117,6 +117,7 @@ pub fn run() {
         .plugin(init_logging())
         .manage(AppState::new())
         .setup(|app| {
+            let startup_start = std::time::Instant::now();
             info!("ClashEdge starting...");
 
             // 获取数据目录（便携 Data/ 或 Tauri 默认 app_data_dir）
@@ -129,9 +130,12 @@ pub fn run() {
                 .ok();
 
             // 便携包复制/移动/改名后，修复开机自启注册表里可能指向旧位置的路径
-            if let Err(e) = crate::util::autostart::repair_autostart() {
-                warn!("Failed to repair autostart path: {}", e);
-            }
+            // 非关键路径：异步执行，不阻塞启动关键路径。
+            tauri::async_runtime::spawn(async {
+                if let Err(e) = crate::util::autostart::repair_autostart() {
+                    warn!("Failed to repair autostart path: {}", e);
+                }
+            });
 
             // 初始化配置管理器
             {
@@ -217,11 +221,14 @@ pub fn run() {
             }
 
             // 清理 profiles 目录里上次异常退出遗留的临时文件（>1 小时）
+            // 非关键路径：异步执行，不阻塞启动关键路径。
             if let Ok(dir) = crate::util::paths::get_profiles_dir(app.handle()) {
-                let n = crate::util::temp::sweep_stale(&dir, std::time::Duration::from_secs(3600));
-                if n > 0 {
-                    info!("Swept {} stale temp files from profiles/", n);
-                }
+                tauri::async_runtime::spawn(async move {
+                    let n = crate::util::temp::sweep_stale(&dir, std::time::Duration::from_secs(3600));
+                    if n > 0 {
+                        info!("Swept {} stale temp files from profiles/", n);
+                    }
+                });
             }
 
             // 启动核心服务（异步任务内部重新加锁）。
@@ -244,6 +251,7 @@ pub fn run() {
                         .system_proxy;
 
                     const START_RETRIES: u32 = 5;
+                    const START_RETRY_BASE_SECS: u64 = 2;
                     let mut attempt: u32 = 0;
                     let mut started = false;
                     loop {
@@ -260,11 +268,16 @@ pub fn run() {
                             error!("Failed to start core after {} attempts", attempt);
                             break;
                         }
+                        // 指数退避（2s → 4s → 8s → 16s，封顶 30s）：系统刚登录/磁盘
+                        // 未就绪时，固定 2s 间隔可能在资源尚未就绪时反复失败；
+                        // 指数退避给系统更多准备时间，同时避免无意义的空转。
+                        let backoff = START_RETRY_BASE_SECS * (1u64 << std::cmp::min(attempt, 4));
+                        let delay = std::time::Duration::from_secs(backoff.min(30));
                         info!(
-                            "Core start failed (attempt {}/{}); retrying in 2s",
-                            attempt, START_RETRIES
+                            "Core start failed (attempt {}/{}); retrying in {:?}",
+                            attempt, START_RETRIES, delay
                         );
-                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                        tokio::time::sleep(delay).await;
                     }
 
                     // 只有内核真正起来之后，才把系统代理打开——避免代理指向死端口。
@@ -417,7 +430,8 @@ pub fn run() {
                 });
             }
 
-            info!("ClashEdge started successfully");
+            let startup_duration = startup_start.elapsed();
+            info!("ClashEdge started successfully (setup: {:?})", startup_duration);
             Ok(())
         })
         // 注意：必须使用 `crate::commands::...` 完整路径。
