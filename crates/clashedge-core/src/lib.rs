@@ -11,6 +11,7 @@ pub mod normalize;
 pub mod subscription;
 pub mod uri_list;
 pub mod validate;
+pub mod security;
 
 #[cfg(feature = "ffi")]
 pub mod ffi;

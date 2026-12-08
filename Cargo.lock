@@ -604,9 +604,13 @@ name = "clashedge-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "hex",
+ "serde",
  "serde_json",
  "serde_norway",
+ "sha2",
  "thiserror 2.0.21",
+ "url",
 ]
 
 [[package]]
