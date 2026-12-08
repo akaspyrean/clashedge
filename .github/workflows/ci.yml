@@ -27,7 +27,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 路径过滤：只有相关文件变更才触发对应作业
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ui: ${{ steps.filter.outputs.ui }}
+      core: ${{ steps.filter.outputs.core }}
+      android: ${{ steps.filter.outputs.android }}
+      windows: ${{ steps.filter.outputs.windows }}
+      docs: ${{ steps.filter.outputs.docs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@v2
+        id: filter
+        with:
+          filters: |
+            ui:
+              - 'apps/windows/src/**'
+              - 'shared/ui/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'apps/windows/package.json'
+              - 'apps/windows/package-lock.json'
+            core:
+              - 'crates/clashedge-core/**'
+              - 'crates/clashedge-application/**'
+              - 'crates/clashedge-contracts/**'
+              - 'apps/windows/src-tauri/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+            android:
+              - 'apps/android/**'
+            windows:
+              - 'apps/windows/**'
+              - 'packaging/**'
+            docs:
+              - 'docs/**'
+              - '*.md'
+
   doc-check:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -53,6 +93,8 @@ jobs:
           }
 
   lint-test:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -79,6 +121,34 @@ jobs:
       - name: "Quality Gate (fast: fmt/clippy/test/npm-test/tokens/audit)"
         shell: pwsh
         run: .\scripts\ci\quality.ps1 -Fast
+
+  android-build:
+    needs: lint-test
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install Android SDK packages
+        run: |
+          set -e
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" >/dev/null
+      - name: Run Android lint
+        working-directory: apps/android
+        run: |
+          chmod +x gradlew
+          ./gradlew lint --console=plain --no-daemon
+      - name: Run Android unit tests
+        working-directory: apps/android
+        run: |
+          ./gradlew test --console=plain --no-daemon
 
   build:
     needs: lint-test

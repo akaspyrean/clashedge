@@ -8,6 +8,7 @@
 #![cfg_attr(not(feature = "ffi"), forbid(unsafe_code))]
 
 pub mod normalize;
+pub mod security;
 pub mod subscription;
 pub mod uri_list;
 pub mod validate;
