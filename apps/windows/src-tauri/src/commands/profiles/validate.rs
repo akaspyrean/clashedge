@@ -28,12 +28,6 @@ pub(super) fn validate_profile_strict(text: &str) -> Result<()> {
     core_strict(text).map_err(|e: ValidationError| Error::Subscription(e.to_string()))
 }
 
-/// 单节点协议字段校验（供旧测试复用，逻辑完全等价于核心实现）。
-#[cfg(test)]
-pub(super) fn validate_node_protocol(node: &serde_norway::Value, index: usize) -> Result<()> {
-    core_node_protocol(node, index).map_err(|e: ValidationError| Error::Subscription(e.to_string()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -45,7 +39,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            validate_node_protocol(&no_name, 1).is_err(),
+            core_node_protocol(&no_name, 1).is_err(),
             "missing name rejected"
         );
 
@@ -54,7 +48,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            validate_node_protocol(&no_type, 2).is_err(),
+            core_node_protocol(&no_type, 2).is_err(),
             "missing type rejected"
         );
 
@@ -63,7 +57,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            validate_node_protocol(&no_server, 3).is_err(),
+            core_node_protocol(&no_server, 3).is_err(),
             "missing server rejected"
         );
 
@@ -72,7 +66,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            validate_node_protocol(&ok, 4).is_ok(),
+            core_node_protocol(&ok, 4).is_ok(),
             "valid node accepted"
         );
     }
@@ -85,7 +79,7 @@ mod tests {
             ))
             .unwrap();
             assert!(
-                validate_node_protocol(&node, 1).is_err(),
+                core_node_protocol(&node, 1).is_err(),
                 "internal server rejected: {server}"
             );
         }
