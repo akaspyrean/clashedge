@@ -42,7 +42,7 @@
 | R05.03 | PENDING | 智能切换 | R05.02 |
 | R05.04 | PENDING | 自主诊断 | R05.03 |
 | R05.05 | PENDING | 智能调度验证 | R05.04 |
-| R06.01 | PENDING | 生命周期 | R01.01 |
+| R06.01 | PARTIAL | 生命周期 | R01.01 |
 | R06.02 | PENDING | 配置事务 | R06.01 |
 | R06.03 | PENDING | 网络恢复 | R06.01 |
 | R06.04 | PENDING | 故障注入 | R06.03 |
@@ -90,4 +90,5 @@ Verification states are local-reality only; anything that needs a device, an SDK
 - R03.05 BLOCKED: no Android SDK/NDK/emulator/device; only CI can exercise the APK.
 - R04.01 VERIFIED: removed `shared/ui/src/platform-bridge/runtime.ts`, `StatusPill.vue` (+spec) and the stale `apps/windows/package-lock.json`; docs/styles updated. ts-rs generated bindings stay on purpose (dev-only artifact; coordination cost outweighs perceived dead-code win).
 - R10.02 PARTIAL: Android lane now builds the Rust core in the same job; Windows build steps unchanged. End-to-end build-time measurement still pending.
+- R06.01 PARTIAL: ``supervisor.rs`` already implements backoff 2/4/8/16/32s and a circuit breaker; corrected the T18 report claim from "5 attempts" to the real threshold (3 crashes / 600s window). Runtime lifecycle regression remains blocked by R01.01.
 - R08.01-R08.03 DEFERRED: no macOS/Linux host; CI runners only.
