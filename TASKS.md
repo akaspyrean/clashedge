@@ -46,7 +46,7 @@
 | R06.02 | PENDING | 配置事务 | R06.01 |
 | R06.03 | PENDING | 网络恢复 | R06.01 |
 | R06.04 | PENDING | 故障注入 | R06.03 |
-| R07.01 | PENDING | 网络通信审计 | — |
+| R07.01 | PARTIAL | 网络通信审计 | — |
 | R07.02 | PENDING | 凭据保护 | R07.01 |
 | R07.03 | PENDING | 安全更新 | R07.01 |
 | R07.04 | PENDING | 网络安全验证 | R07.01 |
@@ -93,3 +93,4 @@ Verification states are local-reality only; anything that needs a device, an SDK
 - R10.02 PARTIAL: Android lane now builds the Rust core in the same job; Windows build steps unchanged. ``scripts/ci/quality.ps1`` now also runs fmt/clippy/test for ``clashedge-ffi`` plus an aarch64 cross-check, so the new bridge cannot rot silently. End-to-end build-time measurement still pending.
 - R06.01 PARTIAL: ``supervisor.rs`` already implements backoff 2/4/8/16/32s and a circuit breaker; corrected the T18 report claim from "5 attempts" to the real threshold (3 crashes / 600s window). Runtime lifecycle regression remains blocked by R01.01.
 - R08.01-R08.03 DEFERRED: no macOS/Linux host; CI runners only.
+- R07.01 PARTIAL: audited the shared fetch layer (manual redirect loop, per-hop SSRF revalidation, resolve pinning, cross-origin credential stripping, URL redaction). Found and fixed a trailing-dot host bypass: `http://localhost./`, `http://printer.local./`, `http://127.0.0.1./` and `http://169.254.169.254./` slipped past ``validate_url_sync`` because the literal-IP/hostname checks ran on the raw host string. The sync check is the SSRF gate for rule-provider imports (``ConfigManager::prepare_import``), so those URLs could be handed to mihomo. ``host.trim_end_matches('.')`` now canonicalizes before the blocklist; added ``validate_url_rejects_trailing_dot_bypass`` (7 rejected forms + 1 allowed public FQDN). Verified with ``cargo +1.97.1-x86_64-pc-windows-gnu test -p clash-edge util::fetch`` (25 passed), ``clippy -D warnings`` and ``fmt --check`` in a space-free path (the repo path contains spaces, which breaks ``windres``; R01.01 still blocks a full app run).

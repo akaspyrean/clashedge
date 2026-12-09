@@ -159,7 +159,12 @@ pub fn validate_url_sync(url: &str) -> Result<()> {
     let Some(host) = parsed.host_str() else {
         return Err(Error::InvalidArgument("URL has no host".to_string()));
     };
-    let host_lower = host.to_ascii_lowercase();
+    // Canonicalize the *host string used for policy checks*: a trailing dot is a
+    // valid absolute-FQDN marker, so `localhost.` / `printer.local.` / `10.0.0.1.`
+    // must hit the same blocklist as their undotted forms. Without this trim,
+    // `http://localhost./` bypassed the localhost check and (for rule-provider
+    // imports) could be handed to mihomo, which would resolve it successfully.
+    let host_lower = host.trim_end_matches('.').to_ascii_lowercase();
     if host_lower == "localhost"
         || host_lower.ends_with(".localhost")
         || host_lower.ends_with(".local")
@@ -169,7 +174,7 @@ pub fn validate_url_sync(url: &str) -> Result<()> {
             host
         )));
     }
-    if let Some(ip) = parsed.host_str().and_then(parse_host_ip) {
+    if let Some(ip) = parse_host_ip(&host_lower) {
         if !is_globally_routable(ip) {
             return Err(Error::InvalidArgument(format!(
                 "URL host '{}' is not a globally routable public address",
@@ -361,6 +366,36 @@ mod tests {
                 url
             );
         }
+    }
+
+    /// SSRF: a trailing-dot (absolute-FQDN) spelling must not bypass the host /
+    /// IP blocklist. `localhost.` / `printer.local.` / `127.0.0.1.` are the same
+    /// targets; before this fix the sync check passed and rule-provider imports
+    /// handed the URL to mihomo.
+    #[test]
+    fn validate_url_rejects_trailing_dot_bypass() {
+        for url in [
+            "http://localhost./x",
+            "http://LOCALHOST./x",
+            "http://foo.localhost./x",
+            "http://printer.local./x",
+            "http://127.0.0.1./x",
+            "http://10.0.0.5./x",
+            "http://169.254.169.254./x",
+        ] {
+            assert!(
+                validate_url_sync(url).is_err(),
+                "trailing-dot host must not bypass the blocklist: {}",
+                url
+            );
+        }
+        // A public host with a trailing dot is a valid absolute FQDN and is not
+        // in the literal blocklist; DNS/private-range validation still happens
+        // in the async validate_url path.
+        assert!(
+            validate_url_sync("http://example.com./x").is_ok(),
+            "public FQDN with a trailing dot must remain valid"
+        );
     }
 
     /// SSRF 白名单防误伤：典型公网地址（含 CGNAT 边界外、多播上界外）
