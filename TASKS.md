@@ -35,7 +35,7 @@
 | R03.05 | BLOCKED | Android 验收（无 Android SDK/真机） | R03.01-R03.04 |
 | R04.01 | VERIFIED | 全量精简（移除孤立文件、陈旧 lockfile、无效依赖） | — |
 | R04.02 | PENDING | 规则及配置效率 | R02.01 |
-| R04.03 | PENDING | 并发及 I/O 优化 | R01.02 |
+| R04.03 | PARTIAL | 并发及 I/O 优化 | R01.02 |
 | R04.04 | PENDING | 发布产物优化 | R04.01 |
 | R05.01 | PENDING | 多维节点健康评价 | R01.03 |
 | R05.02 | PENDING | 自适应检测 | R05.01 |
@@ -89,6 +89,7 @@ Verification states are local-reality only; anything that needs a device, an SDK
 - R03.02 IMPLEMENTED: `NativeCore.kt` calls the shared core; CI cross-compiles `libclashedge_ffi.so` for arm64-v8a/armeabi-v7a via cargo-ndk and asserts the library is packaged in every APK. Runtime verification BLOCKED (no NDK/SDK/device locally).
 - R03.05 BLOCKED: no Android SDK/NDK/emulator/device; only CI can exercise the APK.
 - R04.01 VERIFIED: removed `shared/ui/src/platform-bridge/runtime.ts`, `StatusPill.vue` (+spec) and the stale `apps/windows/package-lock.json`; docs/styles updated. ts-rs generated bindings stay on purpose (dev-only artifact; coordination cost outweighs perceived dead-code win).
+- R04.03 PARTIAL: the JNI parse envelope now returns only ``node_count`` + warnings instead of echoing the full normalized node list (up to 10 MB copied into the JVM heap per import). Broader concurrency/IO work remains.
 - R10.02 PARTIAL: Android lane now builds the Rust core in the same job; Windows build steps unchanged. End-to-end build-time measurement still pending.
 - R06.01 PARTIAL: ``supervisor.rs`` already implements backoff 2/4/8/16/32s and a circuit breaker; corrected the T18 report claim from "5 attempts" to the real threshold (3 crashes / 600s window). Runtime lifecycle regression remains blocked by R01.01.
 - R08.01-R08.03 DEFERRED: no macOS/Linux host; CI runners only.

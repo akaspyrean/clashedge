@@ -17,7 +17,7 @@
 //! The returned strings are JSON envelopes so one malformed input can never
 //! poison the process or be silently swallowed:
 //!
-//! * parse: `{"nodes": [...], "warnings": [...], "error": null|"..."}`
+//! * parse: `{"node_count": N, "warnings": [...], "error": null|"..."}`
 //! * config: `{"config": "...|null", "nodes": N, "warnings": [...], "error": ...}`
 
 use clashedge_application::config::build_runtime_config;
@@ -34,14 +34,16 @@ pub const LIBRARY_NAME: &str = "clashedge_ffi";
 pub fn parse_subscription_json(payload: &str) -> String {
     match parse_payload(payload) {
         Ok(normalized) => json!({
-            "nodes": normalized.proxies,
+            // Kotlin only needs the count + warnings; shipping the full proxy
+            // mappings across JNI would copy up to 10 MB of YAML-derived JSON
+            // into the JVM heap for no benefit (the raw payload is persisted
+            // and mihomo reports the live group tree after start).
             "node_count": normalized.proxies.len(),
             "warnings": normalized.warnings,
             "error": serde_json::Value::Null,
         })
         .to_string(),
         Err(error) => json!({
-            "nodes": [],
             "node_count": 0,
             "warnings": [],
             "error": error.to_string(),
@@ -274,8 +276,8 @@ mod tests {
     fn parse_envelope_reports_nodes() {
         let parsed = envelope(&parse_subscription_json(SS_YAML));
         assert!(parsed["error"].is_null());
-        assert_eq!(parsed["nodes"].as_array().unwrap().len(), 1);
-        assert_eq!(parsed["nodes"][0]["name"], "Node A");
+        assert_eq!(parsed["node_count"], 1);
+        assert!(parsed.get("nodes").is_none());
     }
 
     #[test]

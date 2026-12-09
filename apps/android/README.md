@@ -128,7 +128,9 @@ Direct, node & group selection, auto-select (url-test), traffic state wiring,
 basic logs, Chinese / English, light / dark.
 
 Not (yet): Root mode, TProxy, BPF, scripting (JS/Lua), WebDAV, Sub-Store, cloud
-sync, multi-core switching, complex rule editor.
+sync, multi-core switching, complex rule editor, and remote `proxy-providers`
+fetching (inline providers and top-level `proxies:` are supported; a
+subscription that only declares remote providers must be imported as nodes).
 
 <!-- AUTO-GENERATED-ARTIFACT-BASELINE:BEGIN -->
 ## Release 产物基线（自动生成，CI 校验一致性）
