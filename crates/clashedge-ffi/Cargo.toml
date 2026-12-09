@@ -1,0 +1,24 @@
+[package]
+name = "clashedge-ffi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Android JNI bridge over the shared ClashEdge business core (subscription parsing + runtime config)"
+
+[lib]
+name = "clashedge_ffi"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Pure business logic: same code the Windows shell and the Rust tests use.
+clashedge-core = { path = "../clashedge-core", version = "0.1.0" }
+clashedge-application = { path = "../clashedge-application", version = "0.1.0" }
+clashedge-contracts = { path = "../clashedge-contracts", version = "0.1.0" }
+serde_json = "1"
+serde_norway = "0.9"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Raw JNI bindings are only compiled for the Android cdylib; host builds stay
+# dependency-free so `cargo test --workspace` does not need an NDK.
+jni = { version = "0.21", default-features = false }

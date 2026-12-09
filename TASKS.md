@@ -9,7 +9,7 @@
 | 问题 | 等级 | 现象 | 涉及任务 | 证据 |
 |---|---|---|---|---|
 | FFI 未接入 | P0 | `clashedge-core/src/ffi.rs` 导出 4 个 no_mangle 函数 + cdylib，但 Android 0 处调用；CI 不编/不链/不测 cdylib | R02.03, R03.01, R03.02 | `apps/android` 全目录 grep `parse_subscription|validate_node|clashedge_core` → 0 匹配；`android-ci.yml` 无 cargo/ffi |
-| Android 重复业务逻辑 | P0 | Kotlin 自行实现订阅解析 + 配置生成，与 `clashedge-core` 重复 | R02.03, R03.02 | `SubscriptionParser.kt` 467行；`RuntimeConfigGenerator.kt` 204行；`apps/android/README.md` 自身承认 "duplicated with edge-core" |
+| Android 重复业务逻辑 | P0 | Kotlin 自行实现订阅解析 + 配置生成，与 `clashedge-core` 重复 | R02.03, R03.02 | `SubscriptionParser.kt` 467行；`RuntimeConfigGenerator.kt` 204行；`apps/android/README.md` 自身承认 "duplicated with clashedge-core" |
 | 孤立文件 | P1 | `shared/ui/src/platform-bridge/runtime.ts` 零前端引用；`platform-bridge/generated/*.ts`（20个）零前端引用；`StatusPill.vue` 仅被 spec 引用 | R04.01 | 子代理审计结论 |
 | 陈旧 lockfile | P1 | `apps/windows/package-lock.json` 声明与 `package.json` `dependencies: {}` 矛盾 | R04.01 | 子代理审计结论 |
 | 生成合同未被前端消费 | P2 | ts-rs 生成 `platform-bridge/generated/*.ts`，前端源码零 import | R02.02, R04.01 | 子代理审计结论 |
@@ -20,20 +20,20 @@
 | 任务编号 | 状态 | 简述 | 依赖 |
 |---|---|---|---|
 | R00.01 | VERIFIED | 全量审计（已完成上表） | — |
-| R00.02 | PARTIAL | 统一测量入口 `scripts/bench/run-baseline.ps1` 已存在，需 smoke 验证可执行 | — |
-| R01.01 | PENDING | Windows 功能回归（实际运行验证） | R00.02 |
+| R00.02 | VERIFIED | 统一测量入口 `scripts/bench/run-baseline.ps1` 已存在，需 smoke 验证可执行 | — |
+| R01.01 | BLOCKED | Windows 功能回归（实际运行验证） | R00.02 |
 | R01.02 | PENDING | Windows 启动与资源优化 | R01.01 |
 | R01.03 | PENDING | Windows 事件驱动（替换轮询） | R01.02 |
 | R01.04 | PENDING | Windows 长时间运行（1h/24h/72h） | R01.03 |
-| R02.01 | PENDING | 业务逻辑集中至共享核心 | — |
+| R02.01 | PARTIAL | 业务逻辑集中至共享核心 | — |
 | R02.02 | PENDING | 统一状态与通信契约 | R02.01 |
-| R02.03 | PENDING | 消除重复实现（FFI 接入 Android、删除 Kotlin 重复） | R02.01 |
+| R02.03 | IMPLEMENTED | 消除重复实现（FFI 接入 Android、删除 Kotlin 重复） | R02.01 |
 | R03.01 | PENDING | Android Mihomo 实际接入（VPN 隧道流量） | — |
-| R03.02 | PENDING | Android 共享 Rust 核心接入（FFI+JNI） | R02.03, R03.01 |
+| R03.02 | IMPLEMENTED | Android 共享 Rust 核心接入（FFI+JNI） | R02.03, R03.01 |
 | R03.03 | PENDING | Android 共享 UI 接入（替换 Compose） | R02.02, R03.02 |
 | R03.04 | PENDING | Android 体积优化 | R03.01 |
 | R03.05 | BLOCKED | Android 验收（无 Android SDK/真机） | R03.01-R03.04 |
-| R04.01 | PENDING | 全量精简（移除孤立文件、陈旧 lockfile、无效依赖） | — |
+| R04.01 | VERIFIED | 全量精简（移除孤立文件、陈旧 lockfile、无效依赖） | — |
 | R04.02 | PENDING | 规则及配置效率 | R02.01 |
 | R04.03 | PENDING | 并发及 I/O 优化 | R01.02 |
 | R04.04 | PENDING | 发布产物优化 | R04.01 |
@@ -58,7 +58,7 @@
 | R09.02 | PENDING | 硬编码治理 | R09.01 |
 | R09.03 | PENDING | UI 一致性 | R02.02 |
 | R10.01 | PENDING | 按变更执行 | — |
-| R10.02 | PENDING | 构建效率 | — |
+| R10.02 | PARTIAL | 构建效率 | — |
 | R10.03 | PENDING | 自动更新 | R09.01 |
 | R10.04 | PENDING | 自动故障反馈 | — |
 | R10.05 | PENDING | 发布 | R10.03 |
@@ -77,3 +77,17 @@
 2. R01.01：Windows 功能回归（以实际运行为准，本机无 VS link.exe 可能阻塞，标记 BLOCKED/UNVERIFIED）
 3. R02.03：启动 FFI 接入 Android（交叉编译 cdylib + Kotlin JNI 调用），删除 Kotlin 重复解析/生成
 4. R04.01：移除孤立文件 + 清理陈旧 lockfile
+
+## Round-2 progress log (this branch)
+
+Verification states are local-reality only; anything that needs a device, an SDK or a linker that is absent here stays BLOCKED/UNVERIFIED.
+
+- R00.02 VERIFIED: `tests/baseline/results/baseline-b11f35e-smoke.json` committed in de46ecd (P50 28.9ms, 410 files, 429302 lines, duplicate ratio 0.207).
+- R01.01 BLOCKED: no MSVC `link.exe` (no VS Build Tools) on this host, so the Tauri binary cannot be linked/run. GNU toolchain covers `cargo test` / `clippy` only.
+- R02.01 PARTIAL: unified `now_ms` into `clashedge-core`; deleted the zero-caller `security.rs`. Remaining contract/state consolidation is tracked by R02.02.
+- R02.03 IMPLEMENTED: new `crates/clashedge-ffi` (JNI) + `clashedge-core::subscription_payload` (YAML / Base64 / share-link + inline providers). Deleted Kotlin `SubscriptionParser` and `RuntimeConfigGenerator` plus their JVM tests; profiles now persist the raw payload. Host proof: `cargo test -p clashedge-core -p clashedge-application -p clashedge-contracts -p clashedge-ffi` green (37/47/8/5); `cargo check -p clashedge-ffi --target aarch64-linux-android` green. On-device Behaviour: UNVERIFIED.
+- R03.02 IMPLEMENTED: `NativeCore.kt` calls the shared core; CI cross-compiles `libclashedge_ffi.so` for arm64-v8a/armeabi-v7a via cargo-ndk and asserts the library is packaged in every APK. Runtime verification BLOCKED (no NDK/SDK/device locally).
+- R03.05 BLOCKED: no Android SDK/NDK/emulator/device; only CI can exercise the APK.
+- R04.01 VERIFIED: removed `shared/ui/src/platform-bridge/runtime.ts`, `StatusPill.vue` (+spec) and the stale `apps/windows/package-lock.json`; docs/styles updated. ts-rs generated bindings stay on purpose (dev-only artifact; coordination cost outweighs perceived dead-code win).
+- R10.02 PARTIAL: Android lane now builds the Rust core in the same job; Windows build steps unchanged. End-to-end build-time measurement still pending.
+- R08.01-R08.03 DEFERRED: no macOS/Linux host; CI runners only.

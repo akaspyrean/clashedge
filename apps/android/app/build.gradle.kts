@@ -131,7 +131,6 @@ dependencies {
     implementation(libs.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.snakeyaml)
     // Mihomo Android core (AAR / JNI) — built from source via android-mihomo-aar.yml
     // Place mihomo-core.aar in app/libs/ to enable (auto-detected).
     val mihomoAar = file("libs/mihomo-core.aar")
@@ -147,4 +146,17 @@ dependencies {
     coreLibraryDesugaring(libs.desugar)
 
     testImplementation(libs.junit)
+}
+
+// The shared Rust core (crates/clashedge-ffi) is cross-compiled per ABI by CI
+// into src/main/jniLibs before Gradle runs. A release build without it would
+// look fine but fail at the first subscription import, so fail the build early.
+if (releaseVersion != "dev") {
+    val missing = listOf("arm64-v8a", "armeabi-v7a")
+        .map { File(projectDir, "src/main/jniLibs/$it/libclashedge_ffi.so") }
+        .filterNot { it.isFile }
+    check(missing.isEmpty()) {
+        "Release requires the shared Rust core in jniLibs; missing: " +
+            missing.joinToString { it.absolutePath }
+    }
 }
