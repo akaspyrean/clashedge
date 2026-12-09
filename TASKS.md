@@ -90,6 +90,6 @@ Verification states are local-reality only; anything that needs a device, an SDK
 - R03.05 BLOCKED: no Android SDK/NDK/emulator/device; only CI can exercise the APK.
 - R04.01 VERIFIED: removed `shared/ui/src/platform-bridge/runtime.ts`, `StatusPill.vue` (+spec) and the stale `apps/windows/package-lock.json`; docs/styles updated. ts-rs generated bindings stay on purpose (dev-only artifact; coordination cost outweighs perceived dead-code win).
 - R04.03 PARTIAL: the JNI parse envelope now returns only ``node_count`` + warnings instead of echoing the full normalized node list (up to 10 MB copied into the JVM heap per import). Broader concurrency/IO work remains.
-- R10.02 PARTIAL: Android lane now builds the Rust core in the same job; Windows build steps unchanged. End-to-end build-time measurement still pending.
+- R10.02 PARTIAL: Android lane now builds the Rust core in the same job; Windows build steps unchanged. ``scripts/ci/quality.ps1`` now also runs fmt/clippy/test for ``clashedge-ffi`` plus an aarch64 cross-check, so the new bridge cannot rot silently. End-to-end build-time measurement still pending.
 - R06.01 PARTIAL: ``supervisor.rs`` already implements backoff 2/4/8/16/32s and a circuit breaker; corrected the T18 report claim from "5 attempts" to the real threshold (3 crashes / 600s window). Runtime lifecycle regression remains blocked by R01.01.
 - R08.01-R08.03 DEFERRED: no macOS/Linux host; CI runners only.
