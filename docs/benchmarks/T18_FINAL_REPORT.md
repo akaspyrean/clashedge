@@ -30,11 +30,11 @@
 
 1. **统一业务核 (T08)**: `merge_rules`、`validate.rs` 等核心逻辑已下沉至 `clashedge-core`，消除了 Windows shell 中的重复实现
 2. **共享 UI (T09)**: 139 个前端文件迁移至 `shared/ui/src`，Windows / 未来 Android / macOS / Linux 共享同一套 Vue 组件
-3. **Android FFI 接口 (T10)**: `clashedge-core` 新增 FFI (`validate_node_server`、`validate_node_protocol`、`parse_subscription`)，为 Android JNI 集成奠基
+3. **Android FFI 接口 (T10)**: `clashedge-core` 新增 FFI (`validate_node_server`、`validate_node_protocol`、`parse_subscription`)，为 Android JNI 集成奠基（第二轮将该模块迁出为独立 `crates/clashedge-ffi` 并真正接入 Android）
 4. **性能优化 (T12)**: 启动并行化、后台轮询间隔翻倍 (60s→120s)、订阅刷新并发 (3 并发)、运行时配置哈希缓存
-5. **智能节点调度 (T13)**: 延迟波动/波动系数计算、自适应检测频率、智能切换建议 (`suggest_better_node`)
+5. **智能节点调度 (T13)**: 延迟波动/波动系数计算、自适应检测频率、智能切换建议 (`suggest_better_node`)（第二轮确认零生产调用后删除，避免与 mihomo 原生 url-test 双调度）
 5. **稳定性与恢复 (T14)**: `CoreStatus::Recovering`/`Degraded` 状态、崩溃熔断升级 (600 秒内崩溃 3 次后进入 Error)、重试指数退避
-6. **安全与隐私 (T15)**: `security.rs` 新增 Mihomo 完整性校验、资源完整性校验、SSRF 防护、凭据脱敏、内核源限制
+6. **安全与隐私 (T15)**: `security.rs` 新增 Mihomo 完整性校验、资源完整性校验、SSRF 防护、凭据脱敏、内核源限制（第二轮复核确认该模块零生产调用后已删除，能力由平台壳层保留）
 7. **精简统一 (T16)**: 删除 `is_reserved_node_name` 重复实现、废弃 `uri_list` 重导出、清理 `validate.rs` 无用包装器
 7. **CI/CD 自动化 (T17)**: 路径过滤 (`changes` job)、并行 `android-build`、`doc-check` 条件执行、更好的缓存键
 
@@ -55,7 +55,7 @@
 | 共享 UI | ✅ | T09 完成，`shared/ui/src` 139 文件迁移完成 |
 | 订阅/配置管线 | ✅ | T12/T13 优化，并发刷新 + 智能调度 |
 | 稳定性/恢复 | ✅ | T14 完成，Recovery/Degraded 状态机 |
-| 安全/隐私 | ✅ | T15 完成，`security.rs` 完整性/SSRF/脱敏 |
+| 安全/隐私 | ✅ | T15 完成，平台壳层完整性/SSRF/脱敏（原 `security.rs` 已删除） |
 | 代码精简 | ✅ | T16 完成，移除 ~6 函数/导出/重复实现 |
 | CI/CD 自动化 | ✅ | T17 完成，路径过滤 + 并行 Android build |
 | 量化基线 | ✅ | T18 完成，原始/当前双基线已入库 |
