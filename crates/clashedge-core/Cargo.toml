@@ -7,11 +7,7 @@ license = "MIT"
 description = "Platform-independent business core shared by every ClashEdge shell"
 
 [lib]
-crate-type = ["rlib", "cdylib"]
-
-[features]
-# T10: 导出 C ABI 供 Android JNI 调用（保持默认构建零 unsafe 代码）
-ffi = []
+crate-type = ["rlib"]
 
 [dependencies]
 # Subscription payload decoding. Keep this crate free of Tauri / OS APIs so the
@@ -20,8 +16,4 @@ base64 = "0.23"
 serde_norway = "0.9"
 serde_json = "1"
 thiserror = "2"
-# T15: 安全与隐私 - 哈希校验与 URL 解析（平台无关，无 OS 依赖）。
-sha2 = "0.11"
-url = "2"
-hex = "0.4"
 serde = { version = "1", features = ["derive"] }

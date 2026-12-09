@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import com.clashedge.android.config.AppConfigStore
-import com.clashedge.android.config.RuntimeConfigGenerator
-
 import com.clashedge.android.mihomo.MihomoCore
 import com.clashedge.android.mihomo.MihomoCoreImpl
 import com.clashedge.android.model.ConnectionState
@@ -110,12 +108,15 @@ class ProxyCoordinator(
         _error.value = null
         try {
             val settings = appConfig.settings.first()
-            val rulesDir = profiles.rulesDir()
-            val config = RuntimeConfigGenerator.build(
-                mode = settings.mode,
-                nodes = profiles.activeNodes(),
-                rulesDir = rulesDir,
-            )
+            // Ensure the pinned rule files exist next to mihomo's `-d` dir; the
+            // shared runtime config references them as ./rules/<name>.yaml.
+            profiles.rulesDir()
+            val payload = profiles.activePayload()
+            val built = NativeCore.buildConfig(settings.mode, payload)
+            built.error?.let { throw IllegalStateException("runtime config failed: $it") }
+            val config = built.config
+                ?: throw IllegalStateException("runtime config failed: empty result")
+            Logger.info("built runtime config for ${built.nodes} nodes (${config.length} bytes)")
             val svc = Intent(context, ProxyForegroundService::class.java)
                 .putExtra(ProxyForegroundService.EXTRA_CONFIG, config)
                 .putExtra(ProxyForegroundService.EXTRA_MODE, settings.mode)

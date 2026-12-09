@@ -2,7 +2,7 @@ package com.clashedge.android.repository
 
 import android.content.Context
 import com.clashedge.android.config.AppConfigStore
-import com.clashedge.android.model.Node
+import com.clashedge.android.core.NativeCore
 import com.clashedge.android.model.Profile
 import com.clashedge.android.subscription.SubscriptionRepository
 import com.clashedge.android.util.Logger
@@ -27,12 +27,14 @@ private data class ProfileRecord(
     val id: String,
     val name: String,
     val subscribeUrl: String? = null,
-    val nodesJson: String,
+    // Raw subscription payload (YAML / Base64 / share links). The shared Rust
+    // core parses it on demand, so older pipelines never need a data migration.
+    val content: String = "",
 )
 
 /**
- * Profile storage + subscription import/refresh. The active profile determines the
- * node set fed to RuntimeConfigGenerator.
+ * Profile storage + subscription import/refresh. The active profile's raw
+ * payload is fed to the shared Rust runtime-config builder.
  */
 class ProfileRepository(
     private val context: Context,
@@ -56,28 +58,31 @@ class ProfileRepository(
             ?: _profiles.value.firstOrNull()
     }
 
+    /** Raw payload of the active profile; empty until one is imported. */
+    suspend fun activePayload(): String = activeProfile()?.content.orEmpty()
+
     suspend fun select(id: String): Result<Unit> = runCatching {
         require(_profiles.value.any { it.id == id }) { "profile not found" }
         appConfig.setActiveProfile(id)
         Logger.info("selected profile $id")
     }
 
-    suspend fun activeNodes(): List<Node> = activeProfile()?.nodes().orEmpty()
-
     suspend fun import(url: String, name: String): Result<Profile> = withContext(Dispatchers.IO) {
         editMutex.withLock { runCatching {
-            val nodes = subscriptions.fetch(url.trim())
-            require(nodes.isNotEmpty()) { "no usable proxies in subscription" }
+            val payload = subscriptions.fetch(url.trim())
+            val parsed = NativeCore.parse(payload)
+            parsed.error?.let { throw IllegalStateException("subscription invalid: $it") }
+            require(parsed.nodeCount > 0) { "no usable proxies in subscription" }
             val record = ProfileRecord(
                 id = UUID.randomUUID().toString(),
                 name = name.ifBlank { "Subscription ${_profiles.value.size + 1}" },
                 subscribeUrl = url.trim(),
-                nodesJson = json.encodeToString(nodes),
+                content = payload,
             )
             val updated = _profiles.value + record.toProfile()
             if (_profiles.value.isEmpty()) appConfig.setActiveProfile(record.id)
             save(updated)
-            Logger.info("imported subscription with ${nodes.size} nodes")
+            Logger.info("imported subscription with ${parsed.nodeCount} nodes")
             updated.last()
         } }
     }
@@ -86,12 +91,14 @@ class ProfileRepository(
         editMutex.withLock { runCatching {
             val current = _profiles.value.first { it.id == id }
             val url = current.subscribeUrl ?: error("profile has no subscription url")
-            val nodes = subscriptions.fetch(url.trim())
-            require(nodes.isNotEmpty()) { "no usable proxies in subscription" }
-            val record = current.toRecord().copy(nodesJson = json.encodeToString(nodes))
+            val payload = subscriptions.fetch(url.trim())
+            val parsed = NativeCore.parse(payload)
+            parsed.error?.let { throw IllegalStateException("subscription invalid: $it") }
+            require(parsed.nodeCount > 0) { "no usable proxies in subscription" }
+            val record = current.toRecord().copy(content = payload)
             val updated = _profiles.value.map { if (it.id == id) record.toProfile() else it }
             save(updated)
-            Logger.info("refreshed subscription $id (${nodes.size} nodes)")
+            Logger.info("refreshed subscription $id (${parsed.nodeCount} nodes)")
             updated.first { it.id == id }
         } }
     }
@@ -172,15 +179,9 @@ class ProfileRepository(
         }
     }
 
-    private fun Profile.nodes(): List<Node> = runCatching {
-        json.decodeFromString<List<Node>>(content)
-    }.onFailure { e ->
-        Logger.warn("profile nodes decode failed, using empty list: $e")
-    }.getOrDefault(emptyList())
-
     private fun Profile.toRecord(): ProfileRecord =
-        ProfileRecord(id, name, subscribeUrl, json.encodeToString(nodes()))
+        ProfileRecord(id, name, subscribeUrl, content)
 
     private fun ProfileRecord.toProfile(): Profile =
-        Profile(id, name, subscribeUrl, content = nodesJson)
+        Profile(id, name, subscribeUrl, content = content)
 }

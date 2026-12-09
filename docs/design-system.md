@@ -85,7 +85,6 @@
 | `CeStatusCore` | 主连接按钮（直径 96）+ 状态文字；停止 / 启动中 / 运行中 / 异常 |
 | `CeTrafficChart` | 60 秒流量图，手写 SVG，单 Y 轴，十字线 + Tooltip，「查看数据表」 |
 | `CeSparkline` | 首页迷你曲线 |
-| `StatusPill` | 状态胶囊：色点形状 + 颜色 + 文字 |
 
 Element Plus 通过 `styles.css` 桥接：彩色**文字**位置取 `*-fg`；**填充**位置（主 / 危险按钮、开关、选中单选与复选）指回 `accent-bg` / `danger-bg` 并配白字。按钮按下 `scale(.98)`；焦点环统一 `2px solid var(--ce-accent-bg)`、偏移 2px。
 

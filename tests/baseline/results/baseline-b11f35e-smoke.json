@@ -1,0 +1,203 @@
+{
+    "schema_version":  1,
+    "environment":  {
+                        "measured_at_utc":  "2026-12-09T11:49:46.0276212Z",
+                        "commit":  "b11f35ea0c756127db79303593c1a383fc63c858",
+                        "commit_short":  "b11f35e",
+                        "commit_subject":  "T07-T18: unified core, shared UI, scheduling, stability, security, CI/CD (#184)",
+                        "branch":  "refactor/r2-phase1",
+                        "dirty":  true,
+                        "run_mode":  "quick",
+                        "os":  "Windows_NT",
+                        "os_arch":  "AMD64",
+                        "cpu":  "Intel64 Family 6 Model 197 Stepping 2, GenuineIntel",
+                        "cpu_cores":  14,
+                        "ram_gb":  null,
+                        "toolchain":  {
+                                          "pwsh":  "5.1.26100.9444",
+                                          "cargo":  "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+                                          "node":  "v26.13.0",
+                                          "rustc":  "rustc 1.100.1 (20ddd0171 2026-11-25)"
+                                      }
+                    },
+    "repo":  {
+                 "git_dir_bytes":  9722080,
+                 "git_common_dir":  "D:\\900 AIWork\\910 GitHub\\AkasHub\\clashedge\\.git",
+                 "pack_size_kb":  null,
+                 "pack_count":  null,
+                 "loose_objects":  null
+             },
+    "code":  {
+                 "tracked_files":  410,
+                 "total_bytes":  17007077,
+                 "total_lines":  429302,
+                 "total_code_lines":  422457,
+                 "duplicated_lines":  6693,
+                 "duplicated_ratio":  0.207047,
+                 "by_language":  {
+                                     "toml":  {
+                                                  "files":  11,
+                                                  "bytes":  18519,
+                                                  "lines":  390,
+                                                  "code_lines":  352
+                                              },
+                                     "other":  {
+                                                   "files":  29,
+                                                   "bytes":  384251,
+                                                   "lines":  9786,
+                                                   "code_lines":  8841
+                                               },
+                                     "yaml":  {
+                                                  "files":  24,
+                                                  "bytes":  13682798,
+                                                  "lines":  354940,
+                                                  "code_lines":  354691
+                                              },
+                                     "markdown":  {
+                                                      "files":  26,
+                                                      "bytes":  243855,
+                                                      "lines":  4548,
+                                                      "code_lines":  3491
+                                                  },
+                                     "kotlin":  {
+                                                    "files":  32,
+                                                    "bytes":  145322,
+                                                    "lines":  3542,
+                                                    "code_lines":  3227
+                                                },
+                                     "xml":  {
+                                                 "files":  7,
+                                                 "bytes":  8318,
+                                                 "lines":  173,
+                                                 "code_lines":  157
+                                             },
+                                     "json":  {
+                                                  "files":  28,
+                                                  "bytes":  471018,
+                                                  "lines":  9801,
+                                                  "code_lines":  9775
+                                              },
+                                     "rust":  {
+                                                  "files":  103,
+                                                  "bytes":  1268250,
+                                                  "lines":  31790,
+                                                  "code_lines":  29213
+                                              },
+                                     "image":  {
+                                                   "files":  6,
+                                                   "bytes":  253622,
+                                                   "lines":  0,
+                                                   "code_lines":  0
+                                               },
+                                     "text":  {
+                                                  "files":  6,
+                                                  "bytes":  47886,
+                                                  "lines":  938,
+                                                  "code_lines":  795
+                                              },
+                                     "typescript":  {
+                                                        "files":  94,
+                                                        "bytes":  229428,
+                                                        "lines":  5835,
+                                                        "code_lines":  5184
+                                                    },
+                                     "powershell":  {
+                                                        "files":  10,
+                                                        "bytes":  67587,
+                                                        "lines":  1497,
+                                                        "code_lines":  1348
+                                                    },
+                                     "python":  {
+                                                    "files":  2,
+                                                    "bytes":  7447,
+                                                    "lines":  200,
+                                                    "code_lines":  162
+                                                },
+                                     "vue":  {
+                                                 "files":  32,
+                                                 "bytes":  178776,
+                                                 "lines":  5862,
+                                                 "code_lines":  5221
+                                             }
+                                 }
+             },
+    "toolchain":  {
+                      "cargo_fmt_check_ms":  {
+                                                 "Name":  "cargo fmt --check (workspace)",
+                                                 "Status":  "ok",
+                                                 "ElapsedMs":  823.361,
+                                                 "Error":  null
+                                             },
+                      "frontend":  {
+                                       "status":  "skipped",
+                                       "reason":  "node_modules_missing"
+                                   },
+                      "bench_build_ms":  {
+                                             "Name":  "cargo build -p clashedge-bench --release",
+                                             "Status":  "ok",
+                                             "ElapsedMs":  24861.528,
+                                             "Error":  null
+                                         }
+                  },
+    "subscription_pipeline":  {
+                                  "harness_available":  true,
+                                  "single_run":  {
+                                                     "input_bytes":  24297,
+                                                     "input_lines":  302,
+                                                     "parsed_nodes":  300,
+                                                     "final_nodes":  300,
+                                                     "output_bytes":  43507,
+                                                     "stages_us":  {
+                                                                       "uri_parse_us":  2281,
+                                                                       "header_strip_us":  45,
+                                                                       "header_extract_us":  24,
+                                                                       "normalize_us":  697,
+                                                                       "merge_rules_us":  211,
+                                                                       "serialize_us":  448,
+                                                                       "total_us":  3706
+                                                                   }
+                                                 },
+                                  "process_level_ms":  {
+                                                           "runs":  20,
+                                                           "warmup":  2,
+                                                           "stats":  {
+                                                                         "count":  20,
+                                                                         "min":  13.414000000000001,
+                                                                         "max":  58.2507,
+                                                                         "mean":  30.349325000000004,
+                                                                         "p50":  28.91325,
+                                                                         "p95":  56.948630000000009,
+                                                                         "p99":  57.990286000000005
+                                                                     },
+                                                           "samples_ms":  [
+                                                                              13.414000000000001,
+                                                                              14.501800000000001,
+                                                                              14.937600000000002,
+                                                                              15.2133,
+                                                                              15.3383,
+                                                                              15.416400000000001,
+                                                                              16.1934,
+                                                                              19.509700000000002,
+                                                                              22.7024,
+                                                                              27.414,
+                                                                              30.4125,
+                                                                              32.0401,
+                                                                              32.1045,
+                                                                              35.653600000000004,
+                                                                              38.7851,
+                                                                              40.6578,
+                                                                              52.852000000000004,
+                                                                              54.7092,
+                                                                              56.880100000000006,
+                                                                              58.2507
+                                                                          ]
+                                                       },
+                                  "binary_release_bytes":  487936
+                              },
+    "artifacts":  {
+                      "available":  false
+                  },
+    "notes":  [
+                  "frontend_timings_skipped: node_modules missing"
+              ]
+}

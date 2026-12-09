@@ -6,10 +6,12 @@ Lightweight / Simple / Mihomo-based Clash client for Android.
 
 Android ships as a **preview**: the APK is built, signed and published by the
 release workflow (`android-build` job, v0.1.0 was the first tagged release to
-include it). It is installable and exercises the full UI / VPN permission flow,
-but the Mihomo core is still a placeholder, so it cannot proxy real traffic yet.
+include it). It is installable and exercises the full UI / VPN permission flow.
+Subscription parsing and runtime-config synthesis now come from the shared Rust
+core; the Mihomo AAR is wired through `MihomoCore`, but real-device traffic is
+still unverified (no device in CI).
 
-Current state (as of 2026-12-04):
+Current state (as of 2026-12-09):
 
 - **Release chain integrated**: `android-build` runs in `release.yml` with the
   `release` environment; the APK and its `.sha256` are attached to every
@@ -21,27 +23,31 @@ Current state (as of 2026-12-04):
   `ANDROID_KEY_PASSWORD`, `ANDROID_STORE_PASSWORD`); nothing is committed.
 - **Version from tag only**: `CLASHEDGE_RELEASE_VERSION` injected by CI;
   `versionCode` = `major*1_000_000 + minor*1_000 + patch` (v0.1.0 → 1000).
-- **No real Mihomo integration**: the Mihomo Android core (AAR / JNI) is a
-  placeholder — the `MihomoCoreImpl` class in `mihomo/MihomoCore.kt` is a no-op
-  stub and the dependency coordinate in `gradle/libs.versions.toml` is still
-  commented out. The app cannot provide a real VPN.
-- **Subscription parsing is covered by shared fixtures**: parsing lives in the
-  pure `SubscriptionParser`, and `SubscriptionGoldenTest` runs the same
-  `tests/fixtures/subscription` inputs as Windows, comparing credentials and
-  transport fields. The existing path-filtered `Android CI` workflow runs these
-  tests plus lint and `assembleRelease` on every Android change. The parser is
-  still Kotlin (duplicated with `edge-core`); `edge-core` now cross-compiles
-  for `aarch64-linux-android`, which is the prerequisite for replacing it.
+- **Mihomo core via AAR/JNI**: the Android core is built from source by
+  `android-mihomo-aar.yml`, downloaded into `app/libs/` and called through the
+  `MihomoCore` adapter (`mihomo/MihomoCore.kt`). Real-device traffic
+  verification is still pending because CI has no attached device.
+- **Subscription parsing uses the shared Rust core**: `crates/clashedge-ffi`
+  exposes JNI entry points (`NativeCore.kt`) that call the exact
+  `clashedge-core` / `clashedge-application` functions the Windows shell uses.
+  Kotlin no longer carries its own parser or runtime-config generator, so the
+  two platforms cannot drift. The shared fixtures in
+  `tests/fixtures/subscription` are exercised by the Rust tests, and Android CI
+  cross-compiles both ABIs and asserts that `libclashedge_ffi.so` is packaged in
+  the APK. Profiles now persist the raw subscription body; profiles saved by a
+  pre-R02 build (which stored a parsed node list) must be refreshed/re-imported
+  once.
 - **Local build baseline (2026-12-04)**: JDK 17 + SDK 34, `assembleDebug`
-  succeeds; 8 unit tests pass, 0 skipped; debug APK is 12.6 MiB.
+  succeeds; debug APK is 12.6 MiB. JVM unit tests for the old Kotlin parser and
+  config generator were removed with that code; parsing/config correctness is
+  covered by `cargo test -p clashedge-core -p clashedge-ffi`.
 
 Prerequisites before Android can leave the preview stage:
 
 1. Reproducible build — **DONE** (pinned gradle wrapper, clean toolchain JDK 17 / compileSdk 34).
 2. Release signing — **DONE** (JKS keystore via environment secrets).
-3. Real Mihomo integration: pin the AAR/JNI artifact, replace the
-   `MihomoCoreImpl` placeholder with real JNI calls, and verify the tunnel
-   actually passes traffic.
+3. Real Mihomo integration: the AAR/JNI artifact is pinned and wired; the
+   remaining step is a real-device traffic verification (no device in CI).
 4. ProGuard / R8: rules verified against the real Mihomo integration (the
    current `app/proguard-rules.pro` only keeps the placeholder package).
 5. Data / backup strategy: decide and document backup / uninstall behavior
@@ -59,6 +65,8 @@ Prerequisites before Android can leave the preview stage:
 UI (Compose)
   ↓
 Application Service (ProxyCoordinator — single source of truth)
+  ↓
+Shared Rust core (clashedge-ffi / JNI: parser + runtime-config builder)
   ↓
 VpnService / Mihomo Adapter (MihomoCore)
   ↓
@@ -81,30 +89,37 @@ state to `STOPPED`/`ERROR` — the UI can never show a fake "connected".
 # 1) Stage the pinned rule set into assets (runs scripts/assets/prepare.ps1 first)
 .\scripts\android\sync-rules.ps1
 
-# 2) Build a debug APK (from apps/android)
+# 2) Cross-compile the shared Rust core into app/src/main/jniLibs
+#    (requires Rust 1.97.1, Android NDK 26.1.10909125, cargo-ndk)
+cargo ndk -p 26 -t arm64-v8a -t armeabi-v7a `
+  -o apps/android/app/src/main/jniLibs build --release -p clashedge-ffi
+
+# 3) Build a debug APK (from apps/android)
 .\gradlew.bat :app:assembleDebug
 
-# 3) Release-stamped build (e.g. tag v0.1.0 -> inject 0.1.0)
+# 4) Release-stamped build (e.g. tag v0.1.0 -> inject 0.1.0)
 $env:CLASHEDGE_RELEASE_VERSION = '0.1.0'
 .\gradlew.bat :app:assembleRelease
 ```
 
-Prerequisites: JDK 17, Android SDK (compileSdk 34), and a configured
-`ANDROID_HOME` / `local.properties`.
+Prerequisites: JDK 17, Android SDK (compileSdk 34) + NDK, Rust with the
+`aarch64-linux-android` / `armv7-linux-androideabi` targets, `cargo-ndk`, and a
+configured `ANDROID_HOME` / `local.properties`. A release build fails early if
+`libclashedge_ffi.so` is missing from `jniLibs`.
 
 ## Mihomo core wiring
 
-The Mihomo Android core (AAR / JNI) is not a standard Maven artifact and must be
-pinned. The Android-only `mihomo/` module keeps the integration behind the
-`MihomoCore` interface:
+The Mihomo Android core (AAR / JNI) is not a standard Maven artifact and is
+built from source by `android-mihomo-aar.yml`, then packaged via
+`app/libs/mihomo-core.aar`. The Android-only `mihomo/` module keeps the
+integration behind the `MihomoCore` interface:
 
-- `mihomo/MihomoCore.kt` — interface (startTun / start / stop / setMode / selectProxy).
-- the no-op stub implementation in `mihomo/MihomoCore.kt` — replace with real JNI calls to the pinned AAR.
-- The dependency coordinate in `gradle/libs.versions.toml` is commented out until
-  the artifact is pinned (JitPack / custom maven).
+- `mihomo/MihomoCore.kt` — interface (start / stop / setMode / selectProxy).
+- `MihomoCoreImpl` — reflective gomobile/JNI calls to the pinned AAR; a missing
+  AAR surfaces as an explicit error instead of a fake "connected" state.
 
-Until the AAR is wired, the app runs the state machine with a no-op core so the
-VPN flow (permission → tunnel → logs → UI state) is fully testable.
+The shared Rust core (`clashedge-ffi`) is a separate library: it owns
+subscription parsing and runtime-config synthesis only, never the tunnel.
 
 ## MVP scope includes
 
@@ -113,7 +128,9 @@ Direct, node & group selection, auto-select (url-test), traffic state wiring,
 basic logs, Chinese / English, light / dark.
 
 Not (yet): Root mode, TProxy, BPF, scripting (JS/Lua), WebDAV, Sub-Store, cloud
-sync, multi-core switching, complex rule editor.
+sync, multi-core switching, complex rule editor, and remote `proxy-providers`
+fetching (inline providers and top-level `proxies:` are supported; a
+subscription that only declares remote providers must be imported as nodes).
 
 <!-- AUTO-GENERATED-ARTIFACT-BASELINE:BEGIN -->
 ## Release 产物基线（自动生成，CI 校验一致性）
