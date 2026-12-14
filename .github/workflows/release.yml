@@ -38,6 +38,11 @@ on:
         description: "Tag to cut and release (e.g. v0.2.0, or v0.2.0-beta.1 for a pre-release); created by publish after all builds pass"
         required: true
 
+defaults:
+  run:
+    # Every run step uses bash: no PowerShell anywhere in the pipeline.
+    shell: bash
+
 permissions:
   contents: read
 
@@ -267,7 +272,7 @@ jobs:
         run: cargo build --release -p clashedge-tools --bin prepare-assets
 
       - name: Prepare third-party assets
-        run: .\apps\windows\src-tauri\target\release\prepare-assets.exe --root .
+        run: ./apps/windows/src-tauri/target/release/prepare-assets.exe --root .
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
