@@ -741,19 +741,19 @@ proxies:
     #[test]
     fn routability_rejects_non_global_ranges_and_mapped_bypass() {
         for ip in [
-            "0.1.2.3",       // 0.0.0.0/8
-            "198.18.0.1",    // 198.18.0.0/15 benchmark
+            "0.1.2.3",    // 0.0.0.0/8
+            "198.18.0.1", // 198.18.0.0/15 benchmark
             "198.19.255.255",
-            "240.0.0.1",     // 240.0.0.0/4 reserved
+            "240.0.0.1", // 240.0.0.0/4 reserved
             "255.255.255.255",
-            "192.0.2.1",     // RFC 5737 documentation
-            "192.0.0.1",     // 192.0.0.0/24 except .9/.10
-            "::10.0.0.5",    // IPv4-compatible bypass
+            "192.0.2.1",        // RFC 5737 documentation
+            "192.0.0.1",        // 192.0.0.0/24 except .9/.10
+            "::10.0.0.5",       // IPv4-compatible bypass
             "::ffff:127.0.0.1", // IPv4-mapped loopback bypass
             "::ffff:198.18.0.1",
-            "64:ff9b::1",    // NAT64
-            "2001:db8::1",   // documentation
-            "2002::1",       // 6to4
+            "64:ff9b::1",  // NAT64
+            "2001:db8::1", // documentation
+            "2002::1",     // 6to4
         ] {
             assert!(
                 !is_globally_routable(ip.parse().unwrap()),
@@ -761,7 +761,10 @@ proxies:
             );
         }
         for ip in ["1.1.1.1", "8.8.8.8", "192.0.0.9", "2606:4700:4700::1111"] {
-            assert!(is_globally_routable(ip.parse().unwrap()), "must allow: {ip}");
+            assert!(
+                is_globally_routable(ip.parse().unwrap()),
+                "must allow: {ip}"
+            );
         }
     }
 

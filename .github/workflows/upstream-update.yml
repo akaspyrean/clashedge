@@ -24,9 +24,6 @@ concurrency:
   group: upstream-update
   cancel-in-progress: false
 
-env:
-  MAX_BEHIND: "3"
-
 jobs:
   resolve:
     runs-on: ubuntu-latest
@@ -82,7 +79,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
-    if: ${{ fromJSON(needs.resolve.outputs.desktop_behind) > fromJSON(env.MAX_BEHIND) }}
+    # job-level `if` cannot reference the `env` context; keep the threshold inline.
+    if: ${{ fromJSON(needs.resolve.outputs.desktop_behind) > 3 }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:

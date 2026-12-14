@@ -425,7 +425,8 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("clashedge-health-{}-{unique}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("clashedge-health-{}-{unique}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -464,10 +465,15 @@ mod tests {
         }
         let candidates = vec!["good".to_string(), "bad".to_string()];
         assert_eq!(
-            history.suggest_better_node("sub", "bad", &candidates).as_deref(),
+            history
+                .suggest_better_node("sub", "bad", &candidates)
+                .as_deref(),
             Some("good")
         );
-        assert_eq!(history.suggest_better_node("sub", "good", &candidates), None);
+        assert_eq!(
+            history.suggest_better_node("sub", "good", &candidates),
+            None
+        );
         std::fs::remove_dir_all(dir).ok();
     }
 

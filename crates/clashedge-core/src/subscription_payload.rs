@@ -101,7 +101,7 @@ fn parse_yaml(text: &str) -> Result<ParsedSubscription, ValidationError> {
                 .get(Value::String("proxies".to_string()))
                 .and_then(|v| v.as_sequence())
             {
-                append_prefixed(&mut proxies, name, list.iter().cloned().collect());
+                append_prefixed(&mut proxies, name, list.to_vec());
             }
         }
     }

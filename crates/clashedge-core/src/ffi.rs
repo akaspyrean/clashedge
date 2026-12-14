@@ -201,7 +201,11 @@ mod tests {
         assert!(!result.is_null(), "must return JSON pointer");
         let json = unsafe { CStr::from_ptr(result) }.to_string_lossy();
         assert!(json.contains("yaml-node"), "json: {}", json);
-        assert!(!json.contains("\"error\":\"") || json.contains("\"error\": null"), "json: {}", json);
+        assert!(
+            !json.contains("\"error\":\"") || json.contains("\"error\": null"),
+            "json: {}",
+            json
+        );
         unsafe { clashedge_free_string(result) };
     }
 
