@@ -85,7 +85,14 @@ async function onAllowLan(val: boolean | string | number) {
 
     <PrefRow :title="t('general.mixed_port')">
       <template #default="{ label }">
-        <el-input-number v-model="cfg['mixed-port']" :aria-label="label" :min="1" :max="65535" />
+        <el-input
+          :model-value="String(cfg['mixed-port'])"
+          type="number"
+          :min="1"
+          :max="65535"
+          :aria-label="label"
+          @input="cfg['mixed-port'] = Number($event) || 1"
+        />
       </template>
     </PrefRow>
 
