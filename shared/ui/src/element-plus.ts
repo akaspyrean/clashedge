@@ -9,7 +9,6 @@
 
 import type { App, Plugin } from "vue";
 import {
-  ElAlert,
   ElAside,
   ElButton,
   ElCollapse,
@@ -33,7 +32,6 @@ import {
 
 // 样式：base 含全部 CSS 变量；其余为各组件（及其依赖，如 popper/overlay）样式。
 import "element-plus/es/components/base/style/css";
-import "element-plus/es/components/alert/style/css";
 import "element-plus/es/components/aside/style/css";
 import "element-plus/es/components/button/style/css";
 import "element-plus/es/components/collapse/style/css";
@@ -58,7 +56,6 @@ import "element-plus/es/components/message-box/style/css";
 import "element-plus/es/components/notification/style/css";
 
 const COMPONENTS: Plugin[] = [
-  ElAlert,
   ElAside,
   ElButton,
   ElCollapse,
