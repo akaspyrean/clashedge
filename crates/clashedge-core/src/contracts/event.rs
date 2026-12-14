@@ -4,7 +4,7 @@
 //! must not overwrite newer state: every state-carrying event embeds the
 //! revision it belongs to, and consumers gate on
 //! `incoming.revision > current.revision` (see
-//! [`crate::state::ApplicationState::apply`]).
+//! [`crate::contracts::state::ApplicationState::apply`]).
 //!
 //! High-frequency data (log lines, traffic samples, connection diffs) does
 //! NOT travel through `ApplicationEvent`; it uses separate bounded channels
@@ -13,8 +13,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::error::ApplicationError;
-use crate::state::{AccessChannelState, ApplicationState, MihomoState};
+use crate::contracts::error::ApplicationError;
+use crate::contracts::state::{AccessChannelState, ApplicationState, MihomoState};
 
 /// 统一应用事件（低频状态事件）。
 ///
@@ -63,7 +63,7 @@ pub enum HighFrequencyChannel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::ApplicationState;
+    use crate::contracts::state::ApplicationState;
 
     #[test]
     fn events_roundtrip_and_tags() {
@@ -81,7 +81,7 @@ mod tests {
                 state: AccessChannelState {
                     authorized: true,
                     enabled: true,
-                    traffic: crate::state::TrafficFlow::Verified,
+                    traffic: crate::contracts::state::TrafficFlow::Verified,
                 },
             },
             ApplicationEvent::ConfigurationChanged { revision: 2 },

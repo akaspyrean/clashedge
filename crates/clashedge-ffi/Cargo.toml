@@ -14,8 +14,7 @@ crate-type = ["cdylib", "rlib", "staticlib"]
 [dependencies]
 # Pure business logic: same code the Windows shell and the Rust tests use.
 clashedge-core = { path = "../clashedge-core", version = "0.1.0" }
-clashedge-application = { path = "../clashedge-application", version = "0.1.0" }
-clashedge-contracts = { path = "../clashedge-contracts", version = "0.1.0" }
+
 serde_json = "1"
 serde_norway = "0.9"
 

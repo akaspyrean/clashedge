@@ -22,7 +22,7 @@
 use crate::config::model::Config;
 use crate::core::controller::controller_pipe_name;
 use crate::util::error::{Error, Result};
-use clashedge_application::config::build_runtime_config as app_build_runtime_config;
+use clashedge_core::config::build_runtime_config as app_build_runtime_config;
 use tauri::{command, AppHandle, State};
 use tracing::info;
 

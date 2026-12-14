@@ -7,7 +7,7 @@
 //!
 //! Canonical type: `ApplicationConfig` (the struct previously named `Config`).
 //! The Windows shell re-exports everything under its historical
-//! `crate::config::model::Config` path.
+//! `crate::contracts::config::model::Config` path.
 //!
 //! NOTE: `ApplicationConfig` contains pass-through `serde_norway::Value`
 //! fields (`extra`, `rule_providers`, `proxy_groups`) so ts-rs cannot emit a

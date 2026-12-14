@@ -3,7 +3,7 @@
 //! The Android shell owns the UI and the VPN service, but *not* the business
 //! rules: subscription decoding and runtime-config synthesis are the same
 //! functions the Windows shell uses (`clashedge_core::subscription_payload` and
-//! `clashedge_application::config::build_runtime_config`). Keeping them here
+//! `clashedge_core::config::build_runtime_config`). Keeping them here
 //! means the Kotlin layer only marshals strings and can never drift from the
 //! desktop implementation.
 //!
@@ -20,8 +20,8 @@
 //! * parse: `{"node_count": N, "warnings": [...], "error": null|"..."}`
 //! * config: `{"config": "...|null", "nodes": N, "warnings": [...], "error": ...}`
 
-use clashedge_application::config::build_runtime_config;
-use clashedge_contracts::configuration::ApplicationConfig;
+use clashedge_core::config::build_runtime_config;
+use clashedge_core::contracts::configuration::ApplicationConfig;
 use clashedge_core::subscription_payload::parse_payload;
 use clashedge_core::validate::{validate_node_protocol, validate_node_server};
 use serde_json::json;

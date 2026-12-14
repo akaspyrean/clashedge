@@ -12,8 +12,8 @@
 
 use std::time::Instant;
 
-use clashedge_application::config::merge_rules;
-use clashedge_contracts::configuration::ApplicationConfig;
+use clashedge_core::config::merge_rules;
+use clashedge_core::contracts::configuration::ApplicationConfig;
 use clashedge_core::normalize::{finalize, MAX_NODE_COUNT};
 use clashedge_core::subscription::{
     extract_subscribe_url, extract_subscribe_user_agent, extract_subscription_etag,

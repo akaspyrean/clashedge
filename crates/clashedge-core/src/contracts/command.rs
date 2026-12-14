@@ -7,14 +7,14 @@
 //!
 //! High-frequency data (logs, traffic, connection samples) is served through
 //! dedicated bounded channels rather than these request/response commands
-//! (see [`crate::event::HighFrequencyChannel`]); the log-stream control
+//! (see [`crate::contracts::event::HighFrequencyChannel`]); the log-stream control
 //! commands only open/close the channel.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Map;
 use ts_rs::TS;
 
-use crate::state::NetworkChannel;
+use crate::contracts::state::NetworkChannel;
 
 /// 统一应用命令。
 ///

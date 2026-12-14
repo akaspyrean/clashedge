@@ -14,12 +14,12 @@
 
 use std::path::PathBuf;
 
-use async_trait::async_trait;
-use clashedge_contracts::error::ApplicationError;
-use clashedge_contracts::{
+use crate::contracts::error::ApplicationError;
+use crate::contracts::{
     ApplicationConfig, ApplicationEvent, MihomoState, NetworkAccessState, NetworkChannel,
     OperationResult,
 };
+use async_trait::async_trait;
 
 /// 应用配置读写（config.yaml 层；T06.2 将默认值/校验/迁移迁入此层的实现）。
 #[async_trait]
@@ -57,7 +57,7 @@ pub trait NetworkAccess: Send + Sync {
 }
 
 /// 底层事件发布（仅低频 [`ApplicationEvent`]；日志/流量等高频数据必须使用
-/// 独立的有界通道，见 `clashedge_contracts::HighFrequencyChannel`）。
+/// 独立的有界通道，见 `crate::contracts::HighFrequencyChannel`）。
 pub trait ApplicationEventSink: Send + Sync {
     fn emit(&self, event: ApplicationEvent);
 }
@@ -199,21 +199,13 @@ impl PlatformPaths for UnsupportedPlatform {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clashedge_contracts::error::ErrorCategory;
-    use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
+    use crate::contracts::error::ErrorCategory;
+    use std::task::{Context, Poll};
 
     /// std-only block_on（无 executor 依赖）：用于在测试中驱动 async trait 方法。
+    /// 使用 std 的 no-op waker，避免 unsafe（本 crate `forbid(unsafe_code)`）。
     fn block_on<F: std::future::Future>(fut: F) -> F::Output {
-        fn noop_raw_waker() -> RawWaker {
-            fn noop(_: *const ()) {}
-            fn clone(p: *const ()) -> RawWaker {
-                RawWaker::new(p, &VTABLE)
-            }
-            static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, noop, noop, noop);
-            RawWaker::new(std::ptr::null(), &VTABLE)
-        }
-        let waker = unsafe { Waker::from_raw(noop_raw_waker()) };
-        let mut cx = Context::from_waker(&waker);
+        let mut cx = Context::from_waker(std::task::Waker::noop());
         let mut fut = Box::pin(fut);
         #[allow(clippy::never_loop)]
         loop {
@@ -277,6 +269,6 @@ mod tests {
         // 事件发射是无副作用的 no-op（无订阅者语义），而非错误。
         let p = UnsupportedPlatform::new();
         let p: &dyn ApplicationEventSink = &p;
-        p.emit(clashedge_contracts::ApplicationEvent::ConfigurationChanged { revision: 1 });
+        p.emit(crate::contracts::ApplicationEvent::ConfigurationChanged { revision: 1 });
     }
 }

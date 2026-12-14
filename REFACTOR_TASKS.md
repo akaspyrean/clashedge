@@ -10,7 +10,7 @@
 - [x] `clashedge-ffi` 增加 iOS C ABI（parse / build config / free）并设 `staticlib`；`cargo check --target aarch64-apple-ios` 本地通过，6 测试通过
 - [x] Element Plus 未使用组件裁剪：JS 495.8→386.1 KB、CSS 171.7→117.3 KB、dist 978→818 KB（−16.4%）
 - [x] 继承 main 已有的 Android Rust 化：`NativeCore.kt` + `clashedge-ffi` JNI，Kotlin 侧已无独立解析器/配置生成器
-- [ ] Rust crate 收敛：`clashedge-application` / `clashedge-contracts` 中可合并的业务实现归入 core（保留真实生产调用方约束）
+- [x] Rust crate 收敛：`clashedge-contracts` 与 `clashedge-application` 全部并入 `clashedge-core`（contracts/、capabilities.rs、config/），删除两个 crate 及 workspace 成员；调用方改为 `clashedge_core::contracts::*` / `clashedge_core::*`。core 测试 93 通过，质量门 19/19
 - [ ] 桌面三平台统一 Tauri 工程：Linux/macOS 需对应系统库与 runner 编译验证（本机 Windows 仅能验证 Windows）
 - [ ] Android 纳入 Tauri 应用工程（需 Tauri mobile 工具链 + Android SDK）
 - [ ] iOS Tauri 工程生成与 Xcode 编译（macOS runner）
