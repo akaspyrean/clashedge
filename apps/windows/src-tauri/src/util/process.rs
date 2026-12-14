@@ -199,11 +199,7 @@ mod imp {
         None
     }
 
-    pub(super) fn terminate_owned(
-        _pid: u32,
-        _expected: &Path,
-        _wait_ms: u32,
-    ) -> Result<bool> {
+    pub(super) fn terminate_owned(_pid: u32, _expected: &Path, _wait_ms: u32) -> Result<bool> {
         Err(crate::util::error::Error::Other(
             "process termination is not implemented on this platform".to_string(),
         ))
