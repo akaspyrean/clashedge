@@ -9,10 +9,8 @@
 
 import type { App, Plugin } from "vue";
 import {
-  ElAside,
   ElButton,
   ElConfigProvider,
-  ElContainer,
   ElDialog,
   ElDropdown,
   ElDropdownItem,
@@ -22,7 +20,6 @@ import {
   ElFormItem,
   ElInput,
   ElInputNumber,
-  ElMain,
   ElOption,
   ElSelect,
   ElSwitch,
@@ -30,9 +27,7 @@ import {
 
 // 样式：base 含全部 CSS 变量；其余为各组件（及其依赖，如 popper/overlay）样式。
 import "element-plus/es/components/base/style/css";
-import "element-plus/es/components/aside/style/css";
 import "element-plus/es/components/button/style/css";
-import "element-plus/es/components/container/style/css";
 import "element-plus/es/components/dialog/style/css";
 import "element-plus/es/components/dropdown/style/css";
 import "element-plus/es/components/dropdown-item/style/css";
@@ -42,7 +37,6 @@ import "element-plus/es/components/form/style/css";
 import "element-plus/es/components/form-item/style/css";
 import "element-plus/es/components/input/style/css";
 import "element-plus/es/components/input-number/style/css";
-import "element-plus/es/components/main/style/css";
 import "element-plus/es/components/option/style/css";
 import "element-plus/es/components/select/style/css";
 import "element-plus/es/components/switch/style/css";
@@ -52,10 +46,8 @@ import "element-plus/es/components/message-box/style/css";
 import "element-plus/es/components/notification/style/css";
 
 const COMPONENTS: Plugin[] = [
-  ElAside,
   ElButton,
   ElConfigProvider,
-  ElContainer,
   ElDialog,
   ElDropdown,
   ElDropdownItem,
@@ -65,7 +57,6 @@ const COMPONENTS: Plugin[] = [
   ElFormItem,
   ElInput,
   ElInputNumber,
-  ElMain,
   ElOption,
   ElSelect,
   ElSwitch,

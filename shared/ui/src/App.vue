@@ -227,8 +227,8 @@ function onNarrowChange(e: MediaQueryListEvent) {
         </div>
       </header>
 
-      <el-container class="app-shell">
-        <el-aside :width="isNarrow ? '64px' : '184px'" class="app-aside" :class="{ narrow: isNarrow }">
+      <div class="app-shell">
+        <aside class="app-aside" :class="{ narrow: isNarrow }" :style="{ width: isNarrow ? '64px' : '184px' }">
           <nav class="app-menu" :aria-label="$t('a11y.main_navigation')">
             <router-link
               v-for="item in menuItems"
@@ -242,13 +242,13 @@ function onNarrowChange(e: MediaQueryListEvent) {
               <span class="menu-label">{{ $t(item.key) }}</span>
             </router-link>
           </nav>
-        </el-aside>
-        <el-main id="main-content" ref="mainEl" class="app-main" tabindex="-1">
+        </aside>
+        <main id="main-content" ref="mainEl" class="app-main" tabindex="-1">
           <DegradedBanner />
           <StatusBanner v-if="coreError" :title="coreError" type="error" />
           <router-view />
-        </el-main>
-      </el-container>
+        </main>
+      </div>
     </div>
   </el-config-provider>
 </template>
