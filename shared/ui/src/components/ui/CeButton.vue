@@ -61,6 +61,7 @@ const classes = computed(() => [
   color: var(--ce-text-primary);
   font: inherit;
   font-size: 13px;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
   transition:

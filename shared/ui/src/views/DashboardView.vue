@@ -259,7 +259,12 @@ const sessionLine = computed(() =>
           </div>
           <p class="session-line">{{ sessionLine }}</p>
         </div>
-        <CeTrafficChart :down="connections.rateDown" :up="connections.rateUp" :show-legend="false" />
+        <CeTrafficChart
+          :down="connections.rateDown"
+          :up="connections.rateUp"
+          :show-legend="false"
+          :show-table-toggle="false"
+        />
       </section>
     </div>
   </div>
