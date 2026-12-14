@@ -14,7 +14,6 @@ serializationJson = "1.6.3"
 kotlinxCoroutines = "1.8.1"
 desugar = "2.1.3"
 junit = "4.13.2"
-snakeyaml = "2.3"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -35,7 +34,6 @@ desugar = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref 
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "kotlinxCoroutines" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
-snakeyaml = { group = "org.yaml", name = "snakeyaml", version.ref = "snakeyaml" }
 # Mihomo Android core (AAR / JNI). Built from source via android-mihomo-aar.yml workflow.
 # For local dev: place mihomo-core.aar in apps/android/app/libs/
 # For CI: download from workflow artifact.
