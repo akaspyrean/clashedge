@@ -26,11 +26,13 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
-use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Threading::{
     CreateMutexW, OpenProcess, QueryFullProcessImageNameW, ReleaseMutex, WaitForSingleObject,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_ICONWARNING, MB_OK};
+use windows_sys::Win32::System::IO::DeviceIoControl;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    MessageBoxW, MB_ICONERROR, MB_ICONWARNING, MB_OK,
+};
 
 const FSCTL_GET_REPARSE_POINT: u32 = 0x0009_00A8;
 const FSCTL_SET_REPARSE_POINT: u32 = 0x0009_00A4;
@@ -60,7 +62,10 @@ fn wide(value: &OsStr) -> Vec<u16> {
 }
 
 fn wide_str(value: &str) -> Vec<u16> {
-    OsStr::new(value).encode_wide().chain(std::iter::once(0)).collect()
+    OsStr::new(value)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }
 
 fn last_error(context: &str) -> anyhow::Error {
@@ -125,7 +130,7 @@ pub(crate) fn junction_target(path: &Path) -> Option<PathBuf> {
     let substitute_length = u16::from_le_bytes(buffer[10..12].try_into().ok()?) as usize;
     let start = 16 + substitute_offset;
     let end = start + substitute_length;
-    if end > returned as usize || end > buffer.len() || substitute_length % 2 != 0 {
+    if end > returned as usize || end > buffer.len() || !substitute_length.is_multiple_of(2) {
         return None;
     }
     let units: Vec<u16> = buffer[start..end]
@@ -231,7 +236,11 @@ pub(crate) fn flush_directory(directory: &Path) {
 /// Durable atomic replace: `ReplaceFileW` keeps the destination present at
 /// every instant; falls back to delete+rename on filesystems without replace
 /// support (the journal is content-flushed first either way).
-pub(crate) fn replace_file(replacement: &Path, destination: &Path, backup: Option<&Path>) -> Result<()> {
+pub(crate) fn replace_file(
+    replacement: &Path,
+    destination: &Path,
+    backup: Option<&Path>,
+) -> Result<()> {
     let replacement_w = wide(replacement.as_os_str());
     let destination_w = wide(destination.as_os_str());
     let backup_w = backup.map(|p| wide(p.as_os_str()));
@@ -256,7 +265,12 @@ pub(crate) fn replace_file(replacement: &Path, destination: &Path, backup: Optio
 pub(crate) fn move_file(source: &Path, destination: &Path, replace: bool) -> Result<()> {
     let source_w = wide(source.as_os_str());
     let destination_w = wide(destination.as_os_str());
-    let flags = MOVEFILE_WRITE_THROUGH | if replace { MOVEFILE_REPLACE_EXISTING } else { 0 };
+    let flags = MOVEFILE_WRITE_THROUGH
+        | if replace {
+            MOVEFILE_REPLACE_EXISTING
+        } else {
+            0
+        };
     let ok = unsafe { MoveFileExW(source_w.as_ptr(), destination_w.as_ptr(), flags) };
     if ok == 0 {
         return Err(last_error(&format!(
@@ -324,12 +338,18 @@ pub(crate) fn acquire_launcher_gate(root: &Path, timeout_ms: u32) -> LauncherGat
     let name = wide_str(&format!(r"Local\ClashEdge.Launcher.{key}"));
     let handle = unsafe { CreateMutexW(ptr::null(), 0, name.as_ptr()) };
     if handle.is_null() {
-        return LauncherGate { handle: None, held: false };
+        return LauncherGate {
+            handle: None,
+            held: false,
+        };
     }
     let handle = OwnedHandle(handle);
     let result = unsafe { WaitForSingleObject(handle.0, timeout_ms) };
     let held = result == WAIT_OBJECT_0 || result == WAIT_ABANDONED;
-    LauncherGate { handle: Some(handle), held }
+    LauncherGate {
+        handle: Some(handle),
+        held,
+    }
 }
 
 /// Full image path of a process, readable even for elevated processes.
@@ -400,7 +420,12 @@ pub(crate) fn wait_for_pid(pid: u32, timeout_ms: u32) {
 pub(crate) fn message_box(text: &str, caption: &str, warning: bool) {
     let text = wide_str(text);
     let caption = wide_str(caption);
-    let flags = MB_OK | if warning { MB_ICONWARNING } else { MB_ICONERROR };
+    let flags = MB_OK
+        | if warning {
+            MB_ICONWARNING
+        } else {
+            MB_ICONERROR
+        };
     unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), caption.as_ptr(), flags) };
 }
 

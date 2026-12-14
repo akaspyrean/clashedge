@@ -81,7 +81,11 @@ fn main() -> Result<()> {
 
     let mut files = Vec::new();
     for file in rule_files {
-        let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let name = file
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
         if !valid_rule_name(&name) {
             bail!("rule file name not allowed by the client whitelist: {name}");
         }

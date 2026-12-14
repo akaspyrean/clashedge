@@ -4,6 +4,9 @@
 //! binaries now so the release pipeline needs no Python runtime; their output
 //! format is unchanged because the updater protocol parses it.
 
+#[cfg(windows)]
+pub mod authenticode;
+
 use anyhow::{bail, Result};
 use std::collections::HashMap;
 use std::io::Read;

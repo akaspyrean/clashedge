@@ -27,7 +27,9 @@ struct CoreManifest {
 fn main() -> Result<()> {
     let mut argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.is_empty() {
-        bail!("usage: release-helper <mihomo-core-manifest|unwrap-minisig|minisign-pubkey> [options]");
+        bail!(
+            "usage: release-helper <mihomo-core-manifest|unwrap-minisig|minisign-pubkey> [options]"
+        );
     }
     let command = argv.remove(0);
     let args = Args::parse_from(argv)?;

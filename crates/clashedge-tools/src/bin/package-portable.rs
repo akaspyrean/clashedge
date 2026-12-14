@@ -55,7 +55,15 @@ fn main() -> Result<()> {
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("release").join(ZIP_NAME));
 
-    package(&root, &release_exe, &launcher_exe, &assets, &template, &out, &zip_path)
+    package(
+        &root,
+        &release_exe,
+        &launcher_exe,
+        &assets,
+        &template,
+        &out,
+        &zip_path,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -136,22 +144,40 @@ fn package(
 
     // 5. Invariants the layout depends on.
     let required = [
-        (out.join("ClashEdge.exe"), "root Rust launcher ClashEdge.exe"),
+        (
+            out.join("ClashEdge.exe"),
+            "root Rust launcher ClashEdge.exe",
+        ),
         (app_dir.join("ClashEdge.exe"), "inner Tauri app"),
         (sidecar.join("mihomo-win64.exe"), "mihomo core"),
         (sidecar.join("wintun.dll"), "TUN driver"),
-        (out.join("App/DefaultData/wintun.dll"), "DefaultData TUN driver"),
+        (
+            out.join("App/DefaultData/wintun.dll"),
+            "DefaultData TUN driver",
+        ),
         (out.join("App/DefaultData/GeoIP.dat"), "DefaultData GeoIP"),
-        (out.join("App/DefaultData/GeoSite.dat"), "DefaultData GeoSite"),
-        (out.join("App/DefaultData/Country.mmdb"), "DefaultData Country"),
+        (
+            out.join("App/DefaultData/GeoSite.dat"),
+            "DefaultData GeoSite",
+        ),
+        (
+            out.join("App/DefaultData/Country.mmdb"),
+            "DefaultData Country",
+        ),
         (out.join("Data"), "Data directory"),
         (out.join("Other/Help/README.md"), "Other/Help/README.md"),
         (out.join("Other/Licenses/GPL-3.0.txt"), "GPL-3.0 text"),
-        (out.join("Other/Licenses/MIHOMO-SOURCE.txt"), "mihomo source notice"),
+        (
+            out.join("Other/Licenses/MIHOMO-SOURCE.txt"),
+            "mihomo source notice",
+        ),
     ];
     for (path, label) in &required {
         if !path.exists() {
-            bail!("Post-assembly validation failed: missing {label} at {}", path.display());
+            bail!(
+                "Post-assembly validation failed: missing {label} at {}",
+                path.display()
+            );
         }
     }
     let root_len = fs::metadata(out.join("ClashEdge.exe"))?.len();
@@ -160,7 +186,10 @@ fn package(
             "Post-assembly validation failed: root ClashEdge.exe is {root_len} B - expected the small launcher"
         );
     }
-    println!("Post-assembly validation passed: {} invariants OK.", required.len());
+    println!(
+        "Post-assembly validation passed: {} invariants OK.",
+        required.len()
+    );
 
     // 6. Relocatability scan.
     let leaks = scan_absolute_paths(root, out)?;
@@ -178,7 +207,11 @@ fn package(
     }
     write_zip(out, zip_path)?;
     let zip_len = fs::metadata(zip_path)?.len();
-    println!("  {:.1} MB  {}", zip_len as f64 / (1024.0 * 1024.0), zip_path.display());
+    println!(
+        "  {:.1} MB  {}",
+        zip_len as f64 / (1024.0 * 1024.0),
+        zip_path.display()
+    );
 
     let sha = sha256_file(zip_path)?;
     let sha_file = zip_path.with_extension("zip.sha256");
@@ -259,7 +292,10 @@ fn add_zip_entries(
     for entry in entries {
         let path = entry.path();
         let relative = path.strip_prefix(root)?;
-        let name = format!("ClashEdge/{}", relative.to_string_lossy().replace('\\', "/"));
+        let name = format!(
+            "ClashEdge/{}",
+            relative.to_string_lossy().replace('\\', "/")
+        );
         if entry.file_type()?.is_dir() {
             writer.add_directory(format!("{name}/"), options)?;
             add_zip_entries(writer, root, &path, options)?;
@@ -283,9 +319,7 @@ fn scan_absolute_paths(repo_root: &Path, out: &Path) -> Result<Vec<String>> {
     }
     dev_patterns.push(repo_root.to_string_lossy().to_lowercase());
 
-    let cargo_registry = Regex::new(
-        r"[A-Za-z]:\\Users\\[^\\]+\\\.cargo\\registry\\src\\[^\\]+\\",
-    )?;
+    let cargo_registry = Regex::new(r"[A-Za-z]:\\Users\\[^\\]+\\\.cargo\\registry\\src\\[^\\]+\\")?;
     let absolute = Regex::new(r"(^|[^A-Za-z0-9/:])[A-Za-z]:[\\/]")?;
     let format_spec = Regex::new(r"%[sSdD]%|%\{")?;
     let printf_value = Regex::new(r"%[sSxXoOdDeEfFgG]:")?;
@@ -298,15 +332,23 @@ fn scan_absolute_paths(repo_root: &Path, out: &Path) -> Result<Vec<String>> {
 
     let mut failures = Vec::new();
     for file in walk_files(out)? {
-        let relative = file.strip_prefix(out).unwrap_or(&file).display().to_string();
+        let relative = file
+            .strip_prefix(out)
+            .unwrap_or(&file)
+            .display()
+            .to_string();
         let bytes = fs::read(&file)?;
         // PowerShell's ASCII decoding maps every byte; lossy UTF-8 keeps the
         // ASCII path fragments intact while never failing on binaries.
         let ascii = String::from_utf8_lossy(&bytes);
-        let normalized = cargo_registry.replace_all(&ascii, "<cargo-registry>\\").to_lowercase();
+        let normalized = cargo_registry
+            .replace_all(&ascii, "<cargo-registry>\\")
+            .to_lowercase();
         for pattern in &dev_patterns {
             if normalized.contains(pattern) {
-                failures.push(format!("dev source path: {relative}  (matched '{pattern}')"));
+                failures.push(format!(
+                    "dev source path: {relative}  (matched '{pattern}')"
+                ));
             }
         }
 

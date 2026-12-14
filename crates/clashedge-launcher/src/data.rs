@@ -161,7 +161,12 @@ pub(crate) fn sync_default_data(default_dir: &Path, data_dir: &Path) -> Result<(
             }
             let name = entry.file_name();
             let rel = format!("rules/{}", name.to_string_lossy());
-            sync_baseline_file(&path, &data_dir.join("rules").join(&name), &rel, &mut hashes)?;
+            sync_baseline_file(
+                &path,
+                &data_dir.join("rules").join(&name),
+                &rel,
+                &mut hashes,
+            )?;
         }
     }
     write_default_hashes(data_dir, &hashes);

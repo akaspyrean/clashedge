@@ -16,6 +16,15 @@ serde_json = { workspace = true }
 sha2 = "0.11"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security_Cryptography",
+  "Win32_Security_Cryptography_Catalog",
+  "Win32_Security_Cryptography_Sip",
+  "Win32_Security_WinTrust",
+] }
+
 [[bin]]
 name = "make-update-manifest"
 path = "src/bin/make-update-manifest.rs"
@@ -31,3 +40,7 @@ path = "src/bin/release-helper.rs"
 [[bin]]
 name = "package-portable"
 path = "src/bin/package-portable.rs"
+
+[[bin]]
+name = "prepare-assets"
+path = "src/bin/prepare-assets.rs"

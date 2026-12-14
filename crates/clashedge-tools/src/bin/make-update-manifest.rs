@@ -44,7 +44,10 @@ fn main() -> Result<()> {
 
     let artifact = dist.join(ZIP_ASSET);
     if !artifact.is_file() {
-        bail!("{ZIP_ASSET} not found in {} - refusing to write a manifest", dist.display());
+        bail!(
+            "{ZIP_ASSET} not found in {} - refusing to write a manifest",
+            dist.display()
+        );
     }
 
     let manifest = Manifest {

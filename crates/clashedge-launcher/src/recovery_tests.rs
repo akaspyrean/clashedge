@@ -70,7 +70,13 @@ fn read_text(path: &Path) -> Option<String> {
 fn pending(c: &mut Check) {
     let root = test_root("pending");
     fs::create_dir_all(root.join("Data").join("update-staging")).unwrap();
-    fs::write(root.join("Data").join("update-staging").join("pending.json"), "{}").unwrap();
+    fs::write(
+        root.join("Data")
+            .join("update-staging")
+            .join("pending.json"),
+        "{}",
+    )
+    .unwrap();
     write_journal_state(&root, "pending").unwrap();
     recover_interrupted_update(&root, true);
     c.check("pending: app valid", app_dir_valid(&root));
@@ -101,7 +107,10 @@ fn swapping_valid(c: &mut Check) {
     recover_interrupted_update(&root, true);
     c.check("swapping-valid: app valid", app_dir_valid(&root));
     c.check("swapping-valid: backup removed", !backup.exists());
-    c.check("swapping-valid: journal cleared", journal_state(&root).is_empty());
+    c.check(
+        "swapping-valid: journal cleared",
+        journal_state(&root).is_empty(),
+    );
     cleanup(&root);
 }
 
@@ -115,7 +124,10 @@ fn swapping_invalid(c: &mut Check) {
     write_journal_state(&root, "swapping").unwrap();
     recover_interrupted_update(&root, true);
     c.check("swapping-invalid: app restored", app_dir_valid(&root));
-    c.check("swapping-invalid: journal cleared", journal_state(&root).is_empty());
+    c.check(
+        "swapping-invalid: journal cleared",
+        journal_state(&root).is_empty(),
+    );
     cleanup(&root);
 }
 
@@ -124,7 +136,10 @@ fn swapping_nobackup(c: &mut Check) {
     write_journal_state(&root, "swapping").unwrap();
     recover_interrupted_update(&root, true);
     c.check("swapping-nobackup: app valid", app_dir_valid(&root));
-    c.check("swapping-nobackup: journal cleared", journal_state(&root).is_empty());
+    c.check(
+        "swapping-nobackup: journal cleared",
+        journal_state(&root).is_empty(),
+    );
     cleanup(&root);
 }
 
@@ -133,7 +148,10 @@ fn committed(c: &mut Check) {
     write_journal_state(&root, "committed").unwrap();
     recover_interrupted_update(&root, true);
     c.check("committed: app valid", app_dir_valid(&root));
-    c.check("committed: journal cleared", journal_state(&root).is_empty());
+    c.check(
+        "committed: journal cleared",
+        journal_state(&root).is_empty(),
+    );
     cleanup(&root);
 }
 
@@ -162,7 +180,10 @@ fn launcher_stage(c: &mut Check) {
     .unwrap();
     recover_interrupted_update(&root, true);
     c.check("T-l1: root exe exists", root_exe.is_file());
-    c.check("T-l1: root content kept", read_text(&root_exe).as_deref() == Some("old-launcher"));
+    c.check(
+        "T-l1: root content kept",
+        read_text(&root_exe).as_deref() == Some("old-launcher"),
+    );
     c.check("T-l1: new residue cleaned", !staged_new.exists());
     c.check("T-l1: journal cleared", journal_state(&root).is_empty());
     cleanup(&root);
@@ -178,14 +199,21 @@ fn launcher_swap_old_no_new(c: &mut Check) {
         &Journal {
             state: "launcher-swap-old".into(),
             launcher_old: Some(staged_old.to_string_lossy().into_owned()),
-            launcher_new: Some(root.join("ClashEdge.exe.new-222").to_string_lossy().into_owned()),
+            launcher_new: Some(
+                root.join("ClashEdge.exe.new-222")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
             ..Default::default()
         },
     )
     .unwrap();
     recover_interrupted_update(&root, true);
     c.check("T-l2: root exe exists", root_exe.is_file());
-    c.check("T-l2: old restored", read_text(&root_exe).as_deref() == Some("old-launcher"));
+    c.check(
+        "T-l2: old restored",
+        read_text(&root_exe).as_deref() == Some("old-launcher"),
+    );
     c.check("T-l2: old consumed", !staged_old.exists());
     c.check("T-l2: journal cleared", journal_state(&root).is_empty());
     cleanup(&root);
@@ -211,7 +239,10 @@ fn launcher_swap_old_both(c: &mut Check) {
     .unwrap();
     recover_interrupted_update(&root, true);
     c.check("T-l3: root exe exists", root_exe.is_file());
-    c.check("T-l3: new promoted", read_text(&root_exe).as_deref() == Some("new-launcher"));
+    c.check(
+        "T-l3: new promoted",
+        read_text(&root_exe).as_deref() == Some("new-launcher"),
+    );
     c.check("T-l3: old cleaned", !staged_old.exists());
     c.check("T-l3: journal cleared", journal_state(&root).is_empty());
     cleanup(&root);
@@ -238,7 +269,10 @@ fn launcher_truncated_new(c: &mut Check) {
     .unwrap();
     recover_interrupted_update(&root, true);
     c.check("T-l4: root exe exists", root_exe.is_file());
-    c.check("T-l4: root unchanged", read_text(&root_exe).as_deref() == Some("old-launcher"));
+    c.check(
+        "T-l4: root unchanged",
+        read_text(&root_exe).as_deref() == Some("old-launcher"),
+    );
     c.check("T-l4: new residue cleaned", !staged_new.exists());
     c.check("T-l4: journal cleared", journal_state(&root).is_empty());
     cleanup(&root);
@@ -263,7 +297,10 @@ fn launcher_swap_new_done(c: &mut Check) {
     .unwrap();
     recover_interrupted_update(&root, true);
     c.check("T-l5: root exe exists", root_exe.is_file());
-    c.check("T-l5: new kept", read_text(&root_exe).as_deref() == Some("new-launcher"));
+    c.check(
+        "T-l5: new kept",
+        read_text(&root_exe).as_deref() == Some("new-launcher"),
+    );
     c.check("T-l5: old cleaned", !staged_old.exists());
     c.check("T-l5: journal cleared", journal_state(&root).is_empty());
     cleanup(&root);
@@ -288,7 +325,10 @@ fn launcher_commit(c: &mut Check) {
     .unwrap();
     recover_interrupted_update(&root, true);
     c.check("T-l6: root exe exists", root_exe.is_file());
-    c.check("T-l6: new kept", read_text(&root_exe).as_deref() == Some("new-launcher"));
+    c.check(
+        "T-l6: new kept",
+        read_text(&root_exe).as_deref() == Some("new-launcher"),
+    );
     c.check("T-l6: old cleaned", !staged_old.exists());
     c.check("T-l6: new residue cleaned", !staged_new.exists());
     c.check("T-l6: journal cleared", journal_state(&root).is_empty());
@@ -305,7 +345,11 @@ fn launcher_combined(c: &mut Check) {
         &Journal {
             state: "launcher-swap-old".into(),
             launcher_old: Some(staged_old.to_string_lossy().into_owned()),
-            launcher_new: Some(root.join("ClashEdge.exe.new-777").to_string_lossy().into_owned()),
+            launcher_new: Some(
+                root.join("ClashEdge.exe.new-777")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
             ..Default::default()
         },
     )
@@ -313,7 +357,10 @@ fn launcher_combined(c: &mut Check) {
     recover_interrupted_update(&root, true);
     c.check("T-l7: app valid", app_dir_valid(&root));
     c.check("T-l7: root exe exists", root_exe.is_file());
-    c.check("T-l7: root content", read_text(&root_exe).as_deref() == Some("old-launcher"));
+    c.check(
+        "T-l7: root content",
+        read_text(&root_exe).as_deref() == Some("old-launcher"),
+    );
     c.check("T-l7: journal cleared", journal_state(&root).is_empty());
     cleanup(&root);
 }
@@ -340,7 +387,10 @@ fn launcher_corrupt_new(c: &mut Check) {
     .unwrap();
     recover_interrupted_update(&root, true);
     c.check("T-l8: root exe exists", root_exe.is_file());
-    c.check("T-l8: old fallback", read_text(&root_exe).as_deref() == Some("old-launcher"));
+    c.check(
+        "T-l8: old fallback",
+        read_text(&root_exe).as_deref() == Some("old-launcher"),
+    );
     c.check("T-l8: corrupt new cleaned", !staged_new.exists());
     c.check("T-l8: journal cleared", journal_state(&root).is_empty());
     cleanup(&root);
@@ -358,9 +408,15 @@ fn junction_roundtrip(c: &mut Check) {
         "T-j1: junction target validated",
         created && validate_junction_target(&link, &target).is_ok(),
     );
-    c.check("T-j1: junction idempotent", ensure_data_junction(&link, &target).is_ok());
+    c.check(
+        "T-j1: junction idempotent",
+        ensure_data_junction(&link, &target).is_ok(),
+    );
     let _ = fs::remove_dir(&link);
-    c.check("T-j1: target survives unlink", target.join("probe.txt").is_file());
+    c.check(
+        "T-j1: target survives unlink",
+        target.join("probe.txt").is_file(),
+    );
     cleanup(&root);
 }
 
@@ -375,27 +431,46 @@ fn journal_roundtrip(c: &mut Check) {
     };
     let text = serde_json::to_string(&journal).unwrap();
     let parsed: Journal = serde_json::from_str(&text).unwrap();
-    c.check("T-s1: path roundtrip", parsed.launcher_old.as_deref() == Some(nasty));
-    c.check("T-s1: sibling field", parsed.launcher_sha.as_deref() == Some("abc"));
+    c.check(
+        "T-s1: path roundtrip",
+        parsed.launcher_old.as_deref() == Some(nasty),
+    );
+    c.check(
+        "T-s1: sibling field",
+        parsed.launcher_sha.as_deref() == Some("abc"),
+    );
 
     // Journals written by the historical C# launcher (plain JSON strings).
     let legacy = "{\n  \"state\": \"swapping\",\n  \"time\": \"2026-01-01 00:00:00\",\n  \"launcher_old\": \"C:\\\\old.exe\"\n}";
     let parsed: Journal = serde_json::from_str(legacy).unwrap();
     c.check("T-s1: legacy journal state", parsed.state == "swapping");
-    c.check("T-s1: legacy journal path", parsed.launcher_old.as_deref() == Some(r"C:\old.exe"));
+    c.check(
+        "T-s1: legacy journal path",
+        parsed.launcher_old.as_deref() == Some(r"C:\old.exe"),
+    );
     c.check("T-s1: absent field is none", parsed.launcher_new.is_none());
 }
 
 fn rebase_prefix(c: &mut Check) {
     c.check(
         "T-r1: rebase prefix only",
-        rebase(Path::new(r"data\data\x.txt"), Path::new("data"), Path::new("out"))
-            == PathBuf::from(r"out\data\x.txt"),
+        rebase(
+            Path::new(r"data\data\x.txt"),
+            Path::new("data"),
+            Path::new("out"),
+        )
+        .to_string_lossy()
+            == r"out\data\x.txt",
     );
     c.check(
         "T-r1: rebase absolute",
-        rebase(Path::new(r"C:\ab\sub\x.txt"), Path::new(r"C:\ab"), Path::new(r"D:\b"))
-            == PathBuf::from(r"D:\b\sub\x.txt"),
+        rebase(
+            Path::new(r"C:\ab\sub\x.txt"),
+            Path::new(r"C:\ab"),
+            Path::new(r"D:\b"),
+        )
+        .to_string_lossy()
+            == r"D:\b\sub\x.txt",
     );
 }
 
@@ -412,7 +487,11 @@ fn default_data_sync(c: &mut Check) {
         "T-d1: first copy",
         read_text(&data_dir.join("rules").join("ai.yaml")).as_deref() == Some("v1"),
     );
-    fs::write(data_dir.join("rules").join("ad.yaml"), "updated-by-signed-updater").unwrap();
+    fs::write(
+        data_dir.join("rules").join("ad.yaml"),
+        "updated-by-signed-updater",
+    )
+    .unwrap();
     fs::write(default_dir.join("rules").join("ai.yaml"), "v2").unwrap();
     fs::write(default_dir.join("rules").join("ad.yaml"), "v2").unwrap();
     sync_default_data(&default_dir, &data_dir).unwrap();
@@ -439,7 +518,11 @@ fn default_data_sync(c: &mut Check) {
 fn process_detection(c: &mut Check) {
     c.check(
         "T-p1: not running",
-        !is_inner_app_running(&std::env::temp_dir().join("definitely").join("ClashEdge.exe")),
+        !is_inner_app_running(
+            &std::env::temp_dir()
+                .join("definitely")
+                .join("ClashEdge.exe"),
+        ),
     );
 
     let dir = std::env::temp_dir().join(format!("clashedge-launcher-test-p2-{}", transaction_id()));
@@ -469,7 +552,8 @@ fn process_detection(c: &mut Check) {
 }
 
 fn launcher_gate(c: &mut Check) {
-    let root = std::env::temp_dir().join(format!("clashedge-launcher-test-g1-{}", transaction_id()));
+    let root =
+        std::env::temp_dir().join(format!("clashedge-launcher-test-g1-{}", transaction_id()));
     fs::create_dir_all(&root).unwrap();
     {
         let first = acquire_launcher_gate(&root, 2000);
@@ -519,7 +603,11 @@ pub(crate) fn run_all() -> i32 {
         check.total,
         check.failures
     );
-    if check.failures == 0 { 0 } else { 1 }
+    if check.failures == 0 {
+        0
+    } else {
+        1
+    }
 }
 
 #[test]

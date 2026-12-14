@@ -163,7 +163,7 @@ fn newest_dir_with_prefix(root: &Path, prefix: &str) -> Option<PathBuf> {
         let Ok(value) = suffix.parse::<u64>() else {
             continue;
         };
-        if best.as_ref().map_or(true, |(v, _)| value > *v) {
+        if best.as_ref().is_none_or(|(v, _)| value > *v) {
             best = Some((value, entry.path()));
         }
     }
@@ -171,7 +171,10 @@ fn newest_dir_with_prefix(root: &Path, prefix: &str) -> Option<PathBuf> {
 }
 
 pub(crate) fn app_dir_valid(root: &Path) -> bool {
-    root.join("App").join("ClashEdge").join("ClashEdge.exe").is_file()
+    root.join("App")
+        .join("ClashEdge")
+        .join("ClashEdge.exe")
+        .is_file()
 }
 
 fn cleanup_glob(root: &Path, prefix: &str) {
@@ -336,7 +339,9 @@ fn verify_staged_with_inner_app(root: &Path, staging: &Path) -> Result<()> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let mut child = command.spawn().context("start inner app for signature verification")?;
+    let mut child = command
+        .spawn()
+        .context("start inner app for signature verification")?;
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         if let Some(status) = child.try_wait()? {
@@ -374,7 +379,10 @@ fn extract_archive(archive: &mut zip::ZipArchive<File>, dest: &Path) -> Result<(
         let mut entry = archive.by_index(index)?;
         let size = entry.size();
         if size > MAX_ZIP_ENTRY {
-            bail!("ZIP entry '{}' exceeds single-entry size limit", entry.name());
+            bail!(
+                "ZIP entry '{}' exceeds single-entry size limit",
+                entry.name()
+            );
         }
         total = total.saturating_add(size);
         if total > MAX_ZIP_TOTAL {
@@ -400,12 +408,22 @@ fn extract_archive(archive: &mut zip::ZipArchive<File>, dest: &Path) -> Result<(
 /// Finds the package root inside the extracted update: either the archive
 /// itself carries `App/ClashEdge/ClashEdge.exe`, or it has one wrapper folder.
 fn locate_app_root(extracted: &Path) -> Option<PathBuf> {
-    if extracted.join("App").join("ClashEdge").join("ClashEdge.exe").is_file() {
+    if extracted
+        .join("App")
+        .join("ClashEdge")
+        .join("ClashEdge.exe")
+        .is_file()
+    {
         return Some(extracted.to_path_buf());
     }
     for entry in fs::read_dir(extracted).ok()?.flatten() {
         let path = entry.path();
-        if path.join("App").join("ClashEdge").join("ClashEdge.exe").is_file() {
+        if path
+            .join("App")
+            .join("ClashEdge")
+            .join("ClashEdge.exe")
+            .is_file()
+        {
             return Some(path);
         }
     }
