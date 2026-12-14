@@ -11,7 +11,8 @@
 - [x] Element Plus 未使用组件裁剪：JS 495.8→386.1 KB、CSS 171.7→117.3 KB、dist 978→818 KB（−16.4%）
 - [x] 继承 main 已有的 Android Rust 化：`NativeCore.kt` + `clashedge-ffi` JNI，Kotlin 侧已无独立解析器/配置生成器
 - [x] Rust crate 收敛：`clashedge-contracts` 与 `clashedge-application` 全部并入 `clashedge-core`（contracts/、capabilities.rs、config/），删除两个 crate 及 workspace 成员；调用方改为 `clashedge_core::contracts::*` / `clashedge_core::*`。core 测试 93 通过，质量门 19/19
-- [ ] 桌面三平台统一 Tauri 工程：Linux/macOS 需对应系统库与 runner 编译验证（本机 Windows 仅能验证 Windows）
+- [~] 桌面三平台统一 Tauri 工程：本机实测 `cargo check -p clash-edge --target aarch64-apple-darwin` 在依赖 `objc2-exception-helper` 的构建脚本处失败（需 Apple SDK/clang），未进入自研代码；`x86_64-unknown-linux-gnu` 在 GTK/GDK 系统库处失败。两者均需对应平台的 runner（CI）验证
+- [ ] 平台代码 cfg 收敛：`winreg`/`windows_sys` 目前被 8 个模块无条件引用（system_proxy、tray/events、autostart、elevation、job、process、route_watch、main.rs），需按 `cfg(windows)` 门控（改动前需 macOS/Linux CI 可验证）
 - [ ] Android 纳入 Tauri 应用工程（需 Tauri mobile 工具链 + Android SDK）
 - [ ] iOS Tauri 工程生成与 Xcode 编译（macOS runner）
 - [ ] 移动端 UI 统一；真机 VPN/后台验证通过后删除 Compose UI
