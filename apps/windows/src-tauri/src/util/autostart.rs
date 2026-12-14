@@ -17,9 +17,7 @@
 use crate::util::error::{Error, Result};
 #[cfg(windows)]
 use std::ffi::OsString;
-#[cfg(windows)]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[cfg(windows)]
 use winreg::enums::*;
 #[cfg(windows)]
@@ -350,9 +348,11 @@ mod tests {
 // identical on every platform.
 
 /// Autostart argument shared by every platform's launcher entry.
+#[cfg_attr(windows, allow(dead_code))]
 pub const AUTOSTART_ARG_ALL: &str = "--clash-edge-autostart";
 
 /// Minimal XML text escaping for a plist string.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn xml_escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
@@ -362,6 +362,7 @@ pub fn xml_escape(value: &str) -> String {
 }
 
 /// macOS LaunchAgent property list (pure; unit-tested on every host).
+#[cfg_attr(windows, allow(dead_code))]
 pub fn launch_agent_plist(exe: &Path) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -386,6 +387,7 @@ pub fn launch_agent_plist(exe: &Path) -> String {
 }
 
 /// Linux XDG autostart desktop entry (pure; unit-tested on every host).
+#[cfg_attr(windows, allow(dead_code))]
 pub fn xdg_desktop_entry(exe: &Path) -> String {
     // Desktop entries are double-quoted; backslash and quote are escaped.
     let exec = exe
