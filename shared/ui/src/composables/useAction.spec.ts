@@ -4,10 +4,7 @@ import { mountApp } from "@/test/harness";
 import { useAction } from "./useAction";
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
-vi.mock("element-plus", async (orig) => ({
-  ...(await orig<typeof import("element-plus")>()),
-  ElMessage: toast,
-}));
+vi.mock("@/composables/useToast", () => ({ toast }));
 
 function setup() {
   let api!: ReturnType<typeof useAction>;

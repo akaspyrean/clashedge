@@ -19,7 +19,7 @@ import {
   Copy,
   X,
 } from "@lucide/vue";
-import { ElMessage } from "element-plus";
+import { toast } from "@/composables/useToast";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import en from "element-plus/es/locale/lang/en";
 import { useAppStore } from "@/stores/app";
@@ -29,6 +29,7 @@ import { utilApi } from "@/api/util";
 import DegradedBanner from "@/components/DegradedBanner.vue";
 import StatusBanner from "@/components/StatusBanner.vue";
 import CeConfirmDialog from "@/components/ui/CeConfirmDialog.vue";
+import CeToast from "@/components/ui/CeToast.vue";
 import { getTheme, setTheme } from "./theme";
 
 const appStore = useAppStore();
@@ -170,7 +171,7 @@ async function onClose() {
   // 首次点击提示用户应用仍在托盘运行，避免误以为已退出。
   if (!closeHintShown) {
     closeHintShown = true;
-    ElMessage.info(t("titlebar.minimized_to_tray"));
+    toast.info(t("titlebar.minimized_to_tray"));
   }
   try {
     await win.close();
@@ -252,6 +253,7 @@ function onNarrowChange(e: MediaQueryListEvent) {
       </div>
     </div>
     <CeConfirmDialog />
+    <CeToast />
   </el-config-provider>
 </template>
 

@@ -1,7 +1,7 @@
 // src/main.ts - 应用入口
 import { createApp } from "vue";
 import { createPinia } from "pinia";
-import { ElNotification } from "element-plus";
+import { toast } from "@/composables/useToast";
 import { installElementPlus } from "./element-plus";
 import { listen, type UnlistenFn, type Event } from "@tauri-apps/api/event";
 import App from "./App.vue";
@@ -68,7 +68,7 @@ async function bootstrap() {
   // 启动后的静默更新检查发现新版本：只提示，用户在「设置 → 关于」里决定是否更新。
   registerListener("update-available", (e) => {
     const payload = e.payload as { version?: string } | undefined;
-    ElNotification({
+    toast.notify({
       title: tr("about.update_notice_title"),
       message: tr("about.update_notice_body").replace("{version}", payload?.version ?? ""),
       type: "info",
@@ -90,7 +90,7 @@ async function bootstrap() {
   // apply_tun 成功后异步执行（PATCH 成功 ≠ 网络真的通），失败场景常见于
   // 多网卡自动检测选错网卡 / DoH 上游被阻断 / 门户网络未认证。
   registerListener("tun-connectivity-degraded", () => {
-    ElNotification({
+    toast.notify({
       title: tr("tun.degraded_title"),
       message: tr("tun.degraded_body"),
       type: "warning",
@@ -107,7 +107,7 @@ async function bootstrap() {
   // 载荷中的 URL 已由后端 redact_url_for_log 脱敏，前端只负责展示。
   registerListener("system-proxy-pac-paused", (e) => {
     const payload = e.payload as { autoConfigUrl?: string } | undefined;
-    ElNotification({
+    toast.notify({
       title: tr("proxy.system_proxy"),
       message: tr("proxy.pac_hint").replace("{url}", payload?.autoConfigUrl ?? "–"),
       type: "info",
