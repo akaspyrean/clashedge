@@ -377,19 +377,20 @@ fn extract_archive(archive: &mut zip::ZipArchive<File>, dest: &Path) -> Result<(
     let mut total: u64 = 0;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
+        let entry_name = entry
+            .name()
+            .map(|name| name.into_owned())
+            .unwrap_or_else(|_| format!("<entry {index}>"));
         let size = entry.size();
         if size > MAX_ZIP_ENTRY {
-            bail!(
-                "ZIP entry '{}' exceeds single-entry size limit",
-                entry.name()
-            );
+            bail!("ZIP entry '{entry_name}' exceeds single-entry size limit");
         }
         total = total.saturating_add(size);
         if total > MAX_ZIP_TOTAL {
             bail!("ZIP uncompressed total size exceeds limit");
         }
         let Some(relative) = entry.enclosed_name() else {
-            bail!("ZIP entry '{}' escapes destination directory", entry.name());
+            bail!("ZIP entry '{entry_name}' escapes destination directory");
         };
         let out_path = dest_root.join(relative);
         if entry.is_dir() {

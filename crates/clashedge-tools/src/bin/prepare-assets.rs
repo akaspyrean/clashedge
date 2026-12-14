@@ -198,8 +198,12 @@ fn extract_archive(archive: &Path, destination: &Path) -> Result<()> {
     let root = std::path::absolute(destination)?;
     for index in 0..zip.len() {
         let mut entry = zip.by_index(index)?;
+        let entry_name = entry
+            .name()
+            .map(|name| name.into_owned())
+            .unwrap_or_else(|_| format!("<entry {index}>"));
         let Some(relative) = entry.enclosed_name() else {
-            bail!("archive entry escapes destination: {}", entry.name());
+            bail!("archive entry escapes destination: {entry_name}");
         };
         let target = root.join(relative);
         if entry.is_dir() {
