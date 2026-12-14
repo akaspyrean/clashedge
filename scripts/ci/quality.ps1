@@ -28,6 +28,7 @@ $repoRoot   = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $scaff      = Join-Path $repoRoot 'apps\windows'
 $srcTauri  = Join-Path $scaff 'src-tauri'
 $coreManifest = Join-Path $repoRoot 'crates\clashedge-core\Cargo.toml'
+$ffiManifest  = Join-Path $repoRoot 'crates\clashedge-ffi\Cargo.toml'
 
 $script:passCount = 0
 $script:failCount = 0
@@ -90,9 +91,9 @@ Invoke-Step 'cargo test' {
   Set-Location $repoRoot
 }
 
-# The platform-independent core is a separate package (not a Cargo workspace
-# member), so the Windows commands above do not cover it. Run the same gates
-# from src-tauri's directory so the pinned MSVC toolchain applies.
+# The platform-independent core and the Android FFI bridge are workspace
+# members, but the Windows commands above only build the shell package. Run the
+# same gates from src-tauri's directory so the pinned MSVC toolchain applies.
 Invoke-Step 'clashedge-core cargo fmt --check' {
   Set-Location $srcTauri
   cargo fmt --manifest-path $coreManifest --check
@@ -111,6 +112,24 @@ Invoke-Step 'clashedge-core cargo test' {
   Set-Location $repoRoot
 }
 
+Invoke-Step 'clashedge-ffi cargo fmt --check' {
+  Set-Location $srcTauri
+  cargo fmt --manifest-path $ffiManifest --check
+  Set-Location $repoRoot
+}
+
+Invoke-Step 'clashedge-ffi cargo clippy (-D warnings)' {
+  Set-Location $srcTauri
+  cargo clippy --manifest-path $ffiManifest --all-targets -- -D warnings
+  Set-Location $repoRoot
+}
+
+Invoke-Step 'clashedge-ffi cargo test' {
+  Set-Location $srcTauri
+  cargo test --manifest-path $ffiManifest --all-targets
+  Set-Location $repoRoot
+}
+
 # Portability guard: the shared core must keep compiling for mobile targets.
 # This catches accidental desktop/Windows-only dependencies before the Android
 # shell starts consuming the crate.
@@ -121,6 +140,16 @@ Invoke-Step 'clashedge-core cross-compiles for Android (aarch64)' {
     rustup target add $target
   }
   cargo check --manifest-path $coreManifest --target $target
+  Set-Location $repoRoot
+}
+
+Invoke-Step 'clashedge-ffi cross-compiles for Android (aarch64)' {
+  Set-Location $srcTauri
+  $target = 'aarch64-linux-android'
+  if ((rustup target list --installed) -notcontains $target) {
+    rustup target add $target
+  }
+  cargo check --manifest-path $ffiManifest --target $target
   Set-Location $repoRoot
 }
 

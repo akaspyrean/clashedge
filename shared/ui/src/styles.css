@@ -439,7 +439,7 @@ html[data-theme="dark"] {
   padding: var(--ce-space-5);
 }
 
-/* 状态胶囊样式在 components/StatusPill.vue（scoped）：色点形状 + 颜色 + 文字三重编码。 */
+/* 状态胶囊统一走 CeStatusCore / ProfileCard 的 scoped 样式：色点形状 + 颜色 + 文字三重编码。 */
 
 /* ---- 无障碍基线 ----
  * 键盘焦点：统一的清晰焦点环（只在键盘导航时出现，鼠标点击不显示）。

@@ -3,7 +3,7 @@
 // Run from apps/windows: `npm run product`. Output is deterministic (LF, stable order),
 // so CI can verify it with `git diff --exit-code`.
 
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -71,6 +71,14 @@ const ktPath = resolve(
   root,
   "apps/android/app/src/main/java/com/clashedge/android/config/RuntimeConfigGenerator.kt",
 );
+// R02 moved runtime-config synthesis into the shared Rust core, so the Kotlin
+// generator (and its hand-written group constants) no longer exists. The drift
+// guard only applies to shells that still own those constants; when the file is
+// gone the single source is shared/product.json and there is nothing to compare.
+if (!existsSync(ktPath)) {
+  console.log("product-groups: Android constants live in the shared Rust core; skip Kotlin drift guard");
+  process.exit(0);
+}
 const kt = readFileSync(ktPath, "utf8");
 
 const ktConst = (name) => {
