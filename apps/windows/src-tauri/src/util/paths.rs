@@ -38,10 +38,10 @@ fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
     trimmed
 }
 
-/// 参考包 C# 启动器布局：数据目录由环境变量 `CLASH_EDGE_DATA_DIR` 显式指定。
+/// 参考包 参考包启动器布局：数据目录由环境变量 `CLASH_EDGE_DATA_DIR` 显式指定。
 ///
 /// 0.8.5 参考包（`docs/ClashEdge-portable-0.8.5.zip`）的根 `ClashEdge.exe` 是一个
-/// C# 启动器：它把 `CLASH_EDGE_DATA_DIR` 指向包根 `Data/`，同时把 `HOME`/
+/// 参考包启动器：它把 `CLASH_EDGE_DATA_DIR` 指向包根 `Data/`，同时把 `HOME`/
 /// `APPDATA`/`LOCALAPPDATA` 也重定向进 `Data/`，再启动 `App\ClashEdge\ClashEdge.exe`
 /// （Tauri 应用本体）。因此内层 exe 不能靠 `current_exe` 旁边的 `portable.dat`
 /// 判断数据目录（它在 `App\ClashEdge\` 子目录里），必须优先读环境变量。
@@ -97,7 +97,7 @@ pub fn redact_path_for_log(path: &Path) -> String {
 }
 
 /// 是否为便携模式：
-/// - `CLASH_EDGE_DATA_DIR` 环境变量已设置（参考包 C# 启动器布局）→ 便携；
+/// - `CLASH_EDGE_DATA_DIR` 环境变量已设置（参考包 参考包启动器布局）→ 便携；
 /// - **或** exe 同目录下 `App/portable.dat` 存在，或 `App/clash-edge-core.exe` 存在
 ///   （原生便携布局，复制/改名后 portable.dat 丢失时仍判定）。
 pub fn is_portable_mode() -> bool {
@@ -186,7 +186,7 @@ pub fn get_sidecar_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
 /// 获取 mihomo（clash-edge-core / mihomo-win64）可执行文件路径。
 ///
 /// 兼容两套便携布局：
-/// - 参考包（C# 启动器）：内层 exe 在 `App\ClashEdge\`，sidecar 名 `mihomo-win64.exe`
+/// - 参考包（参考包启动器）：内层 exe 在 `App\ClashEdge\`，sidecar 名 `mihomo-win64.exe`
 ///   位于 `App\ClashEdge\sidecar\`（= exe 旁的 `sidecar/`，Tauri resource_dir 子目录）；
 /// - 原生便携：mihomo 在 `<root>/App/clash-edge-core.exe`。
 ///

@@ -1,5 +1,5 @@
-// AUTO-GENERATED — do not edit.
-// Source: shared/product.json  ·  Generator: scripts/product/build.mjs  ·  Run: npm run product (apps/windows)
+// AUTO-GENERATED - do not edit.
+// Source: shared/product.json  ·  Generator: scripts/product/build.ts  ·  Run: npm run product (apps/windows)
 
 export type SemanticGroupId =
   | "manual"

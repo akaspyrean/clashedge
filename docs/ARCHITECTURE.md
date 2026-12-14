@@ -162,7 +162,7 @@ src-tauri/src/
 ### 便携布局（三分离）
 
 ```text
-ClashEdge.exe            # C# launcher：设 CLASH_EDGE_DATA_DIR，拉起内层应用
+ClashEdge.exe            # Rust launcher：设 CLASH_EDGE_DATA_DIR，拉起内层应用
 App/ClashEdge/           # Tauri 应用本体 + sidecar/（mihomo-win64.exe、wintun.dll）
 App/DefaultData/         # 出厂默认数据（GeoIP/GeoSite/Country.mmdb/config.yaml）
 Data/                    # 用户数据（config.yaml、runtime-config.yaml、profiles、logs、rules）

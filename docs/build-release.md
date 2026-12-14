@@ -52,9 +52,9 @@ pnpm run build
 cd src-tauri
 cargo build --release
 
-# 4. 编译 C# 启动器
-cd ../../../packaging/windows/launcher
-msbuild ClashEdge.Launcher.csproj /p:Configuration=Release /p:Platform=x64
+# 4. 编译 Rust 启动器（工作区成员 crates/clashedge-launcher）
+cd ../../..
+cargo build --release -p clashedge-launcher
 
 # 5. 组装便携包
 cd ../../..
@@ -295,7 +295,7 @@ git push origin v1.0.9
 | `cargo deny` 许可证冲突 | 新依赖引入非兼容许可证，评估替代或添加例外 `deny.toml` |
 | `npm audit` 高危漏洞 | 更新依赖或 `pnpm audit fix`，必要时 `overrides` |
 | `scan-portable-paths` 报错 | 新增代码硬编码路径，改用相对路径/环境变量 |
-| 启动器 `--test-recovery` 失败 | 查看 `Data/logs/launcher.log`，定位 kill point 逻辑 |
+| 启动器 `--test-recovery` 失败 | 查看终端输出的 FAIL 断言，定位 kill point 逻辑；启动失败详情见 `Data/launcher-error.log` |
 | Authenticode 签名失败 | 证书过期/吊锐、Azure 配额、网络超时 |
 
 ### 本地调试发布流程

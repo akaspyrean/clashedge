@@ -61,16 +61,16 @@ ClashEdge/                      # 便携根目录 (用户解压位置)
 ### 三分离
 | 层级 | 目录 | 特性 | 迁移性 |
 |------|------|------|--------|
-| **启动器** | 根目录 `ClashEdge.exe` | 单文件、无依赖、C# 编译 | 随包更新 |
+| **启动器** | 根目录 `ClashEdge.exe` | 单文件、无依赖、Rust 编译 | 随包更新 |
 | **程序** | `App/ClashEdge/` | Tauri + Sidecar、版本绑定 | 整体替换 |
 | **数据** | `Data/` | 用户唯一状态、不含代码 | **完整迁移核心** |
 
 ### 便携判定逻辑 (启动器)
 
-```csharp
-// 优先级 1：根目录存在 portable.dat
-// 优先级 2：根目录存在 clash-edge-core.exe (兼容旧版重命名)
-bool isPortable = File.Exists("portable.dat") || File.Exists("clash-edge-core.exe");
+```rust
+// apps/windows/src-tauri/src/util/paths.rs
+// 优先级 1：CLASH_EDGE_DATA_DIR 已设置（启动器透传）→ 便携
+// 优先级 2：exe 同目录存在 App/portable.dat 或 App/clash-edge-core.exe → 便携
 ```
 
 - **改名/换盘符/移动整个文件夹** 均可自愈，无硬编码路径

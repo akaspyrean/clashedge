@@ -305,9 +305,9 @@ pnpm run build          # 前端构建
 cd src-tauri
 cargo build --release  # 后端构建
 
-# 3. 编译启动器
-cd ../../../packaging/windows/launcher
-msbuild ClashEdge.Launcher.csproj /p:Configuration=Release
+# 3. 编译 Rust 启动器
+cd ../../..
+cargo build --release -p clashedge-launcher
 
 # 4. 组装便携包
 cd ../../..
@@ -329,7 +329,7 @@ flowchart LR
     B --> C[build job<br/>contents: read<br/>无私钥]
     C --> D[prepare.ps1<br/>下载资产]
     D --> E[Tauri --no-bundle<br/>cargo build --release]
-    E --> F[启动器编译<br/>msbuild]
+    E --> F[Rust 启动器<br/>cargo build]
     F --> G[build-portable.ps1<br/>组装 ZIP]
     G --> H[scan-portable-paths<br/>硬编码检测]
     H --> I[上传构建产物<br/>Artifact]

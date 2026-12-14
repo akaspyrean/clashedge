@@ -49,7 +49,7 @@ concurrency:
 
 env:
   # Single ZIP name for the whole flow (matches scripts/windows/build-portable.ps1
-  # and scripts/release/make-update-manifest.py ZIP_ASSET). Manifest, signature,
+  # and crates/clashedge-tools ZIP_ASSET). Manifest, signature,
   # attestation and upload must all reference exactly this name.
   ZIP_NAME: ClashEdge-portable-win64.zip
 
@@ -343,11 +343,15 @@ jobs:
           CLASHEDGE_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: node node_modules/@tauri-apps/cli/tauri.js build --no-bundle
 
+      # Launcher and packaging are Rust workspace members: no C# compiler, no
+      # PowerShell assembly logic, no extra runtime on the user machine.
+      - name: Build launcher and packaging tools
+        run: cargo build --release -p clashedge-launcher -p clashedge-tools
+
       # No signing secrets in this job (it ran third-party code above). The
       # unsigned ZIP is signed in the `publish` job.
       - name: Assemble portable package + SHA256 (unsigned)
-        shell: pwsh
-        run: .\scripts\windows\build-portable.ps1
+        run: .\apps\windows\src-tauri\target\release\package-portable.exe --root .
 
       # Fault-injection test for the launcher (recovery kill points, native
       # junction, JSON/quoting, DefaultData sync). Any failure aborts the release.
@@ -370,6 +374,7 @@ jobs:
           New-Item -ItemType Directory -Force .\publish-in | Out-Null
           Copy-Item ".\release\$env:ZIP_NAME" .\publish-in\
           Copy-Item ".\release\$env:ZIP_NAME.sha256" .\publish-in\
+          Copy-Item ".\apps\windows\src-tauri\target\release\make-update-manifest.exe" .\publish-in\
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -664,7 +669,7 @@ jobs:
       - name: Generate Portable Updater manifest (unsigned)
         shell: pwsh
         run: |
-          python3 scripts/release/make-update-manifest.py `
+          .\release\make-update-manifest.exe `
             --version "${{ needs.build.outputs.version }}" `
             --tag "${{ needs.prepare.outputs.tag }}" `
             --repo "akaspyrean/clashedge" `
