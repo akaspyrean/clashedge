@@ -44,16 +44,19 @@ jobs:
         with:
           filters: |
             ui:
-              - 'apps/windows/src/**'
               - 'shared/ui/**'
-              - 'package.json'
-              - 'package-lock.json'
+              - 'apps/windows/vite.config.ts'
               - 'apps/windows/package.json'
-              - 'apps/windows/package-lock.json'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'scripts/**'
+              - 'design/**'
             core:
               - 'crates/clashedge-core/**'
-              - 'crates/clashedge-application/**'
-              - 'crates/clashedge-contracts/**'
+              - 'crates/tauri-plugin-vpn/**'
+              - 'crates/clashedge-launcher/**'
+              - 'crates/clashedge-tools/**'
               - 'apps/windows/src-tauri/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
@@ -311,9 +314,11 @@ jobs:
       - name: Initialize the Tauri Android project
         working-directory: apps/windows
         run: pnpm exec tauri android init --ci
-      - name: Build the Tauri Android debug APK and AAB
+      - name: Build the Tauri Android release APK and AAB (per ABI)
         working-directory: apps/windows
-        run: pnpm exec tauri android build --apk --aab --debug
+        # Only the two ABIs real phones use (same set as the historical app);
+        # x86/x86_64 emulators would double the build time for no product value.
+        run: pnpm exec tauri android build --apk --aab --split-per-abi --target aarch64 armv7
       # The generated Android project is gitignored but is exactly what the
       # Compose -> shared Vue UI migration needs; keep it even when the build fails.
       # Source project only: the raw tree is ~1 GB because it includes Gradle
