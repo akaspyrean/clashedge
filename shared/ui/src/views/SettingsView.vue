@@ -4,7 +4,7 @@
      所有设置项都在，只是由 5 个 Tab 改成了同一页的分组卡片；宽屏分两列。
      配置降级（config.yaml 损坏）的提示与确认在应用顶部横幅（DegradedBanner），不在本页。 --><script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { Search } from "lucide-vue-next";
+import { Search } from "@lucide/vue";
 import AboutTab from "@/components/settings/AboutTab.vue";
 import AdvancedTab from "@/components/settings/AdvancedTab.vue";
 import GeneralTab from "@/components/settings/GeneralTab.vue";

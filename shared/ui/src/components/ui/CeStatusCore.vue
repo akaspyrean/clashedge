@@ -7,7 +7,7 @@
 <script setup lang="ts">
 import { computed, useSlots } from "vue";
 import { useI18n } from "vue-i18n";
-import { Power, TriangleAlert, AlertCircle } from "lucide-vue-next";
+import { Power, TriangleAlert, AlertCircle } from "@lucide/vue";
 
 export type CoreState = "stopped" | "starting" | "running" | "error";
 

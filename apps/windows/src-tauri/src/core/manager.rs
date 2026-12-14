@@ -519,6 +519,16 @@ impl CoreManager {
         self.node_health.summaries(&profile, names)
     }
 
+    /// 智能调度建议：自适应检测间隔 + 更优候选节点（基于本地健康历史）。
+    pub fn get_node_probe_advice(
+        &self,
+        node: String,
+        candidates: Vec<String>,
+    ) -> crate::core::node_health::ProbeAdvice {
+        let profile = self.config.read().general.profile.clone();
+        self.node_health.advice(&profile, &node, &candidates)
+    }
+
     /// 获取活动连接（GET /connections）
     pub async fn get_connections(&self) -> Result<serde_json::Value> {
         self.controller.get_connections().await

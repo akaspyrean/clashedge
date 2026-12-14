@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use serde_norway::Value;
 
@@ -481,34 +481,74 @@ pub fn validate_node_server(server: &str) -> Result<(), ValidationError> {
 }
 
 /// 从主机名字面量解析 IP（仅 IPv4/IPv6 字面量）。
-fn parse_host_ip(host: &str) -> Option<IpAddr> {
-    host.parse::<IpAddr>().ok()
+/// `Url::host_str()` 对 IPv6 字面量保留方括号（`[::1]`），先剥离再解析；
+/// 这条规则由所有平台共用，避免某个 shell 因漏剥括号而绕过 SSRF 判定。
+pub fn parse_host_ip(host: &str) -> Option<IpAddr> {
+    host.strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host)
+        .parse()
+        .ok()
 }
 
-/// 全球可路由判定（同 Windows shell `util/fetch/guards.rs`）。
-fn is_globally_routable(ip: IpAddr) -> bool {
+/// 全球可路由公网地址白名单：只有"全球可路由公网地址"才允许。
+///
+/// 这是全平台唯一的 SSRF 地址判定实现（Windows shell、Android FFI 共用）。
+/// 语义与 IANA IPv4/IPv6 Special-Purpose Address Registry 中
+/// "Globally Reachable = False" 的段一致，并按 std `is_global` 同款逻辑
+/// 手写实现——stable 工具链上 `is_global()` 仍属 nightly-only 的 `ip` feature。
+///
+/// 关键点：IPv4-mapped（::ffff:a.b.c.d）必须解包按内嵌 V4 判定，否则可用
+/// `http://[::ffff:127.0.0.1]:9090/` 绕过。
+pub fn is_globally_routable(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(ip) => {
-            !ip.is_loopback()
-                && !ip.is_private()
-                && !ip.is_link_local()
-                && !ip.is_broadcast()
-                && !ip.is_documentation()
-                && !ip.is_multicast()
-                && !ip.is_unspecified()
-                && !(ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1]))
-            // CGNAT 100.64.0.0/10
-        }
-        IpAddr::V6(ip) => {
-            !ip.is_loopback()
-                && !ip.is_unspecified()
-                && !ip.is_multicast()
-                && !ip.octets().starts_with(&[0xfe, 0x80]) // link-local fe80::/10
-                && !ip.octets().starts_with(&[0xfc]) // ULA fc00::/7
-                && !(ip.octets()[0] == 0x20 && ip.octets()[1] == 0x01 && ip.octets()[2] == 0x00 && ip.octets()[3] == 0x00 && ip.octets()[4] == 0x00 && ip.octets()[5] == 0x00 && ip.octets()[6] == 0x00 && ip.octets()[7] == 0x00)
-            // 2001:db8::/32 documentation
-        }
+        IpAddr::V4(v4) => is_globally_routable_v4(v4),
+        IpAddr::V6(v6) => is_globally_routable_v6(v6),
     }
+}
+
+/// IPv4 白名单判定（含 192.0.0.0/24 的 std 同款例外）。
+fn is_globally_routable_v4(v4: Ipv4Addr) -> bool {
+    let [o0, o1, o2, o3] = v4.octets();
+    if o0 == 192 && o1 == 0 && o2 == 0 {
+        // 192.0.0.9（PCP）/ 192.0.0.10（NAT64 well-known）全球可达。
+        return o3 == 9 || o3 == 10;
+    }
+    o0 != 0
+        && !v4.is_private()
+        && !v4.is_loopback()
+        && !v4.is_link_local()
+        && !v4.is_broadcast()
+        && !v4.is_documentation()
+        && !(o0 == 100 && (o1 & 0b1100_0000) == 0b0100_0000) // CGNAT 100.64.0.0/10
+        && !(o0 == 192 && o1 == 88 && o2 == 99) // 已弃用 6to4 中继任播
+        && !(o0 == 198 && (o1 & 0b1111_1110) == 18) // 198.18.0.0/15 基准测试
+        && !((o0 & 0b1111_0000) == 0b1110_0000) // 224.0.0.0/4 多播
+        && !((o0 & 0b1111_0000) == 0b1111_0000) // 240.0.0.0/4 保留段
+}
+
+/// IPv6 白名单判定：拒绝 ::/96（含 IPv4-compatible 形式）、解包 IPv4-mapped、
+/// 拒绝 ULA / 链路本地 / 多播 / NAT64 / discard / 文档段 / Teredo / 6to4。
+fn is_globally_routable_v6(v6: Ipv6Addr) -> bool {
+    let seg = v6.segments();
+    // ::/96：前 6 组为 0（含 :: 与 ::1，以及 ::a.b.c.d）；
+    // IPv4-mapped 的第 6 组是 0xffff，不受影响。
+    if seg[0] == 0 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0 && seg[4] == 0 && seg[5] == 0 {
+        return false;
+    }
+    if let Some(v4) = v6.to_ipv4_mapped() {
+        return is_globally_routable_v4(v4);
+    }
+    !v6.is_multicast()
+        && !v6.is_loopback()
+        && !v6.is_unspecified()
+        && !v6.is_unique_local()
+        && !v6.is_unicast_link_local()
+        && !(seg[0] == 0x0064 && seg[1] == 0xff9b) // 64:ff9b::/96 NAT64
+        && seg[0] != 0x0100 // 100::/64 discard-only
+        && !(seg[0] == 0x2001 && seg[1] == 0x0db8) // 2001:db8::/32 文档
+        && !(seg[0] == 0x2001 && seg[1] == 0x0000) // 2001::/32 Teredo
+        && seg[0] != 0x2002 // 2002::/16 6to4
 }
 
 #[cfg(test)]
@@ -695,5 +735,43 @@ proxies:
         assert!(validate_node_server("node.local").is_err());
         assert!(validate_node_server("1.1.1.1").is_ok());
         assert!(validate_node_server("example.com").is_ok()); // 非字面 IP，放行（DNS 由异步守卫判定）
+    }
+
+    /// 统一后的 SSRF 白名单必须覆盖旧 shell 实现能拒绝、而旧 core 实现漏掉的地址。
+    #[test]
+    fn routability_rejects_non_global_ranges_and_mapped_bypass() {
+        for ip in [
+            "0.1.2.3",    // 0.0.0.0/8
+            "198.18.0.1", // 198.18.0.0/15 benchmark
+            "198.19.255.255",
+            "240.0.0.1", // 240.0.0.0/4 reserved
+            "255.255.255.255",
+            "192.0.2.1",        // RFC 5737 documentation
+            "192.0.0.1",        // 192.0.0.0/24 except .9/.10
+            "::10.0.0.5",       // IPv4-compatible bypass
+            "::ffff:127.0.0.1", // IPv4-mapped loopback bypass
+            "::ffff:198.18.0.1",
+            "64:ff9b::1",  // NAT64
+            "2001:db8::1", // documentation
+            "2002::1",     // 6to4
+        ] {
+            assert!(
+                !is_globally_routable(ip.parse().unwrap()),
+                "must reject non-globally-routable address: {ip}"
+            );
+        }
+        for ip in ["1.1.1.1", "8.8.8.8", "192.0.0.9", "2606:4700:4700::1111"] {
+            assert!(
+                is_globally_routable(ip.parse().unwrap()),
+                "must allow: {ip}"
+            );
+        }
+    }
+
+    #[test]
+    fn host_ip_parser_strips_ipv6_brackets() {
+        assert_eq!(parse_host_ip("[::1]"), Some("::1".parse().unwrap()));
+        assert_eq!(parse_host_ip("1.1.1.1"), Some("1.1.1.1".parse().unwrap()));
+        assert_eq!(parse_host_ip("example.com"), None);
     }
 }

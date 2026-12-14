@@ -5,7 +5,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { ArrowDownUp, Search, Zap } from "lucide-vue-next";
+import { ArrowDownUp, Search, Zap } from "@lucide/vue";
 import type { ProxyGroup } from "@/api/proxy";
 import CeNodeTile from "@/components/ui/CeNodeTile.vue";
 import CeSegmented from "@/components/ui/CeSegmented.vue";

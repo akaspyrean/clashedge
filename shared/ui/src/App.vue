@@ -18,7 +18,7 @@ import {
   Maximize,
   Copy,
   X,
-} from "lucide-vue-next";
+} from "@lucide/vue";
 import { ElMessage } from "element-plus";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import en from "element-plus/es/locale/lang/en";

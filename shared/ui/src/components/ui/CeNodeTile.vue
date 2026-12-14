@@ -3,7 +3,7 @@
      避免按钮嵌套按钮。readonly（自动测速组）只展示不可点选。 -->
 <script setup lang="ts">
 import { computed } from "vue";
-import { Check } from "lucide-vue-next";
+import { Check } from "@lucide/vue";
 import CeLatencyTag from "./CeLatencyTag.vue";
 import { formatNodeDisplay } from "@/utils/format";
 

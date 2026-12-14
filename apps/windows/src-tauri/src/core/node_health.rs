@@ -86,6 +86,15 @@ pub struct NodeHealthSummary {
     pub jitter_ratio: Option<f64>,
 }
 
+/// 智能调度建议：检测频率 + 更优候选节点。
+#[derive(Debug, Clone, Serialize)]
+pub struct ProbeAdvice {
+    /// 建议的检测间隔（秒）：稳定 300 / 正常 120 / 异常 30 / 新节点 60。
+    pub recommended_interval_sec: u64,
+    /// 当前节点健康度不足且存在明显更优候选时给出目标节点名。
+    pub suggested_better_node: Option<String>,
+}
+
 /// Thread-safe owner for the local rolling history.
 pub struct NodeHealthHistory {
     path: PathBuf,
@@ -198,7 +207,6 @@ impl NodeHealthHistory {
 
     /// T13: 智能切换建议 - 判断是否应该切换到更优节点。
     /// 返回建议切换的目标节点名（如果有明显更优的候选）。
-    #[allow(dead_code)] // T13: reserved for upcoming UI/command wiring
     pub fn suggest_better_node(
         &self,
         profile: &str,
@@ -256,7 +264,6 @@ impl NodeHealthHistory {
 
     /// T13: 自适应检测频率 - 稳定节点降低检测频率，异常节点增加检测频率。
     /// 返回建议的检测间隔（秒）。
-    #[allow(dead_code)] // T13: reserved for upcoming UI/command wiring
     pub fn recommended_probe_interval(&self, profile: &str, node: &str) -> u64 {
         let file = self
             .file
@@ -286,6 +293,14 @@ impl NodeHealthHistory {
         // 正常节点：每 120s 检测一次
         else {
             120
+        }
+    }
+
+    /// 合并自适应检测频率与切换建议，供 UI / 调度器单次查询。
+    pub fn advice(&self, profile: &str, node: &str, candidates: &[String]) -> ProbeAdvice {
+        ProbeAdvice {
+            recommended_interval_sec: self.recommended_probe_interval(profile, node),
+            suggested_better_node: self.suggest_better_node(profile, node, candidates),
         }
     }
 
@@ -392,5 +407,82 @@ fn median_latency(points: &[NodeProbePoint]) -> Option<u64> {
             let upper = values[len / 2];
             Some(lower + (upper - lower) / 2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_data_dir() -> PathBuf {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("clashedge-health-{}-{unique}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn points(delay: Option<u64>) -> Vec<NodeProbePoint> {
+        PROBE_ENDPOINTS
+            .iter()
+            .map(|url| NodeProbePoint {
+                url: (*url).to_string(),
+                delay_ms: delay,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn adaptive_interval_scales_with_stability() {
+        let dir = temp_data_dir();
+        let history = NodeHealthHistory::load(&dir);
+        for _ in 0..10 {
+            history.record("sub", "good", points(Some(50))).unwrap();
+            history.record("sub", "bad", points(None)).unwrap();
+        }
+        assert_eq!(history.recommended_probe_interval("sub", "good"), 300);
+        assert_eq!(history.recommended_probe_interval("sub", "bad"), 30);
+        assert_eq!(history.recommended_probe_interval("sub", "unknown"), 60);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn suggest_better_node_only_when_current_is_unhealthy() {
+        let dir = temp_data_dir();
+        let history = NodeHealthHistory::load(&dir);
+        for _ in 0..10 {
+            history.record("sub", "good", points(Some(50))).unwrap();
+            history.record("sub", "bad", points(None)).unwrap();
+        }
+        let candidates = vec!["good".to_string(), "bad".to_string()];
+        assert_eq!(
+            history
+                .suggest_better_node("sub", "bad", &candidates)
+                .as_deref(),
+            Some("good")
+        );
+        assert_eq!(
+            history.suggest_better_node("sub", "good", &candidates),
+            None
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn advice_combines_both_signals() {
+        let dir = temp_data_dir();
+        let history = NodeHealthHistory::load(&dir);
+        for _ in 0..10 {
+            history.record("sub", "good", points(Some(50))).unwrap();
+            history.record("sub", "bad", points(None)).unwrap();
+        }
+        let advice = history.advice("sub", "bad", &["good".to_string()]);
+        assert_eq!(advice.recommended_interval_sec, 30);
+        assert_eq!(advice.suggested_better_node.as_deref(), Some("good"));
+        std::fs::remove_dir_all(dir).ok();
     }
 }

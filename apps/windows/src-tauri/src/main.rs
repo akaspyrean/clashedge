@@ -465,6 +465,7 @@ pub fn run() {
             crate::commands::proxy::test_proxy_latency,
             crate::commands::proxy::test_node_health,
             crate::commands::proxy::get_node_health,
+            crate::commands::proxy::get_node_probe_advice,
             crate::commands::proxy::get_proxy_groups,
             crate::commands::proxy::select_proxy_group,
             // Rules commands

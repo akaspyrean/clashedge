@@ -1,0 +1,94 @@
+# ClashEdge 深度重构任务清单
+
+> 本文件为持续更新的执行清单。基线提交 `b11f35e` 已冻结为 tag `baseline/m0-b11f35e`。
+> 状态标记：`[ ]` 待办 · `[~]` 执行中 · `[x]` 完成 · `[!]` 真实外部阻塞（不可自行解决）。
+
+## M0 全面审计与基线冻结
+- [x] 读取仓库规则、源码、依赖、构建配置与工作流
+- [x] 冻结原始基线 `baseline/m0-b11f35e`（`b11f35ea0c756127db79303593c1a383fc63c858`）
+- [x] 建立持久化任务清单（本文件）
+- [x] 建立验证基线：`cargo test -p clashedge-core` 通过（44+1 测试）
+- [~] UI 验证基线：重装 `node_modules` 后 `npm run typecheck`（当前缺失依赖，非代码失败）
+- [x] 审计结论（见下方「审计发现」），直接转化为 M1–M8 任务
+
+## M1 Rust 业务核心统一
+- [x] 审计 Android Kotlin 业务实现与 Rust core 的能力差集（Kotlin `SubscriptionParser` 全部 scheme 已被 Rust `uri_list` 覆盖）
+- [x] 修复 FFI 缺口：`clashedge_parse_subscription` 原先只解 URI list，Clash YAML 被静默丢弃；新增 `subscription_payload::parse_payload` 统一入口（URI list / Base64 / YAML + 资源上限），FFI 已接入并加测试
+- [x] SSRF 判定三处重复实现收敛为一处：Windows `guards.rs`、`security.rs`、`validate.rs` 原先三份且 core 版本更弱；现统一到 `validate::is_globally_routable`（含 IPv4-mapped/::/96/192.0.0.x 绕过防护），shell 委托 core
+- [x] 节点服务器预检 `validate_node_server` 统一到 core（Windows shell 删除本地副本）
+- [ ] 将 Android 订阅解析/配置生成委托给 Rust core（经 FFI/JNI），删除重复 Kotlin 实现 —— core FFI 已就绪，Android 接线待工具链
+- [ ] 统一数据模型、节点去重、配置生成、状态与错误类型
+- [ ] 订阅处理：增量更新、失败回滚、安全关键设置保护
+- [!] Android 真机构建/运行验证：环境无 Java/JDK、无 Android SDK（`ANDROID_HOME` 为空）
+
+## M2 生命周期与稳定性
+- [x] 审计现状：`MihomoState` 已含 Stopped/Starting/Running/Stopping/Recovering，Failed 以 `error:` 状态承载；Windows `core/lifecycle.rs` 已有状态转换与 Running 前置检查（无需新增形式化层级）
+- [ ] 配置事务 Fetch→Parse→Validate→Prepare→Apply→Verify→Commit 与失败回滚（现有 atomic/journal 已覆盖部分，待补验证）
+- [ ] 异常恢复（崩溃/端口冲突/网络切换/休眠唤醒/升级失败）与有限退避复核
+- [ ] 网络恢复仅撤销自身设置，禁止未授权切直连复核
+
+## M3 全平台 UI 统一
+- [ ] 以 shared/ui 为唯一 UI，桌面/移动复用相同页面与状态接口
+- [ ] 响应式布局与移动端触控优化
+- [ ] 移除重复 Android Compose UI（依赖 FFI 迁移完成）
+- [ ] 减少不必要的字体/图标/动画/第三方 UI 依赖
+- [!] iOS/Android 真机 UI 验证：无设备、无对应工具链
+
+## M4 全平台与 Mihomo 集成
+- [ ] Windows：便携运行、系统代理、TUN、网络恢复（可在本环境验证构建）
+- [ ] Android：VpnService、前台服务、真实 Mihomo 集成（当前 AAR/JNI 为占位）
+- [ ] macOS/Linux：平台适配（本环境为 Windows，无法真实验证）
+- [ ] iOS：Network Extension / Packet Tunnel（无 macOS/Xcode/签名，外部阻塞）
+- [!] 各平台真机验证：缺设备、SDK、签名凭据
+
+## M5 智能调度与性能优化
+- [x] 审计：Mihomo 原生 health-check / URL-Test / 策略组已被复用；`patrol.rs` 巡检间隔 120s 且零探测流量
+- [x] 将原先 dead code 的 `suggest_better_node`（切换阈值 + 20% 改进门限）与 `recommended_probe_interval`（稳定 300s / 正常 120s / 异常 30s / 新节点 60s）接入 `ProbeAdvice` 与 Tauri 命令 `get_node_probe_advice`
+- [x] 为健康历史/智能调度新增 3 个回归测试（此前该文件 0 测试）；`cargo test -p clash-edge`：250 通过
+- [ ] 将建议接入 UI 自动探测与切换入口
+- [ ] 关键路径性能对照（需 M0 基线工具与同环境测量）
+
+## M6 安全、隐私与极致轻量化
+- [ ] 依赖/网络请求/凭据/控制接口/Capabilities/IPC/日志/更新来源审计
+- [ ] 最小权限、安全默认、本地控制接口认证、可信更新签名验证
+- [ ] 凭据安全存储、脱敏、DNS 泄漏/代理循环/绕行防护
+- [x] SSRF 重复/弱实现收敛（见 M1）；新增 IPv4-mapped、::/96、192.0.0.0/24 绕过回归测试
+- [x] 移除已确认未使用的依赖 `directories`、`tracing-subscriber`（cargo unused_dependencies 验证）
+- [x] 迁移已废弃的 `lucide-vue-next@1.0.0` → 官方维护的 `@lucide/vue@1.91.0`（typecheck/build/189 测试通过）
+- [ ] 死代码/重复资源/无效依赖清理；统一版本与默认配置
+- [ ] 核实 Mihomo 集成与分发的许可证义务
+
+## M7 构建、发布与更新自动化
+- [x] 合并 `upstream-check.yml` + `mihomo-auto-update.yml` → `upstream-update.yml`：上游版本解析只做一次，驱动桌面 pin 提醒与 Android AAR 自动重建；保留 `android-mihomo-aar.yml`（真实独立职责：可复用构建）、`ci.yml`、`release.yml`、`publish-mihomo-core.yml`（独立发布职责）
+- [x] 全部 workflow YAML 语法校验通过（7 → 6 个文件；不以数量为硬指标）
+- [ ] 统一工具链、依赖锁定、构建参数、平台矩阵、缓存、产物命名、校验、签名、发布
+- [ ] Mihomo 自动更新与兼容性验证、规则/第三方资源更新
+- [!] 自动签名与发布：无签名凭据/发布权限（须标记未签名/未发布）
+
+## M8 最终验收
+- [ ] 功能验收（无退化、单一 UI/核心、无虚假状态、可恢复）
+- [ ] 性能对照（相对 M0 基线，同环境）
+- [ ] 精简用户/开发说明与最终验收报告
+
+## 审计发现（M0 输出，直接驱动上述任务）
+1. **架构现状**：Rust workspace 已有 `clashedge-core`（订阅解析/归一化/校验/安全）、`clashedge-contracts`（IPC 契约）、`clashedge-application`（能力接口/配置合成），Windows shell 经 path 依赖消费三者——统一核心骨架已存在。
+2. **重复业务实现**：Android `SubscriptionParser.kt`(22KB)、`ProxyCoordinator.kt`(9.7KB)、`RuntimeConfigGenerator.kt`(10.6KB)、`ProfileRepository.kt`(7.6KB)、`ProxyModels.kt`、`AppConfigStore.kt`、`SubscriptionRepository.kt` 构成第二套业务核心，与 Rust core 重复。
+3. **重复 UI**：Android 完整 Jetpack Compose UI（`ui/*Screen.kt`、theme、ViewModel）与 shared/ui 重复。
+4. **Windows shell 仍重**：`apps/windows/src-tauri/src` 约 700KB Rust，core/commands/util/geodata/proxy/update 等模块仍含大量本可下沉的业务逻辑。
+5. **CI/CD 重复**：7 个 workflow，职责与 M7 目标（3 个）存在合并空间。
+6. **资源**：shared/ui 内置 JetBrains Mono 字体两枚（约 43KB）与 `element-plus.ts`，存在轻量化空间。
+7. **环境限制**：Windows 环境有 Rust 1.100.1、Node 26.13.0；无 Java/Android SDK/macOS/iOS/签名凭据。iOS/Android/macOS 真机验证为真实外部阻塞，不伪造结果。
+
+## 验证基线（真实结果）
+- 基线 commit `b11f35e`，tag `baseline/m0-b11f35e`
+- `cargo test -p clashedge-core --features ffi`：59 通过（基线 45）
+- `cargo test -p clash-edge`：247 通过 / 1 忽略
+- `cargo check -p clash-edge --all-targets`：通过
+- `npm run typecheck`：通过；`npm test`：30 文件 / 189 测试通过
+- UI dist 总大小：约 976 KB（重构前）→ 978 KB（lucide 迁移后，差异可忽略；element-plus 仍占约 667 KB 未处理）
+
+## 执行日志
+- M0：冻结基线、建立清单、完成审计；重装 UI 依赖后确认 typecheck/189 测试通过。
+- M1：统一订阅解析入口 + FFI YAML 支持；SSRF 三处实现收敛为一处（安全增强）。
+- M6：删除未使用依赖、迁移废弃图标库；typecheck/build/测试全绿。
+- M1/Android、M2–M5、M7–M8：仍未完成，按下方清单继续推进；平台验证类项目受工具链限制标记外部阻塞。

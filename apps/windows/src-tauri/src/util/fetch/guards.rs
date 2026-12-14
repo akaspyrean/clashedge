@@ -2,8 +2,9 @@
 //! URL 校验与 SSRF 白名单规则：`validate_url`（异步，含 DNS 检查）、
 //! 同步字面量预检、全球可路由地址白名单判定、URL 脱敏。
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 
+use clashedge_core::validate::{is_globally_routable, parse_host_ip};
 use reqwest::Url;
 
 use crate::util::error::{Error, Result};
@@ -185,130 +186,16 @@ pub fn validate_url_sync(url: &str) -> Result<()> {
     Ok(())
 }
 
+/// 节点服务器预检委托给共享业务核：Windows / Android / iOS 使用同一份规则。
 pub(crate) fn validate_node_server(server: &str) -> Result<()> {
-    let host = server.trim();
-    if host.is_empty() {
-        return Err(Error::InvalidArgument(
-            "Node server host cannot be empty".to_string(),
-        ));
-    }
-    let normalized = host.trim_end_matches('.').to_ascii_lowercase();
-    if normalized == "localhost"
-        || normalized.ends_with(".localhost")
-        || normalized.ends_with(".local")
-    {
-        return Err(Error::InvalidArgument(format!(
-            "Node server host '{}' is not allowed",
-            host
-        )));
-    }
-    if let Some(ip) = parse_host_ip(&normalized) {
-        if !is_globally_routable(ip) {
-            return Err(Error::InvalidArgument(format!(
-                "Node server host '{}' is not a globally routable public address",
-                ip
-            )));
-        }
-    }
-    Ok(())
-}
-
-/// 从 URL host 字符串解析字面 IP。
-/// `Url::host_str()` 对 IPv6 字面量会保留原文的方括号（如 `[::1]`），
-/// 直接 `parse::<IpAddr>()` 会失败，这里先剥离方括号。
-fn parse_host_ip(host: &str) -> Option<IpAddr> {
-    host.strip_prefix('[')
-        .and_then(|h| h.strip_suffix(']'))
-        .unwrap_or(host)
-        .parse()
-        .ok()
-}
-
-/// 全球可路由公网地址白名单：**地址必须是"全球可路由公网地址"才允许**。
-/// 语义与 IANA IPv4/IPv6 Special-Purpose Address Registry 中
-/// "Globally Reachable = False" 的段一致，即与 std `Ipv4Addr::is_global` /
-/// `Ipv6Addr::is_global` 的判定语义对齐。
-///
-/// 注：本机 stable 工具链（1.97.1）上 `is_global()` 仍属 nightly-only 的
-/// `ip` feature（#27709，经快速编译验证报 E0658），因此这里按 std 源码
-/// 同款逻辑手写实现；后续 std 稳定后可切换为 `ip.is_global()`。
-/// IPv4-mapped（::ffff:a.b.c.d）必须按内嵌 V4 判定，否则可经
-/// `http://[::ffff:127.0.0.1]:9090/` 绕过。
-fn is_globally_routable(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => is_globally_routable_v4(v4),
-        IpAddr::V6(v6) => is_globally_routable_v6(v6),
-    }
-}
-
-/// IPv4 白名单判定（含 IPv4-mapped 复用）。与 std `is_global` 实现同款：
-/// 192.0.0.0/24（IETF 协议指派段）整体不可全球路由，但 192.0.0.9（PCP）
-/// 与 192.0.0.10（NAT64 well-known）在 IANA 注册表标记为全球可达，按
-/// std 语义放行；其余命中任何非全球段即拒绝。
-fn is_globally_routable_v4(v4: Ipv4Addr) -> bool {
-    let [o0, o1, o2, o3] = v4.octets();
-    // 0.0.0.0/8（含 0.0.0.0 未指定与 0.x "this network" 段）
-    // 10.0.0.0/8、172.16.0.0/12、192.168.0.0/16 私网（RFC 1918）
-    // 127.0.0.0/8 回环
-    // 169.254.0.0/16 链路本地
-    // 100.64.0.0/10 CGNAT/共享地址空间（RFC 6598）
-    // 192.0.2.0/24、198.51.100.0/24、203.0.113.0/24 文档段（RFC 5737）
-    // 192.88.99.0/24 已弃用的 6to4 中继任播
-    // 198.18.0.0/15 基准测试段（RFC 2544）
-    // 224.0.0.0/4 多播
-    // 240.0.0.0/4 保留段（含 255.255.255.255 受限广播）
-    if o0 == 192 && o1 == 0 && o2 == 0 {
-        // 192.0.0.0/24：仅 192.0.0.9/192.0.0.10 全球可达（std is_global 同款例外）
-        return o3 == 9 || o3 == 10;
-    }
-    o0 != 0
-        && !v4.is_private()
-        && !v4.is_loopback()
-        && !v4.is_link_local()
-        && !v4.is_broadcast()
-        && !v4.is_documentation()
-        && !(o0 == 100 && (o1 & 0b1100_0000) == 0b0100_0000)
-        && !(o0 == 192 && o1 == 88 && o2 == 99)
-        && !(o0 == 198 && (o1 & 0b1111_1110) == 18)
-        && !((o0 & 0b1111_0000) == 0b1110_0000)
-        && !((o0 & 0b1111_0000) == 0b1111_0000)
-}
-
-/// IPv6 白名单判定：
-/// - `::/96`（未指定 ::、回环 ::1、已废弃的 IPv4-compatible 形式 ::a.b.c.d，
-///   如 `::10.0.0.5`）整段拒绝——防止 <32 位前缀形式绕过 IPv4 检查；
-/// - IPv4-mapped（::ffff:a.b.c.d）解包按 V4 白名单判定；
-/// - 其余按 IANA 语义拒绝 ULA/链路本地/多播/文档段/NAT64/discard 段及
-///   已弃用的 Teredo/6to4，仅放行全球单播。
-fn is_globally_routable_v6(v6: Ipv6Addr) -> bool {
-    let seg = v6.segments();
-    // ::/96：前 6 组为 0（含 :: 与 ::1）；IPv4-mapped 的第 6 组是 0xffff，不受影响
-    if seg[0] == 0 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0 && seg[4] == 0 && seg[5] == 0 {
-        return false;
-    }
-    if let Some(v4) = v6.to_ipv4_mapped() {
-        return is_globally_routable_v4(v4);
-    }
-    !v6.is_multicast()
-        && !v6.is_loopback()
-        && !v6.is_unspecified()
-        && !v6.is_unique_local()
-        && !v6.is_unicast_link_local()
-        // 64:ff9b::/96 NAT64 well-known prefix（IANA：不可全球路由）
-        && !(seg[0] == 0x0064 && seg[1] == 0xff9b)
-        // 100::/64 discard-only（IANA：不可全球路由）
-        && seg[0] != 0x0100
-        // 2001:db8::/32 文档段
-        && !(seg[0] == 0x2001 && seg[1] == 0x0db8)
-        // 2001::/32 Teredo（已弃用，std is_global 语义：非全球）
-        && !(seg[0] == 0x2001 && seg[1] == 0x0000)
-        // 2002::/16 6to4（已弃用，std is_global 语义：非全球）
-        && seg[0] != 0x2002
+    clashedge_core::validate::validate_node_server(server)
+        .map_err(|e| Error::InvalidArgument(e.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::Ipv4Addr;
 
     /// SSRF：字面 IP 禁段（回环 / 私网 / 链路本地 / 未指定）一律拒绝。
     #[test]

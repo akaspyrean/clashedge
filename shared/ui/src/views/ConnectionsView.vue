@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { Search } from "lucide-vue-next";
+import { Search } from "@lucide/vue";
 import CeTrafficChart from "@/components/ui/CeTrafficChart.vue";
 import { useAction } from "@/composables/useAction";
 import { useConfirm } from "@/composables/useConfirm";
