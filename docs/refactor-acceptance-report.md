@@ -16,6 +16,8 @@
 | 依赖精简 | 删除未使用的 `directories`、`tracing-subscriber`；迁移废弃的 `lucide-vue-next` → `@lucide/vue` |
 | iOS | 新增 `apps/ios` 源码脚手架（PacketTunnelProvider、MihomoBridge、AppGroup、entitlements）与 `clashedge_ffi_*` C ABI；Rust 核心/FFI 的 `aarch64-apple-ios` 编译通过，并新增 macOS `ios-core` CI 检查 |
 | 许可证 | 明确 Android/iOS 内嵌 mihomo 的 GPL-3.0 义务，标记为发布前必须确认的法律门禁 |
+| 隐私 | 源码全量扫描 sentry/analytics/telemetry 等关键字：0 命中；CSP 为 `default-src 'self'`、`connect-src 'self'`；Tauri capability 仅窗口所需权限 |
+| iOS C ABI | `clashedge-ffi` 导出 `clashedge_ffi_parse_subscription` / `clashedge_ffi_build_runtime_config` / `clashedge_ffi_free_string`，`aarch64-apple-ios` 编译通过 |
 
 ## 已删除的重复实现
 
