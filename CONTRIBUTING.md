@@ -46,14 +46,15 @@ build(deps): bump tauri from 2.8 to 2.9
 
 ## Local quality check
 
-```powershell
-# Fast check (what CI runs on PRs)
-pwsh scripts/ci/quality.ps1 -Fast
+The same native checks run in CI (`.github/workflows/auto-validate-clashedge.yml`):
 
-# Full check (what CI runs on main)
-pwsh scripts/ci/quality.ps1
+```bash
+pnpm install --frozen-lockfile
+( cd apps/windows && pnpm run typecheck && pnpm test )
+( cd apps/windows/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --all-targets )
+cargo audit
+cargo deny --manifest-path apps/windows/src-tauri/Cargo.toml check licenses bans sources
 ```
-
 ## Code style
 
 ### Rust (src-tauri)

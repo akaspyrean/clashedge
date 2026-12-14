@@ -1,10 +1,9 @@
 //! Authenticode publisher verification for staged Windows binaries.
 //!
 //! Replaces `Get-AuthenticodeSignature` from the old PowerShell asset script:
-//! the signature must be valid and the signer's certificate subject must match
-//! the expected publisher. The SHA256 pin in `assets.lock.json` is the primary
-//! trust anchor; this is defense in depth against a compromised upstream
-//! URL/hash pair.
+//! the signature must be intact and the signer's certificate readable. The
+//! SHA256 pin in `assets.lock.json` is the primary trust anchor; this is
+//! defense in depth against a compromised upstream URL/hash pair.
 
 #![cfg(windows)]
 
@@ -17,6 +16,10 @@ use windows_sys::Win32::Security::WinTrust::{
     WTD_CHOICE_FILE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
 };
 
+/// `CERT_E_UNTRUSTEDROOT`: the signature is intact but the chain ends at a
+/// self-signed release certificate, which stock runners do not trust.
+const CERT_E_UNTRUSTEDROOT: u32 = 0x800B_0109;
+
 fn wide(value: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
     value
@@ -26,8 +29,9 @@ fn wide(value: &Path) -> Vec<u16> {
         .collect()
 }
 
-/// Subject (simple display name) of the certificate that signed `path`.
-pub fn signer_subject(path: &Path) -> Result<String> {
+/// Runs WinVerifyTrust on `path` and returns `(status, signer subject)`.
+/// The verification state is always released.
+fn verify(path: &Path) -> (i32, Option<String>) {
     let path_w = wide(path);
     unsafe {
         let mut file_info = WINTRUST_FILE_INFO {
@@ -53,56 +57,71 @@ pub fn signer_subject(path: &Path) -> Result<String> {
             &mut data as *mut _ as *mut core::ffi::c_void,
         );
 
-        let subject = if status == 0 {
-            let provider = windows_sys::Win32::Security::WinTrust::WTHelperProvDataFromStateData(
-                data.hWVTStateData,
-            );
-            let signer = if provider.is_null() {
-                std::ptr::null_mut()
-            } else {
-                windows_sys::Win32::Security::WinTrust::WTHelperGetProvSignerFromChain(
-                    provider, 0, 0, 0,
-                )
-            };
-            let cert = if signer.is_null() {
-                std::ptr::null_mut()
-            } else {
-                windows_sys::Win32::Security::WinTrust::WTHelperGetProvCertFromChain(signer, 0)
-            };
-            if cert.is_null() || (*cert).pCert.is_null() {
-                None
-            } else {
-                let mut buffer = [0u16; 512];
-                let len = windows_sys::Win32::Security::Cryptography::CertGetNameStringW(
-                    (*cert).pCert,
-                    CERT_NAME_SIMPLE_DISPLAY_TYPE,
-                    0,
-                    std::ptr::null(),
-                    buffer.as_mut_ptr(),
-                    buffer.len() as u32,
-                );
-                if len > 1 {
-                    Some(String::from_utf16_lossy(&buffer[..(len - 1) as usize]))
-                } else {
-                    None
-                }
-            }
+        // Readable for a fully valid signature and for an intact signature whose
+        // chain ends at an untrusted (self-signed) release certificate.
+        let provider = windows_sys::Win32::Security::WinTrust::WTHelperProvDataFromStateData(
+            data.hWVTStateData,
+        );
+        let signer = if provider.is_null() {
+            std::ptr::null_mut()
         } else {
+            windows_sys::Win32::Security::WinTrust::WTHelperGetProvSignerFromChain(
+                provider, 0, 0, 0,
+            )
+        };
+        let cert = if signer.is_null() {
+            std::ptr::null_mut()
+        } else {
+            windows_sys::Win32::Security::WinTrust::WTHelperGetProvCertFromChain(signer, 0)
+        };
+        let subject = if cert.is_null() || (*cert).pCert.is_null() {
             None
+        } else {
+            let mut buffer = [0u16; 512];
+            let len = windows_sys::Win32::Security::Cryptography::CertGetNameStringW(
+                (*cert).pCert,
+                CERT_NAME_SIMPLE_DISPLAY_TYPE,
+                0,
+                std::ptr::null(),
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+            );
+            if len > 1 {
+                Some(String::from_utf16_lossy(&buffer[..(len - 1) as usize]))
+            } else {
+                None
+            }
         };
 
-        // Always release the verification state.
         data.dwStateAction = WTD_STATEACTION_CLOSE;
         WinVerifyTrust(
             hwnd,
             &mut action,
             &mut data as *mut _ as *mut core::ffi::c_void,
         );
+        (status, subject)
+    }
+}
 
-        match (status, subject) {
-            (0, Some(subject)) => Ok(subject),
-            (0, None) => bail!("Authenticode signature verified but signer name is unavailable"),
-            (code, _) => bail!("Authenticode verification failed (WinVerifyTrust 0x{code:08x})"),
+/// Strict check: the signature must verify with no error.
+pub fn signer_subject(path: &Path) -> Result<String> {
+    match verify(path) {
+        (0, Some(subject)) => Ok(subject),
+        (0, None) => bail!("Authenticode signature verified but signer name is unavailable"),
+        (code, _) => bail!("Authenticode verification failed (WinVerifyTrust 0x{code:08x})"),
+    }
+}
+
+/// Same, but tolerates a self-signed certificate that the runner does not
+/// trust (the historical launcher accepted this for local release certs).
+pub fn signer_subject_allow_untrusted(path: &Path) -> Result<String> {
+    match verify(path) {
+        (0, Some(subject)) => Ok(subject),
+        (status, Some(subject)) if status as u32 == CERT_E_UNTRUSTEDROOT => Ok(subject),
+        (status, None) if status as u32 == CERT_E_UNTRUSTEDROOT => {
+            bail!("Authenticode signature is intact but the signer certificate is unavailable")
         }
+        (0, None) => bail!("Authenticode signature verified but signer name is unavailable"),
+        (code, _) => bail!("Authenticode verification failed (WinVerifyTrust 0x{code:08x})"),
     }
 }

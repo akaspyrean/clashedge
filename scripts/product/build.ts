@@ -74,9 +74,25 @@ const orderBlock =
 
 const ts: string = header + nameToIdBlock + "\n\n" + idToNameBlock + "\n\n" + orderBlock + "\n";
 
-mkdirSync(dirname(outPath), { recursive: true });
-writeFileSync(outPath, ts, "utf8");
-console.log("product-groups: wrote " + outPath);
+// --check: compare with the committed output instead of writing (CI drift gate).
+const check: boolean = process.argv.includes("--check");
+if (check) {
+  let existing = "";
+  try {
+    existing = readFileSync(outPath, "utf8");
+  } catch {
+    // missing counts as stale
+  }
+  if (existing.replace(/\r\n/g, "\n") !== ts.replace(/\r\n/g, "\n")) {
+    console.error(`product-groups: OUT OF DATE ${outPath} (run npm run product)`);
+    process.exit(1);
+  }
+  console.log("product-groups: up to date " + outPath);
+} else {
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(outPath, ts, "utf8");
+  console.log("product-groups: wrote " + outPath);
+}
 
 // --- Android drift guard ---------------------------------------------------
 // Hand-written group constants in the Android shell must match

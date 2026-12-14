@@ -179,10 +179,29 @@ const built = keys.map((rel) => {
 const [first, second] = built.map((item) => item.entries);
 parityCheck(first, second);
 
+// --check: compare with the committed output instead of writing (CI drift gate).
+const check: boolean = process.argv.includes("--check");
+let stale = false;
 for (const { rel, header, entries } of built) {
   const out = xmlFor(entries, header);
   const target = resolve(androidDir, rel);
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, out, "utf8");
-  console.log(`i18n: wrote ${target} (${entries.length} strings)`);
+  if (!check) {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, out, "utf8");
+    console.log(`i18n: wrote ${target} (${entries.length} strings)`);
+    continue;
+  }
+  let existing = "";
+  try {
+    existing = readFileSync(target, "utf8");
+  } catch {
+    // missing counts as stale
+  }
+  if (existing.replace(/\r\n/g, "\n") !== out.replace(/\r\n/g, "\n")) {
+    console.error(`i18n: OUT OF DATE ${target} (run npm run i18n)`);
+    stale = true;
+  } else {
+    console.log(`i18n: up to date ${target}`);
+  }
 }
+if (stale) process.exit(1);

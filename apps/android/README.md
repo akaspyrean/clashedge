@@ -20,7 +20,7 @@ pass. Locally this cannot run without a JDK and Android SDK. The generated
 project is uploaded from CI (source tree + APK only) for the migration work.
 Current state (as of 2026-12-09):
 
-- **Release chain integrated**: `android-build` runs in `release.yml` with the
+- **Release chain integrated**: `android-build` runs in `manual-release-clashedge.yml` with the
   `release` environment; the APK and its `.sha256` are attached to every
   release. CI fails if the workflow stops referencing `apps/android`.
 - **Gradle wrapper checked in** (pinned 8.7): `assembleRelease` /
@@ -31,7 +31,7 @@ Current state (as of 2026-12-09):
 - **Version from tag only**: `CLASHEDGE_RELEASE_VERSION` injected by CI;
   `versionCode` = `major*1_000_000 + minor*1_000 + patch` (v0.1.0 → 1000).
 - **Mihomo core via AAR/JNI**: the Android core is built from source by
-  `android-mihomo-aar.yml`, downloaded into `app/libs/` and called through the
+  `hybrid-build-mihomo-aar.yml`, downloaded into `app/libs/` and called through the
   `MihomoCore` adapter (`mihomo/MihomoCore.kt`). Real-device traffic
   verification is still pending because CI has no attached device.
 - **Subscription parsing uses the shared Rust core**: `crates/clashedge-ffi`
@@ -92,9 +92,9 @@ state to `STOPPED`/`ERROR` — the UI can never show a fake "connected".
 > the build reports `dev`. `versionCode` derives deterministically from
 > `x.y.z` as `x*1_000_000 + y*1_000 + z` (`dev` builds use 1).
 
-```powershell
-# 1) Stage the pinned rule set into assets (runs scripts/assets/prepare.ps1 first)
-.\scripts\android\sync-rules.ps1
+```ash
+# 1) Stage the pinned rule set into assets (prepare-assets first)
+cargo run -p clashedge-tools --bin sync-rules -- --root .
 
 # 2) Cross-compile the shared Rust core into app/src/main/jniLibs
 #    (requires Rust 1.97.1, Android NDK 26.1.10909125, cargo-ndk)
@@ -117,7 +117,7 @@ configured `ANDROID_HOME` / `local.properties`. A release build fails early if
 ## Mihomo core wiring
 
 The Mihomo Android core (AAR / JNI) is not a standard Maven artifact and is
-built from source by `android-mihomo-aar.yml`, then packaged via
+built from source by `hybrid-build-mihomo-aar.yml`, then packaged via
 `app/libs/mihomo-core.aar`. The Android-only `mihomo/` module keeps the
 integration behind the `MihomoCore` interface:
 
@@ -142,8 +142,7 @@ subscription that only declares remote providers must be imported as nodes).
 <!-- AUTO-GENERATED-ARTIFACT-BASELINE:BEGIN -->
 ## Release 产物基线（自动生成，CI 校验一致性）
 
-> 数据由 `scripts/ci/update-android-readme.ps1` 同步，`doc-check` job 失败即阻塞合并。
-> 本块内容完全由版本号与 ABI 目标决定，不含时间戳，保证跨日期可重复生成。
+> 本块为手工维护的产物基线，完全由版本号与 ABI 目标决定，不含时间戳。
 
 | ABI | APK 命名模板 | 预期大小* | 说明 |
 |-----|--------------|-----------|------|
@@ -151,7 +150,7 @@ subscription that only declares remote providers must be imported as nodes).
 | armeabi-v7a | `ClashEdge-android-<ver>-armeabi-v7a.apk` | ~95 MB | 旧设备 / 32 位 ROM |
 
 * 大小含 `libgojni.so`（~80 MB/ABI），实际值以 release 页面为准。
-x86/x86_64（模拟器）已从 CI AAR 构建中移除（target: android/arm,android/arm64），见 `android-mihomo-aar.yml`。
+x86/x86_64（模拟器）已从 CI AAR 构建中移除（target: android/arm,android/arm64），见 `hybrid-build-mihomo-aar.yml`。
 Mihomo 版本：v1.19.33
 
 ### 下载
@@ -160,12 +159,12 @@ Mihomo 版本：v1.19.33
 - 首次安装需授予 VPN 权限（系统弹窗）。
 
 ### 构建链路
-- AAR 自动构建：`android-mihomo-aar.yml`（push/PR 路径触发，`MIHOMO_VERSION` 回退 `v1.19.33`）
-- Release 链：`release.yml` 自动完成 AAR 构建 -> 下载到 `app/libs/` -> `assembleRelease` -> 签名 -> 发布。
+- AAR 自动构建：`hybrid-build-mihomo-aar.yml`（push/PR 路径触发，`MIHOMO_VERSION` 回退 `v1.19.33`）
+- Release 链：`manual-release-clashedge.yml` 自动完成 AAR 构建 -> 下载到 `app/libs/` -> `assembleRelease` -> 签名 -> 发布。
 - 体积回归门禁：单 APK >110 MB 时 release workflow 失败。
 
 ### 本地验证
-```pwsh
+```at
 # 在 apps/android 下执行（需 JDK 17 + Android SDK + 本地 AAR）
 .\gradlew.bat :app:assembleRelease
 # 产物：app/build/outputs/apk/release/app-<abi>-release-unsigned.apk

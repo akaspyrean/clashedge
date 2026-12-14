@@ -1,4 +1,4 @@
-name: Release
+name: Manual · Release ClashEdge
 
 # Releases are tag-driven only: pushing a v* tag is the single release trigger.
 # Tag immutability is enforced by the repository's GitHub Rulesets (immutable
@@ -38,11 +38,16 @@ on:
         description: "Tag to cut and release (e.g. v0.2.0, or v0.2.0-beta.1 for a pre-release); created by publish after all builds pass"
         required: true
 
+defaults:
+  run:
+    # Every run step uses bash: no PowerShell anywhere in the pipeline.
+    shell: bash
+
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-clashedge-${{ github.ref_name }}
   # A release run must not be interrupted: cancelling midway can leave a
   # half-published state (draft with partial assets / inconsistent signatures).
   cancel-in-progress: false
@@ -133,13 +138,13 @@ jobs:
       # A v* tag pushed on some unreviewed branch must never reach the signing
       # job: the tagged commit has to be part of main's (protected) history.
       - name: Guard - tagged commit must be reachable from main
-        shell: pwsh
+        shell: bash
         run: |
           git fetch origin main
-          git merge-base --is-ancestor HEAD origin/main
-          if ($LASTEXITCODE -ne 0) {
-            throw "Tag ${{ needs.prepare.outputs.tag }} is not on main - refusing to release."
-          }
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "Tag ${{ needs.prepare.outputs.tag }} is not on main - refusing to release." >&2
+            exit 1
+          fi
 
       - run: corepack enable
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -170,9 +175,33 @@ jobs:
           restore-keys: |
             cargo-tools-${{ runner.os }}-
 
-      - name: "Quality Gate (single source: scripts/ci/quality.ps1)"
-        shell: pwsh
-        run: .\scripts\ci\quality.ps1
+      # Same native checks as the CI lint-test/build jobs: no shared PowerShell
+      # gate script, every command is a standard cargo/pnpm/git invocation.
+      - name: Quality gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          ( cd apps/windows && pnpm run typecheck )
+          ( cd apps/windows/src-tauri && cargo fmt --check )
+          ( cd apps/windows/src-tauri && cargo clippy --all-targets -- -D warnings )
+          ( cd apps/windows/src-tauri && cargo test --all-targets )
+          for manifest in ../../../crates/clashedge-core/Cargo.toml ../../../crates/clashedge-ffi/Cargo.toml; do
+            ( cd apps/windows/src-tauri
+              cargo fmt --manifest-path "$manifest" --check
+              cargo clippy --manifest-path "$manifest" --all-targets -- -D warnings
+              cargo test --manifest-path "$manifest" --all-targets
+              cargo check --manifest-path "$manifest" --target aarch64-linux-android )
+          done
+          ( cd apps/windows && pnpm test )
+          ( cd apps/windows && pnpm run tokens -- --check && pnpm run i18n -- --check && pnpm run product -- --check )
+          cargo run -p clashedge-tools --bin check-ui-colors -- --root .
+          pnpm audit --audit-level critical
+          cargo audit
+          cargo deny --manifest-path apps/windows/src-tauri/Cargo.toml check licenses bans sources
+          ( cd apps/windows && pnpm run build )
+          cargo build --release -p clashedge-launcher
+          ./apps/windows/src-tauri/target/release/clash-edge-launcher.exe --test-recovery
 
   # Android quality gate: runs lint and unit tests on ubuntu-latest.
   # This ensures Android code quality before the unsigned build.
@@ -212,13 +241,13 @@ jobs:
           ./gradlew test --console=plain --no-daemon
 
   # Build the mihomo-core AAR as part of the release chain. The reusable
-  # workflow android-mihomo-aar.yml checks out the wrapper + the pinned mihomo
+  # workflow hybrid-build-mihomo-aar.yml checks out the wrapper + the pinned mihomo
   # source and runs gomobile bind; its mihomo-version default matches the
   # wrapper's go.mod. android-build-unsigned downloads the artifact into
   # app/libs/ so the Gradle auto-detect picks it up.
   android-build-aar:
     needs: prepare
-    uses: ./.github/workflows/android-mihomo-aar.yml
+    uses: ./.github/workflows/hybrid-build-mihomo-aar.yml
     permissions:
       contents: read
 
@@ -243,7 +272,7 @@ jobs:
         run: cargo build --release -p clashedge-tools --bin prepare-assets
 
       - name: Prepare third-party assets
-        run: .\apps\windows\src-tauri\target\release\prepare-assets.exe --root .
+        run: ./apps/windows/src-tauri/target/release/prepare-assets.exe --root .
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -323,14 +352,14 @@ jobs:
       # The client needs only the PUBLIC verification key at build time.
       # A release without it cannot update itself, so fail early.
       - name: Require update public key
-        shell: pwsh
+        shell: bash
         env:
           CLASHEDGE_UPDATE_PUBKEY: ${{ secrets.CLASHEDGE_UPDATE_PUBKEY }}
         run: |
-          if ([string]::IsNullOrEmpty($env:CLASHEDGE_UPDATE_PUBKEY)) {
-            throw "CLASHEDGE_UPDATE_PUBKEY is not set 闂?client cannot verify manifests without the embedded public key"
-          }
-
+          if [ -z "${CLASHEDGE_UPDATE_PUBKEY:-}" ]; then
+            echo "CLASHEDGE_UPDATE_PUBKEY is not set - client cannot verify manifests without the embedded public key" >&2
+            exit 1
+          fi
       - run: corepack enable
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -357,30 +386,30 @@ jobs:
       # No signing secrets in this job (it ran third-party code above). The
       # unsigned ZIP is signed in the `publish` job.
       - name: Assemble portable package + SHA256 (unsigned)
-        run: .\apps\windows\src-tauri\target\release\package-portable.exe --root .
+        shell: bash
+        run: ./apps/windows/src-tauri/target/release/package-portable.exe --root .
 
       # Fault-injection test for the launcher (recovery kill points, native
       # junction, JSON/quoting, DefaultData sync). Any failure aborts the release.
       - name: Launcher recovery fault-injection test
-        shell: pwsh
+        shell: bash
         run: |
-          $launcher = ".\release\portable-out\ClashEdge.exe"
-          if (-not (Test-Path $launcher)) { throw "Launcher not found: $launcher" }
-          # ClashEdge.exe is a winexe (GUI subsystem): PowerShell's & operator
-          # does not capture its exit code. Start-Process -Wait -PassThru does.
-          $proc = Start-Process -FilePath $launcher -ArgumentList "--test-recovery" -Wait -PassThru -NoNewWindow
-          if ($proc.ExitCode -ne 0) { throw "Launcher recovery tests failed (exit $($proc.ExitCode))" }
-          Write-Host "Launcher recovery tests passed."
+          launcher="release/portable-out/ClashEdge.exe"
+          if [ ! -f "$launcher" ]; then echo "Launcher not found: $launcher" >&2; exit 1; fi
+          # Git Bash waits for GUI-subsystem executables and returns their exit code.
+          "$launcher" --test-recovery
 
       # Only the unsigned ZIP leaves this job; manifest, signatures and the
       # verification binary are all produced in `publish`.
       - name: Stage publish inputs
-        shell: pwsh
+        shell: bash
         run: |
-          New-Item -ItemType Directory -Force .\publish-in | Out-Null
-          Copy-Item ".\release\$env:ZIP_NAME" .\publish-in\
-          Copy-Item ".\release\$env:ZIP_NAME.sha256" .\publish-in\
-          Copy-Item ".\apps\windows\src-tauri\target\release\make-update-manifest.exe" .\publish-in\
+          mkdir -p publish-in
+          cp "release/$ZIP_NAME" publish-in/
+          cp "release/$ZIP_NAME.sha256" publish-in/
+          cp "apps/windows/src-tauri/target/release/make-update-manifest.exe" publish-in/
+          cp "apps/windows/src-tauri/target/release/sign-portable.exe" publish-in/
+          cp "apps/windows/src-tauri/target/release/release-helper.exe" publish-in/
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -665,34 +694,28 @@ jobs:
       # Authenticode-sign the binaries inside the ZIP built by the unprivileged job.
       # Skipped (with a warning) when no certificate is configured.
       - name: Authenticode-sign portable package
-        shell: pwsh
+        shell: bash
         env:
           WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
           WINDOWS_CODESIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
-        run: .\scripts\windows\sign-portable.ps1 -Zip ".\release\$env:ZIP_NAME"
+        run: ./release/sign-portable.exe --zip "release/$ZIP_NAME"
 
       # The manifest must describe the FINAL (signed) ZIP, so it is generated here.
       - name: Generate Portable Updater manifest (unsigned)
-        shell: pwsh
+        shell: bash
         run: |
-          .\release\make-update-manifest.exe `
-            --version "${{ needs.build.outputs.version }}" `
-            --tag "${{ needs.prepare.outputs.tag }}" `
-            --repo "akaspyrean/clashedge" `
-            --dist ".\release" `
-            --out ".\release\portable-manifest.json" `
+          ./release/make-update-manifest.exe \
+            --version "${{ needs.build.outputs.version }}" \
+            --tag "${{ needs.prepare.outputs.tag }}" \
+            --repo "akaspyrean/clashedge" \
+            --dist "release" \
+            --out "release/portable-manifest.json" \
             --notes "ClashEdge ${{ needs.build.outputs.version }}"
 
       # The exact client binary that embeds the public key verifies the signature below.
       - name: Extract client verifier from the ZIP
-        shell: pwsh
-        run: |
-          $tmp = Join-Path $env:RUNNER_TEMP "zipcheck"
-          Expand-Archive ".\release\$env:ZIP_NAME" -DestinationPath $tmp -Force
-          $inner = Get-ChildItem $tmp -Recurse -Filter ClashEdge.exe |
-                   Where-Object { $_.FullName -match 'App[\\/]ClashEdge[\\/]ClashEdge\.exe$' } | Select-Object -First 1
-          if (-not $inner) { throw "inner ClashEdge.exe not found in ZIP" }
-          Copy-Item $inner.FullName ".\release\ClashEdge-inner.exe"
+        shell: bash
+        run: ./release/release-helper.exe extract-inner --zip "release/$ZIP_NAME" --out release/ClashEdge-inner.exe
 
       # The tag is created here 闂?only after every upstream build/sign/verify
       # step succeeded 闂?so a failed release never leaves an immutable tag behind.
@@ -718,150 +741,88 @@ jobs:
       # Beta/rc/alpha tags are created as GitHub pre-releases: the client reads
       # releases/latest, and a pre-release is never selected as "Latest".
       - name: Create draft release
-        shell: pwsh
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "${{ needs.prepare.outputs.tag }}"
-          $sha = "${{ needs.prepare.outputs.sha }}"
-          $prerelease = "${{ needs.prepare.outputs.prerelease }}" -eq "true"
+          set -euo pipefail
+          tag="${{ needs.prepare.outputs.tag }}"
+          sha="${{ needs.prepare.outputs.sha }}"
+          prerelease="${{ needs.prepare.outputs.prerelease }}"
 
-          $raw = gh release view $tag --json isDraft 2>$null
-          if ($LASTEXITCODE -eq 0 -and $raw) {
-            $existing = $raw | ConvertFrom-Json
-            if ($existing.isDraft) {
-              Write-Host "Leftover draft found 闂?deleting and recreating."
-              gh release delete $tag --yes
-              if ($LASTEXITCODE -ne 0) { throw "Failed to delete leftover draft release" }
-            } else {
-              throw "Release $tag already exists and is published 闂?refusing to overwrite."
-            }
-          }
-          if ($prerelease) {
-            Write-Host "Creating $tag as a GitHub pre-release (beta/rc/alpha)."
-            gh release create $tag `
-              --target $sha `
-              --title "$tag" `
-              --draft `
-              --prerelease `
-              --generate-notes
-          } else {
-            gh release create $tag `
-              --target $sha `
-              --title "$tag" `
-              --draft `
-              --generate-notes
-          }
-          if ($LASTEXITCODE -ne 0) { throw "gh release create failed (exit $LASTEXITCODE)" }
+          existing=$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null || true)
+          if [ "$existing" = "true" ]; then
+            echo "Leftover draft found - deleting and recreating."
+            gh release delete "$tag" --yes
+          elif [ "$existing" = "false" ]; then
+            echo "Release $tag already exists and is published - refusing to overwrite." >&2
+            exit 1
+          fi
+          if [ "$prerelease" = "true" ]; then
+            echo "Creating $tag as a GitHub pre-release (beta/rc/alpha)."
+            gh release create "$tag" --target "$sha" --title "$tag" --draft --prerelease --generate-notes
+          else
+            gh release create "$tag" --target "$sha" --title "$tag" --draft --generate-notes
+          fi
 
-          # Fail before any signing/upload if GitHub did not apply the channel
-          # flag: a beta tagged as a normal release would hijack releases/latest.
-          $draft = gh release view $tag --json isPrerelease,isDraft | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or -not $draft) { throw "Cannot read back draft release $tag" }
-          if (-not $draft.isDraft) { throw "Release $tag was not created as a draft" }
-          if ([bool]$draft.isPrerelease -ne $prerelease) {
-            throw "Draft $tag pre-release flag mismatch (expected $prerelease, got $($draft.isPrerelease))"
-          }
+          # Fail before any signing/upload if GitHub did not apply the channel flag.
+          is_draft=$(gh release view "$tag" --json isDraft --jq '.isDraft')
+          is_pre=$(gh release view "$tag" --json isPrerelease --jq '.isPrerelease')
+          if [ "$is_draft" != "true" ]; then echo "Release $tag was not created as a draft" >&2; exit 1; fi
+          if [ "$is_pre" != "$prerelease" ]; then echo "Draft $tag pre-release flag mismatch (expected $prerelease, got $is_pre)" >&2; exit 1; fi
 
       # Sign portable-manifest.json with minisign via the Tauri CLI: it natively
       # supports the TAURI_SIGNING_* key format and password env vars (reliable
       # unattended). The output is a base64-wrapped signature; unwrap it to the
       # standard 4-line minisign text for client-side minisign-verify.
       - name: Sign update manifest (mandatory)
-        shell: pwsh
+        shell: bash
         working-directory: apps/windows
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          if ([string]::IsNullOrEmpty($env:TAURI_SIGNING_PRIVATE_KEY)) {
-            throw "TAURI_SIGNING_PRIVATE_KEY is not set 闂?releases must be signed"
-          }
-          node node_modules/@tauri-apps/cli/tauri.js signer sign `
-            "..\..\release\portable-manifest.json"
-          if ($LASTEXITCODE -ne 0) { throw "tauri signer sign failed" }
-          $sig = "..\..\release\portable-manifest.json.sig"
-          if (-not (Test-Path $sig)) { throw "signature file was not produced" }
-          $raw = Get-Content $sig -Raw
-          $decoded = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($raw.Trim()))
-          if ($decoded -notmatch 'untrusted comment') { throw "unexpected signature format" }
-          Set-Content -Path "..\..\release\portable-manifest.json.minisig" -Value $decoded -NoNewline
-          Write-Host "Manifest signed and unwrapped to portable-manifest.json.minisig"
+          set -euo pipefail
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "TAURI_SIGNING_PRIVATE_KEY is not set - releases must be signed" >&2
+            exit 1
+          fi
+          node node_modules/@tauri-apps/cli/tauri.js signer sign ../../release/portable-manifest.json
+          if [ ! -f ../../release/portable-manifest.json.sig ]; then
+            echo "signature file was not produced" >&2
+            exit 1
+          fi
+          ../../release/release-helper.exe unwrap-minisig \
+            --in ../../release/portable-manifest.json.sig \
+            --out ../../release/portable-manifest.json.minisig
+          echo "Manifest signed and unwrapped to portable-manifest.json.minisig"
 
-      # REAL verification: the client binary that embeds the public key must accept
-      # the signature we just produced. If the private key and CLASHEDGE_UPDATE_PUBKEY
-      # do not pair, every shipped client would reject every update forever.
+      # REAL verification: the client binary that embeds the public key must
+      # accept the signature we just produced. If the private key and
+      # CLASHEDGE_UPDATE_PUBKEY do not pair, every shipped client would reject
+      # every update forever.
       - name: Verify signature with the shipped client verifier
-        shell: pwsh
+        shell: bash
         run: |
-          $exe = ".\release\ClashEdge-inner.exe"
-          $proc = Start-Process -FilePath $exe -ArgumentList @(
-            "--verify-signature", ".\release\portable-manifest.json", ".\release\portable-manifest.json.minisig"
-          ) -Wait -PassThru -NoNewWindow
-          if ($proc.ExitCode -ne 0) {
-            $why = ""
-            if (Test-Path ".\release\portable-manifest.json.verify-error.txt") {
-              $why = Get-Content ".\release\portable-manifest.json.verify-error.txt" -Raw
-            }
-            throw "Signature does NOT verify with the embedded public key (exit $($proc.ExitCode)): $why"
-          }
-          Write-Host "Client-side signature verification passed."
-          Remove-Item $exe -Force
+          if ./release/ClashEdge-inner.exe --verify-signature release/portable-manifest.json release/portable-manifest.json.minisig; then
+            echo "Client-side signature verification passed."
+            rm -f release/ClashEdge-inner.exe
+          else
+            code=$?
+            echo "Signature does NOT verify with the embedded public key (exit $code)" >&2
+            if [ -f release/portable-manifest.json.verify-error.txt ]; then
+              cat release/portable-manifest.json.verify-error.txt
+            fi
+            exit 1
+          fi
 
       # Dry-run check: every file referenced by manifest, signature, SHA256,
-      # attestation and upload must exist with a consistent hash 闂?any mismatch
+      # attestation and upload must exist with a consistent hash - any mismatch
       # fails the release before anything is published.
       - name: Validate release artifacts (dry-run)
-        shell: pwsh
-        run: |
-          $ver = "${{ needs.prepare.outputs.version }}"
-          # Per-ABI Android APKs: validate every one that was staged.
-          $apks = Get-ChildItem ".\release\ClashEdge-android-$ver-*.apk" -Name
-          if ($apks.Count -eq 0) { throw "No Android APK found in release/" }
-          $apkShas = $apks | ForEach-Object { "$_.sha256" }
+        shell: bash
+        run: ./release/release-helper.exe validate-release --release-dir release --zip-name "$ZIP_NAME"
 
-          $candidates = @($zip, $sha, $manifest, $sig) +
-            ($apks | ForEach-Object { ".\release\$_" }) +
-            ($apkShas | ForEach-Object { ".\release\$_" })
-          foreach ($f in $candidates) {
-            if (-not (Test-Path $f)) { throw "Missing release artifact: $f" }
-          }
-
-          $actualZipSha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          $shaLine = (Get-Content $sha -Raw).Trim()
-          $shaFileHash = ($shaLine -split '\s+')[0].Trim()
-          if (-not $shaFileHash.Equals($actualZipSha, [System.StringComparison]::OrdinalIgnoreCase)) {
-            throw "ZIP sha256 file mismatch:`n  file says: $shaFileHash`n  actual:    $actualZipSha"
-          }
-
-          foreach ($apk in $apks) {
-            $actualApkSha = (Get-FileHash ".\release\$apk" -Algorithm SHA256).Hash.ToLower()
-            $apkShaLine = (Get-Content ".\release\$apk.sha256" -Raw).Trim()
-            $apkShaFileHash = ($apkShaLine -split '\s+')[0].Trim()
-            if (-not $apkShaFileHash.Equals($actualApkSha, [System.StringComparison]::OrdinalIgnoreCase)) {
-              throw "APK sha256 file mismatch:`n  file says: $apkShaFileHash`n  actual:    $actualApkSha"
-            }
-            $apkMb = [math]::Round((Get-Item ".\release\$apk").Length/1MB,1)
-            Write-Host "  apk      : $apk ($apkMb MB)"
-            Write-Host "  apk sha  : $actualApkSha"
-            # Regression gate: per-ABI APK must not exceed 110 MB (baseline ~90 MB + margin)
-            if ($apkMb -gt 110) {
-              throw "APK SIZE REGRESSION: $apk is $apkMb MB (>110 MB limit). Expected ~90 MB per ABI."
-            }
-          }
-
-          $m = Get-Content $manifest -Raw | ConvertFrom-Json
-          if (-not $m.url.EndsWith("/$env:ZIP_NAME")) {
-            throw "manifest url does not point at $env:ZIP_NAME : $($m.url)"
-          }
-          if ($m.sha256 -ne $actualZipSha) {
-            throw "manifest sha256 mismatch with actual zip: $($m.sha256) vs $actualZipSha"
-          }
-          Write-Host "Release artifact dry-run validation passed:"
-          Write-Host "  zip      : $zip ($([math]::Round((Get-Item $zip).Length/1MB,1)) MB)"
-          Write-Host "  sha256   : $actualZipSha"
-          Write-Host "  manifest : v$($m.version) -> $($m.url)"
-          Write-Host "  signature: $sig"
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -875,68 +836,66 @@ jobs:
             release/ClashEdge-android-${{ needs.prepare.outputs.version }}-armeabi-v7a.apk.sha256
 
       - name: Upload release assets
-        shell: pwsh
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $zip = ".\release\$env:ZIP_NAME"
-          $sha = "$zip.sha256"
-          $manifest = ".\release\portable-manifest.json"
-          $sig = "$manifest.minisig"
-          $ver = "${{ needs.prepare.outputs.version }}"
-          $apks = Get-ChildItem ".\release\ClashEdge-android-$ver-*.apk" -Name
-          if ($apks.Count -eq 0) { throw "No Android APK found in release/" }
-          $upload = @($zip, $sha, $manifest, $sig)
-          foreach ($apk in $apks) {
-            $upload += ".\release\$apk"
-            $upload += ".\release\$apk.sha256"
-          }
-          foreach ($f in $upload) {
-            if (-not (Test-Path $f)) { throw "Upload source missing: $f" }
-          }
-          gh release upload ${{ needs.prepare.outputs.tag }} $upload --clobber
+          set -euo pipefail
+          ver="${{ needs.prepare.outputs.version }}"
+          shopt -s nullglob
+          apks=(release/ClashEdge-android-$ver-*.apk)
+          if [ ${#apks[@]} -eq 0 ]; then echo "No Android APK found in release/" >&2; exit 1; fi
+          upload=(release/$ZIP_NAME release/$ZIP_NAME.sha256 release/portable-manifest.json release/portable-manifest.json.minisig)
+          for apk in "${apks[@]}"; do
+            upload+=("$apk" "$apk.sha256")
+          done
+          for f in "${upload[@]}"; do
+            if [ ! -f "$f" ]; then echo "Upload source missing: $f" >&2; exit 1; fi
+          done
+          gh release upload "${{ needs.prepare.outputs.tag }}" "${upload[@]}" --clobber
 
       - name: Publish release
-        shell: pwsh
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "${{ needs.prepare.outputs.tag }}"
-          $prerelease = "${{ needs.prepare.outputs.prerelease }}" -eq "true"
-          if ($prerelease) {
+          tag="${{ needs.prepare.outputs.tag }}"
+          if [ "${{ needs.prepare.outputs.prerelease }}" = "true" ]; then
             # Re-assert the pre-release flag: releases/latest must stay on the
             # newest stable release, never on a beta/rc/alpha.
-            gh release edit $tag --draft=false --prerelease
-          } else {
-            gh release edit $tag --draft=false --latest
-          }
-          if ($LASTEXITCODE -ne 0) { throw "gh release edit failed (exit $LASTEXITCODE)" }
+            gh release edit "$tag" --draft=false --prerelease
+          else
+            gh release edit "$tag" --draft=false --latest
+          fi
 
       # Hard guarantee for the updater: it reads releases/latest, so a beta tag
       # leaking into "Latest" would be offered to every stable client.
       - name: Verify release channel (pre-release must not become latest)
-        shell: pwsh
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "${{ needs.prepare.outputs.tag }}"
-          $prerelease = "${{ needs.prepare.outputs.prerelease }}" -eq "true"
-          $view = gh release view $tag --json isPrerelease,isDraft | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or -not $view) { throw "gh release view failed for $tag" }
-          if ($view.isDraft) { throw "Release $tag is still a draft" }
-          if ($prerelease -and -not $view.isPrerelease) {
-            throw "Tag $tag is a pre-release but GitHub published it as a normal release"
-          }
-          if (-not $prerelease -and $view.isPrerelease) {
-            throw "Stable tag $tag was unexpectedly published as a pre-release"
-          }
-          $latest = gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name 2>$null
-          if ($LASTEXITCODE -eq 0 -and $latest) {
-            $latestView = gh release view $latest --json isPrerelease | ConvertFrom-Json
-            if ($LASTEXITCODE -ne 0 -or -not $latestView) { throw "Cannot read latest release $latest" }
-            if ($latestView.isPrerelease) {
-              throw "releases/latest points at pre-release $latest 闂?stable clients would be offered a beta"
-            }
-            Write-Host "releases/latest: $latest (stable)"
-          }
-          Write-Host "Release channel OK: $tag (prerelease=$prerelease)"
+          set -euo pipefail
+          tag="${{ needs.prepare.outputs.tag }}"
+          prerelease="${{ needs.prepare.outputs.prerelease }}"
+          is_draft=$(gh release view "$tag" --json isDraft --jq '.isDraft')
+          is_pre=$(gh release view "$tag" --json isPrerelease --jq '.isPrerelease')
+          if [ "$is_draft" = "true" ]; then echo "Release $tag is still a draft" >&2; exit 1; fi
+          if [ "$prerelease" = "true" ] && [ "$is_pre" != "true" ]; then
+            echo "Tag $tag is a pre-release but GitHub published it as a normal release" >&2
+            exit 1
+          fi
+          if [ "$prerelease" != "true" ] && [ "$is_pre" = "true" ]; then
+            echo "Stable tag $tag was unexpectedly published as a pre-release" >&2
+            exit 1
+          fi
+          latest=$(gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name 2>/dev/null || true)
+          if [ -n "$latest" ]; then
+            latest_pre=$(gh release view "$latest" --json isPrerelease --jq '.isPrerelease')
+            if [ "$latest_pre" = "true" ]; then
+              echo "releases/latest points at pre-release $latest - stable clients would be offered a beta" >&2
+              exit 1
+            fi
+            echo "releases/latest: $latest (stable)"
+          fi
+          echo "Release channel OK: $tag (prerelease=$prerelease)"

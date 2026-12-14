@@ -115,7 +115,7 @@ Element Plus 通过 `styles.css` 桥接：彩色**文字**位置取 `*-fg`；**�
 4. 改视觉只改 `design/tokens.json` 再运行 `npm run tokens`，不要在视图里临时调色。
 5. 行为变化时同步更新 `*.spec.ts`，不要删测试来让 CI 变绿。
 
-## 9. 守护（`scripts/ci/quality.ps1`）
+## 9. 守护（CI 质量检查）
 
 - **token 产物一致**：运行 `npm run tokens` 后，`tokens.css` 与 `Tokens.kt` 必须与运行前完全相同。
 - **无颜色字面量**：`apps/windows/src` 下的 `views/`、`components/`、`App.vue`（不含 `*.spec.ts`）出现 HEX 或 `rgb()` / `rgba()` 即失败。

@@ -5,7 +5,7 @@
 轻量便携的 Mihomo 客户端，支持智能分流，开箱即用。
 
 [![License](https://img.shields.io/badge/License-MIT-2465F0?style=flat-square&labelColor=15171B)](LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/akaspyrean/clashedge/ci.yml?branch=main&label=CI&style=flat-square&labelColor=15171B&color=2465F0)](https://github.com/akaspyrean/clashedge/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/akaspyrean/clashedge/auto-validate-clashedge.yml?branch=main&label=CI&style=flat-square&labelColor=15171B&color=2465F0)](https://github.com/akaspyrean/clashedge/actions/workflows/auto-validate-clashedge.yml)
 [![Release](https://img.shields.io/github/v/release/akaspyrean/clashedge?style=flat-square&label=Release&labelColor=15171B&color=2465F0&prefix=v)](../../releases)
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-2465F0?style=flat-square&labelColor=15171B)](#平台)
 [![Android](https://img.shields.io/badge/Android-Preview-F0A01E?style=flat-square&labelColor=15171B)](#平台)

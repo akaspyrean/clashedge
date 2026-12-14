@@ -34,7 +34,7 @@ desugar = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref 
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "kotlinxCoroutines" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
-# Mihomo Android core (AAR / JNI). Built from source via android-mihomo-aar.yml workflow.
+# Mihomo Android core (AAR / JNI). Built from source via hybrid-build-mihomo-aar.yml workflow.
 # For local dev: place mihomo-core.aar in apps/android/app/libs/
 # For CI: download from workflow artifact.
 # Disabled: no such artifact is published (404 on Maven Central / JitPack).

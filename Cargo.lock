@@ -565,6 +565,7 @@ dependencies = [
 name = "clashedge-bench"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "clashedge-core",
  "serde",
  "serde_json",

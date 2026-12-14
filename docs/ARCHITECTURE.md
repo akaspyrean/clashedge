@@ -37,8 +37,7 @@ crates/
 shared/product.json       # 产品单一来源：组名 / 内置规则集 / 规则链（构建期生成两端常量）
 packaging/windows/      # 便携包模板（DefaultData、Other/Help）
 scripts/
-  ci/quality.ps1        # 唯一质量门（CI 与 Release 共用）
-  windows/              # 平台薄入口（代码签名）
+  # 构建与发布由 GitHub Actions 编排，逻辑在 crates/clashedge-tools
 tests/                  # 跨语言共享的测试夹具（Rust 测试使用内联 YAML，无需外部文件）
 build/assets/           # prepare-assets 的缓存与 staging（gitignored）
 ```
@@ -177,7 +176,7 @@ Other/Help/              # 附属文档
 ## 发布与更新
 
 ```text
-push v* tag → quality.ps1（fmt/clippy/test/audit/前端测试/build）
+push v* tag → Quality（fmt/clippy/test/audit/前端测试/build）
            → build：Tauri --no-bundle → prepare-assets 取内核 → package-portable 组包
            → ZIP（稳定名 ClashEdge-portable-win64.zip）+ SHA256
            → manifest + minisign 签名 → dry-run 校验 → attest → 发布
@@ -204,11 +203,10 @@ push v* tag → quality.ps1（fmt/clippy/test/audit/前端测试/build）
 
 ## 测试与质量
 
-- `scripts/ci/quality.ps1` 是唯一质量门：Windows 壳与 `clashedge-core` 的 cargo fmt/clippy/test、
-  cargo audit、cargo deny（licenses/bans/sources，见 `src-tauri/deny.toml`）、npm audit、
-  Vitest、前端 build；CI（push/PR）与 Release（tag）调用同一份。CI 的 `build` job 用
-  `-BuildOnly` 只跑产物步骤，不重复 `lint-test` 已通过的检查。
-- Launcher 故障注入测试（`ClashEdge.exe --test-recovery`）纳入 Release：
+- 质量门由 GitHub Actions 直接编排原生检查（`.github/workflows/auto-validate-clashedge.yml` 与 `manual-release-clashedge.yml`）：
+  Windows 壳与 `clashedge-core` 的 cargo fmt/clippy/test、cargo audit、cargo deny
+  （licenses/bans/sources，见 `src-tauri/deny.toml`）、pnpm audit、Vitest 与前端 build。
+  CI 的 `build` job 只跑产物步骤，不重复 `lint-test` 已通过的检查。- Launcher 故障注入测试（`ClashEdge.exe --test-recovery`）纳入 Release：
   5 个 kill 点（pending/verified/swapping/committed/nojournal）必须全部恢复成功。
 - 需要人工观察的场景不进仓库门禁，靠长期实际使用发现。
 
