@@ -1,16 +1,16 @@
-name: Build mihomo Android AAR
+name: Hybrid · Build Mihomo AAR
 
 on:
   push:
     branches: [main]
     paths:
       - "apps/android/mihomo-wrapper/**"
-      - ".github/workflows/android-mihomo-aar.yml"
+      - ".github/workflows/hybrid-build-mihomo-aar.yml"
   pull_request:
     branches: [main]
     paths:
       - "apps/android/mihomo-wrapper/**"
-      - ".github/workflows/android-mihomo-aar.yml"
+      - ".github/workflows/hybrid-build-mihomo-aar.yml"
   workflow_dispatch:
     inputs:
       mihomo-version:

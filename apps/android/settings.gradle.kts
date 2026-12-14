@@ -29,7 +29,7 @@ dependencyResolutionManagement {
         mavenCentral()
         // Mihomo Android core (AAR / JNI).
         maven { url = uri("https://jitpack.io") }
-        // Local AAR for mihomo-core (built via android-mihomo-aar.yml)
+        // Local AAR for mihomo-core (built via hybrid-build-mihomo-aar.yml)
         flatDir { dirs(":app:libs") }
     }
 }

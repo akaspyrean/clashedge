@@ -1,7 +1,7 @@
 //! Release helper for the Mihomo core publishing workflow.
 //!
 //! Replaces three inline scripts (Python/JavaScript) that lived in
-//! `.github/workflows/publish-mihomo-core.yml`:
+//! `.github/workflows/manual-publish-mihomo-core.yml`:
 //!
 //! - `mihomo-core-manifest`: hash the core binary and write its compact manifest
 //! - `unwrap-minisig`: turn the Tauri signer's base64 output into the standard

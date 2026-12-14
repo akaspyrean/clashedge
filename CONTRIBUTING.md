@@ -46,7 +46,7 @@ build(deps): bump tauri from 2.8 to 2.9
 
 ## Local quality check
 
-The same native checks run in CI (`.github/workflows/ci.yml`):
+The same native checks run in CI (`.github/workflows/auto-validate-clashedge.yml`):
 
 ```bash
 pnpm install --frozen-lockfile

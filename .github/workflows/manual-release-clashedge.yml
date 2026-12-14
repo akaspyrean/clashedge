@@ -1,4 +1,4 @@
-name: Release
+name: Manual · Release ClashEdge
 
 # Releases are tag-driven only: pushing a v* tag is the single release trigger.
 # Tag immutability is enforced by the repository's GitHub Rulesets (immutable
@@ -47,7 +47,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-clashedge-${{ github.ref_name }}
   # A release run must not be interrupted: cancelling midway can leave a
   # half-published state (draft with partial assets / inconsistent signatures).
   cancel-in-progress: false
@@ -241,13 +241,13 @@ jobs:
           ./gradlew test --console=plain --no-daemon
 
   # Build the mihomo-core AAR as part of the release chain. The reusable
-  # workflow android-mihomo-aar.yml checks out the wrapper + the pinned mihomo
+  # workflow hybrid-build-mihomo-aar.yml checks out the wrapper + the pinned mihomo
   # source and runs gomobile bind; its mihomo-version default matches the
   # wrapper's go.mod. android-build-unsigned downloads the artifact into
   # app/libs/ so the Gradle auto-detect picks it up.
   android-build-aar:
     needs: prepare
-    uses: ./.github/workflows/android-mihomo-aar.yml
+    uses: ./.github/workflows/hybrid-build-mihomo-aar.yml
     permissions:
       contents: read
 

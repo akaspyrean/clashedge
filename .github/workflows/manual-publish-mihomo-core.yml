@@ -1,4 +1,4 @@
-name: Publish Mihomo Core
+name: Manual · Publish Mihomo Core
 
 # Publishes the Mihomo executable independently from ClashEdge app releases.
 # The download job handles upstream data without signing credentials; only the

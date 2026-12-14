@@ -203,7 +203,7 @@ push v* tag → Quality（fmt/clippy/test/audit/前端测试/build）
 
 ## 测试与质量
 
-- 质量门由 GitHub Actions 直接编排原生检查（`.github/workflows/ci.yml` 与 `release.yml`）：
+- 质量门由 GitHub Actions 直接编排原生检查（`.github/workflows/auto-validate-clashedge.yml` 与 `manual-release-clashedge.yml`）：
   Windows 壳与 `clashedge-core` 的 cargo fmt/clippy/test、cargo audit、cargo deny
   （licenses/bans/sources，见 `src-tauri/deny.toml`）、pnpm audit、Vitest 与前端 build。
   CI 的 `build` job 只跑产物步骤，不重复 `lint-test` 已通过的检查。- Launcher 故障注入测试（`ClashEdge.exe --test-recovery`）纳入 Release：

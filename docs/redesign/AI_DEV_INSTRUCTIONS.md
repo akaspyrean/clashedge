@@ -346,7 +346,7 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 ```
 
-完整质量门：见 `.github/workflows/ci.yml` 的原生检查步骤。
+完整质量门：见 `.github/workflows/auto-validate-clashedge.yml` 的原生检查步骤。
 
 ### 每个 PR 的自检清单
 
