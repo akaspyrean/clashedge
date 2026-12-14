@@ -203,11 +203,10 @@ push v* tag → Quality（fmt/clippy/test/audit/前端测试/build）
 
 ## 测试与质量
 
-- `scripts/ci/quality.ps1` 是唯一质量门：Windows 壳与 `clashedge-core` 的 cargo fmt/clippy/test、
-  cargo audit、cargo deny（licenses/bans/sources，见 `src-tauri/deny.toml`）、npm audit、
-  Vitest、前端 build；CI（push/PR）与 Release（tag）调用同一份。CI 的 `build` job 用
-  `-BuildOnly` 只跑产物步骤，不重复 `lint-test` 已通过的检查。
-- Launcher 故障注入测试（`ClashEdge.exe --test-recovery`）纳入 Release：
+- 质量门由 GitHub Actions 直接编排原生检查（`.github/workflows/ci.yml` 与 `release.yml`）：
+  Windows 壳与 `clashedge-core` 的 cargo fmt/clippy/test、cargo audit、cargo deny
+  （licenses/bans/sources，见 `src-tauri/deny.toml`）、pnpm audit、Vitest 与前端 build。
+  CI 的 `build` job 只跑产物步骤，不重复 `lint-test` 已通过的检查。- Launcher 故障注入测试（`ClashEdge.exe --test-recovery`）纳入 Release：
   5 个 kill 点（pending/verified/swapping/committed/nojournal）必须全部恢复成功。
 - 需要人工观察的场景不进仓库门禁，靠长期实际使用发现。
 

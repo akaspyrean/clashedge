@@ -108,7 +108,7 @@ class ProfileRepository(
     }
 
     /**
-     * Runtime rule dir (filesDir/rules). The real rule sets are pinned in `assets.lock.json` (staged by `scripts/assets/prepare.ps1`)
+     * Runtime rule dir (filesDir/rules). The real rule sets are pinned in `assets.lock.json` (staged by `prepare-assets`)
      * at the repo root and should be copied into assets/ at build time; until then
      * placeholders keep the config loadable. This matches the shared rule set
      * (direct / proxy / media / ai / ad) used by Windows.

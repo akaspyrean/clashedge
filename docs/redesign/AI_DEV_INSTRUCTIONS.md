@@ -346,7 +346,7 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 ```
 
-完整质量门：在仓库根目录用 PowerShell 运行 `.\scripts\ci\quality.ps1`。
+完整质量门：见 `.github/workflows/ci.yml` 的原生检查步骤。
 
 ### 每个 PR 的自检清单
 

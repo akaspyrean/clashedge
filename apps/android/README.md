@@ -92,7 +92,7 @@ state to `STOPPED`/`ERROR` — the UI can never show a fake "connected".
 > the build reports `dev`. `versionCode` derives deterministically from
 > `x.y.z` as `x*1_000_000 + y*1_000 + z` (`dev` builds use 1).
 
-```powershell
+```ash
 # 1) Stage the pinned rule set into assets (prepare-assets first)
 cargo run -p clashedge-tools --bin sync-rules -- --root .
 
@@ -164,7 +164,7 @@ Mihomo 版本：v1.19.33
 - 体积回归门禁：单 APK >110 MB 时 release workflow 失败。
 
 ### 本地验证
-```pwsh
+```at
 # 在 apps/android 下执行（需 JDK 17 + Android SDK + 本地 AAR）
 .\gradlew.bat :app:assembleRelease
 # 产物：app/build/outputs/apk/release/app-<abi>-release-unsigned.apk
