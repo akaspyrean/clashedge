@@ -53,7 +53,7 @@ const classes = computed(() => [
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
+  height: var(--ce-control-h);
   padding: 0 var(--ce-space-3);
   border: 1px solid var(--ce-border);
   border-radius: var(--ce-radius-md);
@@ -61,29 +61,43 @@ const classes = computed(() => [
   color: var(--ce-text-primary);
   font: inherit;
   font-size: 13px;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color var(--ce-dur-fast) ease;
+  transition:
+    background-color var(--ce-dur-fast) var(--ce-ease-standard),
+    border-color var(--ce-dur-fast) var(--ce-ease-standard),
+    transform var(--ce-dur-fast) var(--ce-ease-spring);
 }
 
 .ce-btn:hover:not(:disabled) {
   background: var(--ce-fill-hover);
 }
 
+.ce-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
 .ce-btn--small {
-  height: 26px;
+  height: var(--ce-control-h-sm);
   padding: 0 var(--ce-space-2);
   font-size: 12px;
 }
 
 .ce-btn--primary {
-  border-color: var(--ce-accent-fg);
-  background: var(--ce-accent-fg);
+  border-color: var(--ce-accent-bg);
+  background: var(--ce-accent-bg);
   color: var(--ce-on-accent);
 }
 
 .ce-btn--primary:hover:not(:disabled) {
-  background: var(--ce-accent-fg-hover, var(--ce-accent-fg));
+  border-color: var(--ce-accent-bg-hover);
+  background: var(--ce-accent-bg-hover);
+}
+
+.ce-btn--primary:active:not(:disabled) {
+  border-color: var(--ce-accent-bg-press);
+  background: var(--ce-accent-bg-press);
 }
 
 .ce-btn--warning {
@@ -93,8 +107,8 @@ const classes = computed(() => [
 }
 
 .ce-btn--danger {
-  border-color: var(--ce-danger-fg);
-  background: var(--ce-danger-fg);
+  border-color: var(--ce-danger-bg);
+  background: var(--ce-danger-bg);
   color: var(--ce-on-accent);
 }
 

@@ -323,22 +323,38 @@ html[data-theme="dark"] {
  * 圆角胶囊比整块高亮更轻盈。 */
 .app-menu .menu-item {
   position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ce-space-3);
   border-radius: var(--ce-radius-md);
   margin: 2px 8px;
-  height: 40px;
-  line-height: 40px;
+  padding: 0 var(--ce-space-3);
+  height: 38px;
+  line-height: 1;
+  font: var(--ce-type-body-strong);
+  color: var(--ce-text-secondary);
+  text-decoration: none;
   transition:
-    background-color var(--ce-dur-fast) ease,
-    color var(--ce-dur-fast) ease;
+    background-color var(--ce-dur-fast) var(--ce-ease-standard),
+    color var(--ce-dur-fast) var(--ce-ease-standard);
+}
+
+.app-menu .menu-item > svg {
+  flex: none;
+  opacity: 0.85;
 }
 
 .app-menu .menu-item.is-active {
   background: var(--ce-accent-soft);
   color: var(--ce-accent-fg);
-  font-weight: 500;
 }
 
-.app-menu .menu-item:hover {
+.app-menu .menu-item.is-active > svg {
+  opacity: 1;
+}
+
+/* 选中项 hover 不能被普通 hover 覆盖（否则选中胶囊会变灰）。 */
+.app-menu .menu-item:not(.is-active):hover {
   background: var(--ce-fill-hover);
   color: var(--ce-text-primary);
 }
@@ -515,10 +531,10 @@ html[data-theme="dark"] {
   height: 20px;
   margin: 0;
   border-radius: var(--ce-radius-full);
-  background: var(--ce-border);
+  background: var(--ce-switch-off);
   position: relative;
   cursor: pointer;
-  transition: background-color var(--ce-dur-fast) ease;
+  transition: background-color var(--ce-dur-fast) var(--ce-ease-standard);
 }
 
 .ce-switch::after {
@@ -529,12 +545,13 @@ html[data-theme="dark"] {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--ce-on-accent, #fff);
-  transition: transform var(--ce-dur-fast) ease;
+  background: var(--ce-on-accent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform var(--ce-dur-fast) var(--ce-ease-standard);
 }
 
 .ce-switch:checked {
-  background: var(--ce-accent-fg);
+  background: var(--ce-accent-bg);
 }
 
 .ce-switch:checked::after {

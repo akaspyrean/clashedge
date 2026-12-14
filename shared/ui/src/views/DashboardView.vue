@@ -7,7 +7,7 @@ import CeButton from "@/components/ui/CeButton.vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import CeSegmented from "@/components/ui/CeSegmented.vue";
-import CeSparkline from "@/components/ui/CeSparkline.vue";
+import CeTrafficChart from "@/components/ui/CeTrafficChart.vue";
 import CeStatusCore, { type CoreState } from "@/components/ui/CeStatusCore.vue";
 import { useAction } from "@/composables/useAction";
 import { usePolling } from "@/composables/usePolling";
@@ -131,14 +131,6 @@ const coreErrorMessage = computed(() => {
 const coreLabel = computed(() =>
   coreState.value === "running" && !carrying.value ? t("dashboard.status_idle") : undefined,
 );
-const coreVersion = computed(() => {
-  const v = (core.status.version ?? "").trim();
-  if (!v || v === "—") return "—";
-  if (/^mihomo\b/i.test(v)) {
-    return v.replace(/^mihomo\s*v?/i, "mihomo v");
-  }
-  return `mihomo ${v.startsWith("v") ? v : `v${v}`}`;
-});
 const mixedPort = computed(() => config.config?.["mixed-port"] ?? "—");
 
 // 动作守卫：restart/reload 无自带 starting 状态，用统一 busy 防连点；start/stop 由 store 兜底。
@@ -191,13 +183,19 @@ const sessionLine = computed(() =>
         <CeStatusCore :state="coreState" :label="coreLabel" :error-message="coreErrorMessage" @toggle="onToggleCore">
           <template #info>
             <div class="core-info">
-              <div class="core-info-line">混合端口 {{ mixedPort }}</div>
-              <div class="core-info-line">{{ coreVersion }}</div>
+              <div class="core-info-line">
+                <span class="core-info-key">{{ $t("dashboard.mixed_port") }}</span>
+                <span class="core-info-value">{{ mixedPort }}</span>
+              </div>
             </div>
           </template>
           <template #actions="{ statusText }">
             <div class="ce-core__actions">
-              <span class="core-status-label" role="status">{{ statusText }}</span>
+              <span
+                class="core-status-label"
+                :class="{ 'is-idle': running && !carrying, 'is-error': coreError }"
+                role="status"
+              >{{ statusText }}</span>
 
               <CeButton size="small" :disabled="!running || coreActionBusy" @click="onRestart">{{ $t("dashboard.restart") }}</CeButton>
               <CeButton size="small" plain :disabled="!running || coreActionBusy" @click="onReload">{{ $t("dashboard.reload") }}</CeButton>
@@ -246,27 +244,26 @@ const sessionLine = computed(() =>
 
       <!-- 实时流量 -->
       <section class="ce-card traffic-card" :aria-label="$t('dashboard.traffic_title')">
-        <div class="rates">
-          <div class="rate">
-            <span class="rate-label" style="color: var(--ce-chart-down)">↓ {{ $t("ui.chart.down") }}</span>
-            <span class="rate-figures">
+        <div class="traffic-top">
+          <div class="rates">
+            <div class="rate">
+              <span class="rate-label is-down">↓ {{ $t("ui.chart.down") }}</span>
               <span class="rate-value">{{ downRate[0] }}</span>
               <span class="rate-unit">{{ downRate[1] }}</span>
-            </span>
-          </div>
-          <div class="rate">
-            <span class="rate-label" style="color: var(--ce-chart-up)">↑ {{ $t("ui.chart.up") }}</span>
-            <span class="rate-figures">
+            </div>
+            <div class="rate">
+              <span class="rate-label is-up">↑ {{ $t("ui.chart.up") }}</span>
               <span class="rate-value">{{ upRate[0] }}</span>
               <span class="rate-unit">{{ upRate[1] }}</span>
-            </span>
+            </div>
           </div>
           <p class="session-line">{{ sessionLine }}</p>
         </div>
-        <CeSparkline
+        <CeTrafficChart
           :down="connections.rateDown"
           :up="connections.rateUp"
-          :label="$t('dashboard.traffic_chart_label')"
+          :show-legend="false"
+          :show-table-toggle="false"
         />
       </section>
     </div>
@@ -341,19 +338,73 @@ const sessionLine = computed(() =>
 .core-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ce-space-1);
 }
 
 .core-info-line {
-  font: var(--ce-type-callout);
-  color: var(--ce-text-secondary);
+  display: flex;
+  align-items: baseline;
+  gap: var(--ce-space-2);
   line-height: 1.4;
 }
 
+.core-info-key {
+  font: var(--ce-type-caption);
+  color: var(--ce-text-tertiary);
+}
+
+.core-info-value {
+  font: var(--ce-type-title-3);
+  color: var(--ce-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 状态胶囊：颜色跟随核心状态（running / idle / error），文字保持可读。 */
 .core-status-label {
-  font: var(--ce-type-callout);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ce-space-2);
+  padding: 2px var(--ce-space-2);
+  border-radius: var(--ce-radius-full);
+  background: var(--ce-fill-soft);
+  font: var(--ce-type-caption);
   color: var(--ce-text-secondary);
-  margin-right: var(--ce-space-2);
+  white-space: nowrap;
+}
+
+.core-status-label::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ce-idle);
+}
+
+.core-card :deep(.ce-core[data-state="running"]) .core-status-label:not(.is-idle) {
+  background: var(--ce-success-soft);
+  color: var(--ce-success-fg);
+}
+
+.core-card :deep(.ce-core[data-state="running"]) .core-status-label:not(.is-idle)::before {
+  background: var(--ce-success-solid);
+}
+
+.core-status-label.is-idle {
+  background: var(--ce-warning-soft);
+  color: var(--ce-warning-fg);
+}
+
+.core-status-label.is-idle::before {
+  background: var(--ce-warning-solid);
+}
+
+.core-status-label.is-error {
+  background: var(--ce-danger-soft);
+  color: var(--ce-danger-fg);
+}
+
+.core-status-label.is-error::before {
+  background: var(--ce-danger-solid);
 }
 
 .core-divider {
@@ -399,7 +450,17 @@ const sessionLine = computed(() =>
 .traffic-card {
   display: flex;
   flex-direction: column;
-  gap: var(--ce-space-3);
+  gap: var(--ce-space-4);
+  min-width: 0;
+}
+
+/* 顶部一行：左侧实时速率，右侧本次会话汇总（与图表 X 轴同宽对齐）。 */
+.traffic-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ce-space-2) var(--ce-space-4);
   min-width: 0;
 }
 
@@ -407,28 +468,29 @@ const sessionLine = computed(() =>
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--ce-space-3) var(--ce-space-8);
+  gap: var(--ce-space-2) var(--ce-space-6);
 }
 
 .rate {
   display: flex;
   align-items: baseline;
-  gap: var(--ce-space-2);
+  gap: var(--ce-space-1);
 }
 
 .rate-label {
   font: var(--ce-type-caption);
-  color: var(--ce-text-tertiary);
 }
 
-.rate-figures {
-  display: flex;
-  align-items: baseline;
-  gap: var(--ce-space-1);
+.rate-label.is-down {
+  color: var(--ce-chart-down);
+}
+
+.rate-label.is-up {
+  color: var(--ce-chart-up);
 }
 
 .rate-value {
-  font: var(--ce-type-caption);
+  font: var(--ce-type-title-3);
   color: var(--ce-text-primary);
   font-variant-numeric: tabular-nums;
 }
@@ -440,10 +502,11 @@ const sessionLine = computed(() =>
 
 .session-line {
   margin: 0;
-  margin-left: auto;
   font: var(--ce-type-caption);
   color: var(--ce-text-tertiary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>

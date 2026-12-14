@@ -170,9 +170,9 @@ function onSelect() {
   max-width: 100%;
   box-sizing: border-box;
   font-family: var(--ce-font-mono);
-  font-size: 11px;
-  line-height: 14px;
-  color: var(--ce-text-disabled);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ce-text-tertiary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -183,9 +183,9 @@ function onSelect() {
   align-items: center;
   justify-content: center;
   padding: 1px 5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10px;
-  font-weight: 700;
+  font-family: var(--ce-font-mono);
+  font-size: 11px;
+  font-weight: 600;
   line-height: 1;
   border-radius: 4px;
   background: var(--ce-accent-soft);

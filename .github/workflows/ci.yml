@@ -207,18 +207,27 @@ jobs:
           path: apps/windows/src-tauri/gen/apple
           if-no-files-found: ignore
 
-  # Desktop cross-platform compile: the same Tauri app must build on macOS and
-  # Linux, not only Windows. This is the only runner that can verify the
-  # cfg(windows) gating of the platform modules.
+  # Desktop cross-platform build: the same Tauri app must link and bundle on
+  # macOS and Linux, not only Windows. This is the only runner that can verify
+  # the cfg(windows) gating of the platform modules, and it produces the real
+  # installable artifacts (APP/DMG, AppImage/DEB) instead of a type-check only.
   desktop-cross:
     needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.windows == 'true'
+    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.windows == 'true' || needs.changes.outputs.ui == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        include:
+          - os: macos-latest
+            bundles: app,dmg
+          - os: ubuntu-latest
+            bundles: deb,appimage
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
+    env:
+      # src-tauri/rust-toolchain.toml pins the Windows MSVC host; rustup rejects
+      # that tuple on macOS/Linux, so this job overrides it.
+      RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Linux system dependencies (Tauri)
@@ -226,10 +235,33 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev
+      - run: corepack enable
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Check desktop app for ${{ matrix.os }}
-        run: cargo check -p clash-edge
+        with:
+          workspaces: |
+            apps/windows/src-tauri
+            crates/clashedge-core
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build the desktop bundles for ${{ matrix.os }}
+        working-directory: apps/windows
+        run: pnpm exec tauri build --bundles ${{ matrix.bundles }}
+      - name: Upload desktop bundles
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-bundles-${{ matrix.os }}
+          path: |
+            apps/windows/src-tauri/target/release/bundle/dmg/*.dmg
+            apps/windows/src-tauri/target/release/bundle/macos/*.app
+            apps/windows/src-tauri/target/release/bundle/appimage/*.AppImage
+            apps/windows/src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
 
   # Tauri Android target: generates the Android project from the unified Tauri
   # app and builds a debug APK. This is the path that will replace the legacy
@@ -271,9 +303,9 @@ jobs:
       - name: Initialize the Tauri Android project
         working-directory: apps/windows
         run: pnpm exec tauri android init --ci
-      - name: Build the Tauri Android debug APK
+      - name: Build the Tauri Android debug APK and AAB
         working-directory: apps/windows
-        run: pnpm exec tauri android build --apk --debug
+        run: pnpm exec tauri android build --apk --aab --debug
       # The generated Android project is gitignored but is exactly what the
       # Compose -> shared Vue UI migration needs; keep it even when the build fails.
       # Source project only: the raw tree is ~1 GB because it includes Gradle
@@ -295,6 +327,7 @@ jobs:
             apps/windows/src-tauri/gen/android/gradle.properties
             apps/windows/src-tauri/gen/android/gradle
             apps/windows/src-tauri/gen/android/app/build/outputs/apk
+            apps/windows/src-tauri/gen/android/app/build/outputs/bundle
           if-no-files-found: ignore
 
   build:
