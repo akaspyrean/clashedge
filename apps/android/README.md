@@ -11,6 +11,13 @@ Subscription parsing and runtime-config synthesis now come from the shared Rust
 core; the Mihomo AAR is wired through `MihomoCore`, but real-device traffic is
 still unverified (no device in CI).
 
+## Tauri Android target (migration path)
+
+The unified Tauri app can generate its own Android project (`tauri android
+init`) and build a debug APK. The `android-tauri` CI job verifies that path on a
+runner with JDK 17 + Android SDK/NDK; it replaces the Compose UI only after the
+Tauri build and real-device VPN checks pass. Locally this cannot run without a
+JDK and Android SDK.
 Current state (as of 2026-12-09):
 
 - **Release chain integrated**: `android-build` runs in `release.yml` with the
