@@ -413,15 +413,23 @@ fn median_latency(points: &[NodeProbePoint]) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_data_dir() -> PathBuf {
+        // Windows clocks can be coarse enough that parallel tests observe the
+        // same nanosecond timestamp; a process-wide counter keeps each test's
+        // directory unique so one test cannot delete another's files.
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let dir =
-            std::env::temp_dir().join(format!("clashedge-health-{}-{unique}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "clashedge-health-{}-{unique}-{sequence}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
