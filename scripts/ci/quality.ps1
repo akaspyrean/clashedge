@@ -7,7 +7,6 @@
 # Usage (from repo root):
 #   pwsh scripts/ci/quality.ps1
 #   pwsh scripts/ci/quality.ps1 -SkipCargoAudit    # if cargo-audit is unavailable
-#   pwsh scripts/ci/quality.ps1 -SkipLauncher      # no .NET Framework csc.exe on this machine
 #
 # Exit code 0 = all checks passed; non-zero = at least one failed.
 # ASCII-only; Windows PowerShell 5.1 compatible.
@@ -15,7 +14,6 @@
 [CmdletBinding()]
 param(
   [switch]$SkipCargoAudit,
-  [switch]$SkipLauncher,
   [switch]$Fast,
   # CI 的 build job 已经拿到 lint-test 的全部通过结果；它只需要验证
   # 发布构建与安装包，不再重复 fmt/clippy/test/typecheck。
@@ -275,23 +273,15 @@ if (-not $Fast) {
   }
 }
 
-# The C# launcher used to be compiled only at release time, so a compile error or
-# a recovery regression was discovered while cutting a release. Build it and run
-# its fault-injection tests in the same gate as everything else.
-if (-not $SkipLauncher -and -not $Fast) {
-  Invoke-Step 'launcher compile + recovery tests' {
-    $csc = Get-ChildItem "C:\Windows\Microsoft.NET\Framework64" -Filter "csc.exe" -Recurse -ErrorAction SilentlyContinue |
-           Sort-Object FullName -Descending | Select-Object -First 1
-    if (-not $csc) { throw "csc.exe not found (use -SkipLauncher to skip on machines without .NET Framework)" }
-    $outDir = Join-Path $repoRoot 'build\launcher-test'
-    New-Item -ItemType Directory -Force $outDir | Out-Null
-    $exe = Join-Path $outDir 'ClashEdge.exe'
-    $src = Join-Path $repoRoot 'packaging\windows\launcher\ClashEdge.Launcher.cs'
-    & $csc.FullName /nologo /target:winexe "/out:$exe" `
-      /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
-      /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll $src
+# The launcher is part of the product entry point: a compile error or a recovery
+# regression must be caught by the same gate as the app, not while cutting a release.
+if (-not $Fast) {
+  Invoke-Step 'launcher build + recovery tests' {
+    cargo build --release -p clashedge-launcher
     if ($LASTEXITCODE -ne 0) { return }
-    # winexe: Start-Process -Wait -PassThru is the only reliable way to get the exit code.
+    $exe = Join-Path $srcTauri 'target\release\clash-edge-launcher.exe'
+    if (-not (Test-Path $exe)) { throw "launcher binary not found: $exe" }
+    # GUI subsystem: Start-Process -Wait -PassThru is the only reliable way to get the exit code.
     $p = Start-Process -FilePath $exe -ArgumentList '--test-recovery' -Wait -PassThru -NoNewWindow
     $global:LASTEXITCODE = $p.ExitCode
   }

@@ -35,7 +35,7 @@
 
 | 文档 | 说明 |
 |------|------|
-| [Windows 打包脚本](packaging/windows-build.md) | build-portable.ps1、prepare.ps1 详解 |
+| [构建与发布](build-release.md) | Rust 打包工具、资产准备与发布流程 |
 | [Android 构建指南](../apps/android/README.md) | Gradle、签名、Mihomo AAR 接入 |
 
 ---

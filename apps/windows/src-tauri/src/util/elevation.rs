@@ -96,7 +96,7 @@ pub fn is_elevated() -> bool {
 
 /// 提权重启时携带的数据目录参数前缀（`--clash-edge-data-dir=`）。
 ///
-/// **便携数据目录必须显式透传**：参考包 C# 启动器靠 `CLASH_EDGE_DATA_DIR`
+/// **便携数据目录必须显式透传**：参考包 参考包启动器靠 `CLASH_EDGE_DATA_DIR`
 /// （以及 `HOME`/`APPDATA`/`LOCALAPPDATA`）把内层应用的数据目录指向包根
 /// `Data/`。`ShellExecuteExW("runas")` 走 shell 提权，**不会**可靠继承当前
 /// 进程的环境块；若不显式携带，新实例会退化成“安装版”判定、写到
@@ -353,7 +353,7 @@ mod tests {
 
     /// 回归：提权重启必须显式携带数据目录参数。
     ///
-    /// 曾经的真实故障：C# 启动器靠 `CLASH_EDGE_DATA_DIR` 指向包根 `Data/`，
+    /// 曾经的真实故障：参考包启动器靠 `CLASH_EDGE_DATA_DIR` 指向包根 `Data/`，
     /// 而 `ShellExecuteExW("runas")` 提权不继承环境变量 → 提权实例退化成
     /// 安装版判定、写到 `%APPDATA%`，用户看到"配置与订阅全部丢失"。
     /// 本测试锁定参数名与解析规则，防止后续再引入同类问题。

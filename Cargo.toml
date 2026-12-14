@@ -9,6 +9,8 @@ members = [
   "apps/windows/src-tauri",
   "crates/clashedge-core",
   "crates/clashedge-ffi",
+  "crates/clashedge-launcher",
+  "crates/clashedge-tools",
   "crates/clashedge-bench",
   "crates/tauri-plugin-vpn",
 ]

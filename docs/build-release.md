@@ -42,7 +42,7 @@ cargo check
 
 ```powershell
 # 1. 准备第三方资产 (mihomo、wintun、规则集、Geo 数据)
-.\scripts\assets\prepare.ps1
+cargo run --release -p clashedge-tools --bin prepare-assets -- --root .
 
 # 2. 构建前端
 cd apps/windows
@@ -52,17 +52,17 @@ pnpm run build
 cd src-tauri
 cargo build --release
 
-# 4. 编译 C# 启动器
-cd ../../../packaging/windows/launcher
-msbuild ClashEdge.Launcher.csproj /p:Configuration=Release /p:Platform=x64
-
-# 5. 组装便携包
+# 4. 编译 Rust 启动器（工作区成员 crates/clashedge-launcher）
 cd ../../..
-.\scripts\windows\build-portable.ps1
+cargo build --release -p clashedge-launcher
 
-# 6. 验证产物
-7z x dist/ClashEdge-portable-win64.zip -odist/test
-.\scripts\windows\scan-portable-paths.ps1 -Path dist/test -Strict
+# 5. 组装便携包（内含绝对路径泄漏扫描、ZIP 与 SHA256）
+cd ../../..
+cargo build --release -p clashedge-launcher -p clashedge-tools
+.\apps\windows\src-tauri\target\release\package-portable.exe --root .
+
+# 6. 验证产物（启动器事务故障注入）
+.\release\portable-out\ClashEdge.exe --test-recovery
 
 # 7. 功能测试
 cd dist/test
@@ -165,12 +165,11 @@ on:
 flowchart TD
     A[Push v1.0.9 tag] --> B[quality.ps1 全项通过]
     B --> C[build job<br/>contents: read<br/>无私钥]
-    C --> D[prepare.ps1 下载资产]
+    C --> D[prepare-assets 下载资产]
     D --> E[Tauri --no-bundle 构建]
-    E --> F[启动器编译 + --test-recovery]
-    F --> G[build-portable.ps1 组装 ZIP]
-    G --> H[scan-portable-paths 严格扫描]
-    H --> I[上传 Artifact]
+    E --> F[Rust 启动器 + --test-recovery]
+    F --> G[package-portable 组装 ZIP<br/>含路径扫描]
+    G --> I[上传 Artifact]
     I --> J[publish job<br/>Environment: release<br/>contents: write + id-token]
     J --> K[下载 Artifact]
     K --> L[Authenticode 签名<br/>Azure Trusted Signing]
@@ -295,7 +294,7 @@ git push origin v1.0.9
 | `cargo deny` 许可证冲突 | 新依赖引入非兼容许可证，评估替代或添加例外 `deny.toml` |
 | `npm audit` 高危漏洞 | 更新依赖或 `pnpm audit fix`，必要时 `overrides` |
 | `scan-portable-paths` 报错 | 新增代码硬编码路径，改用相对路径/环境变量 |
-| 启动器 `--test-recovery` 失败 | 查看 `Data/logs/launcher.log`，定位 kill point 逻辑 |
+| 启动器 `--test-recovery` 失败 | 查看终端输出的 FAIL 断言，定位 kill point 逻辑；启动失败详情见 `Data/launcher-error.log` |
 | Authenticode 签名失败 | 证书过期/吊锐、Azure 配额、网络超时 |
 
 ### 本地调试发布流程

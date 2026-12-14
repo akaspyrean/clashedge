@@ -1,5 +1,5 @@
-// AUTO-GENERATED — do not edit.
-// Source: design/tokens.json  ·  Generator: scripts/tokens/build.mjs  ·  Run: npm run tokens (apps/windows)
+// AUTO-GENERATED - do not edit.
+// Source: design/tokens.json  ·  Generator: scripts/tokens/build.ts  ·  Run: npm run tokens (apps/windows)
 package com.clashedge.android.ui.theme
 
 import androidx.compose.ui.graphics.Color

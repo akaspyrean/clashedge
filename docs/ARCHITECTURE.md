@@ -35,14 +35,12 @@ crates/
   clashedge-application/     # 统一业务应用层：运行时配置合成（build_runtime_config）、
                              #   语义归一（merge_rules）、八个平台能力 trait
 shared/product.json       # 产品单一来源：组名 / 内置规则集 / 规则链（构建期生成两端常量）
-packaging/windows/      # 便携包模板（DefaultData、launcher 源码、Other/Help）
+packaging/windows/      # 便携包模板（DefaultData、Other/Help）
 scripts/
-  assets/prepare.ps1    # 下载 → 校验 SHA256 → 缓存 → stage 第三方资产
   ci/quality.ps1        # 唯一质量门（CI 与 Release 共用）
-  windows/              # build-portable.ps1、scan-portable-paths.ps1
-  release/make-update-manifest.py
+  windows/              # 平台薄入口（代码签名）
 tests/                  # 跨语言共享的测试夹具（Rust 测试使用内联 YAML，无需外部文件）
-build/assets/           # prepare.ps1 的缓存与 staging（gitignored）
+build/assets/           # prepare-assets 的缓存与 staging（gitignored）
 ```
 
 ## 分层与依赖规则
@@ -162,7 +160,7 @@ src-tauri/src/
 ### 便携布局（三分离）
 
 ```text
-ClashEdge.exe            # C# launcher：设 CLASH_EDGE_DATA_DIR，拉起内层应用
+ClashEdge.exe            # Rust launcher：设 CLASH_EDGE_DATA_DIR，拉起内层应用
 App/ClashEdge/           # Tauri 应用本体 + sidecar/（mihomo-win64.exe、wintun.dll）
 App/DefaultData/         # 出厂默认数据（GeoIP/GeoSite/Country.mmdb/config.yaml）
 Data/                    # 用户数据（config.yaml、runtime-config.yaml、profiles、logs、rules）
@@ -180,7 +178,7 @@ Other/Help/              # 附属文档
 
 ```text
 push v* tag → quality.ps1（fmt/clippy/test/audit/前端测试/build）
-           → build：Tauri --no-bundle → prepare.ps1 取内核 → build-portable.ps1 组包
+           → build：Tauri --no-bundle → prepare-assets 取内核 → package-portable 组包
            → ZIP（稳定名 ClashEdge-portable-win64.zip）+ SHA256
            → manifest + minisign 签名 → dry-run 校验 → attest → 发布
 ```
@@ -193,7 +191,7 @@ push v* tag → quality.ps1（fmt/clippy/test/audit/前端测试/build）
 - 发布流水线按权限拆分：`build`（只读令牌、无签名私钥，运行第三方构建代码）→ `publish`（写权限+私钥，
   `npm ci --ignore-scripts`），发布前用刚构建的客户端自带验签器（`--verify-signature`）验证签名。
 - 第三方资产（mihomo、wintun.dll、内置规则集、geodata）不进 Git：版本/URL/SHA256
-  锁在 `assets.lock.json`，由 `scripts/assets/prepare.ps1` 物化到 `build/assets/staging/`。
+  锁在 `assets.lock.json`，由 `crates/clashedge-tools` 的 `prepare-assets` 物化到 `build/assets/staging/`。
   规则集与 geodata 由 `akaspyrean/external` 仓库发布（geodata 由其定时同步 Action
   镜像 MetaCubeX/meta-rules-dat），构建期固定到具体 commit（commit-sha raw URL 永久不可变），
   升级 = 改 lock 的 commit + 各文件 sha256 后提交，hash 由脚本逐字节校验，

@@ -1,5 +1,5 @@
 {
-  "$comment": "Third-party assets fetched at build time by scripts/assets/prepare.ps1. Hashes are pinned: changing an asset is a deliberate decision that must go through this file. Never point sha256 at an URL whose content you have not verified byte-for-byte. Rules are pinned to a specific commit of akaspyrean/external (raw URLs with a commit sha are immutable); bumping the commit is a deliberate refresh.",
+  "$comment": "Third-party assets fetched at build time by crates/clashedge-tools (prepare-assets). Hashes are pinned: changing an asset is a deliberate decision that must go through this file. Never point sha256 at an URL whose content you have not verified byte-for-byte. Rules are pinned to a specific commit of akaspyrean/external (raw URLs with a commit sha are immutable); bumping the commit is a deliberate refresh.",
   "version": 1,
   "assets": [
     {

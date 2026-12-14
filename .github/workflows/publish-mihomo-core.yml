@@ -19,6 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      # src-tauri/rust-toolchain.toml pins the Windows MSVC host; rustup rejects
+      # that tuple on Linux, so this job overrides it.
+      RUSTUP_TOOLCHAIN: stable
     outputs:
       version: ${{ steps.prepare.outputs.version }}
       tag: ${{ steps.prepare.outputs.tag }}
@@ -29,6 +33,9 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
+
+      - name: Build release tools
+        run: cargo build --release -p clashedge-tools --bin release-helper
 
       - name: Resolve and download upstream core
         id: prepare
@@ -66,26 +73,11 @@ jobs:
           cp "$work/extracted/mihomo-windows-amd64-compatible.exe" \
             release-core/mihomo-core-win-x64.exe
 
-          python3 - "$version" <<'PY'
-          import hashlib
-          import json
-          import pathlib
-          import sys
-
-          version = sys.argv[1]
-          binary = pathlib.Path("release-core/mihomo-core-win-x64.exe")
-          digest = hashlib.sha256(binary.read_bytes()).hexdigest()
-          manifest = {
-              "version": version,
-              "url": f"https://github.com/akaspyrean/clashedge/releases/download/mihomo-core-v{version}/mihomo-core-win-x64.exe",
-              "sha256": digest,
-              "notes": f"Mihomo core {version}",
-          }
-          pathlib.Path("release-core/mihomo-core-manifest.json").write_text(
-              json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n",
-              encoding="utf-8",
-          )
-          PY
+          apps/windows/src-tauri/target/release/release-helper mihomo-core-manifest \
+            --version "$version" \
+            --binary release-core/mihomo-core-win-x64.exe \
+            --out release-core/mihomo-core-manifest.json
+          cp apps/windows/src-tauri/target/release/release-helper release-core/
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$core_tag" >> "$GITHUB_OUTPUT"
@@ -130,50 +122,24 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          chmod +x ../../release-core/release-helper
           if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
             echo "TAURI_SIGNING_PRIVATE_KEY is required to publish core updates" >&2
             exit 1
           fi
           node node_modules/@tauri-apps/cli/tauri.js signer sign \
             ../../release-core/mihomo-core-manifest.json
-          node - <<'NODE'
-          const fs = require("node:fs");
-          const encoded = fs.readFileSync("../../release-core/mihomo-core-manifest.json.sig", "utf8").trim();
-          const decoded = Buffer.from(encoded, "base64").toString("utf8");
-          if (!decoded.includes("untrusted comment")) throw new Error("unexpected signer output");
-          fs.writeFileSync("../../release-core/mihomo-core-manifest.json.minisig", decoded);
-          NODE
+          ../../release-core/release-helper unwrap-minisig \
+            --in ../../release-core/mihomo-core-manifest.json.sig \
+            --out ../../release-core/mihomo-core-manifest.json.minisig
 
       - name: Verify signed manifest
         env:
           CLASHEDGE_UPDATE_PUBKEY: ${{ secrets.CLASHEDGE_UPDATE_PUBKEY }}
         run: |
           set -euo pipefail
-          python3 - <<'PY' > "$RUNNER_TEMP/minisign.pubkey"
-          import base64
-          import os
-
-          raw = os.environ.get("CLASHEDGE_UPDATE_PUBKEY", "").strip()
-          if not raw:
-              raise SystemExit("CLASHEDGE_UPDATE_PUBKEY is required to verify the core manifest")
-
-          def key_line(text):
-              lines = [line.strip() for line in text.splitlines() if line.strip()]
-              return next((line for line in lines if not line.startswith("untrusted comment")), None)
-
-          candidate = key_line(raw)
-          if candidate and len(candidate) == 56 and " " not in candidate:
-              print(candidate)
-          else:
-              try:
-                  decoded = base64.b64decode("".join(raw.split()), validate=True).decode("utf-8")
-              except Exception as error:
-                  raise SystemExit(f"Cannot decode CLASHEDGE_UPDATE_PUBKEY: {error}")
-              candidate = key_line(decoded)
-              if not candidate:
-                  raise SystemExit("CLASHEDGE_UPDATE_PUBKEY contains no minisign public key")
-              print(candidate)
-          PY
+          chmod +x release-core/release-helper
+          release-core/release-helper minisign-pubkey --out "$RUNNER_TEMP/minisign.pubkey"
           pubkey="$(cat "$RUNNER_TEMP/minisign.pubkey")"
           minisign -Vm release-core/mihomo-core-manifest.json \
             -P "$pubkey" \

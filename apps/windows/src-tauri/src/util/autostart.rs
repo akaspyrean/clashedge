@@ -2,7 +2,7 @@
 //! Windows 注册表自启动管理
 //!
 //! 自启动值固定为 `"<launcher>\ClashEdge.exe" --clash-edge-autostart`：
-//! - 参考包 C# 启动器布局：launcher = 包根 `ClashEdge.exe`（负责设置
+//! - 参考包 参考包启动器布局：launcher = 包根 `ClashEdge.exe`（负责设置
 //!   `CLASH_EDGE_DATA_DIR`/`HOME`/`APPDATA` 并拉起内层应用）；
 //! - 原生便携布局：launcher = 应用本体自身。
 //!
@@ -141,7 +141,7 @@ pub fn repair_autostart() -> Result<()> {
 
 /// 获取根启动器路径（开机自启 Run 键应指向它，而不是内层应用 exe）。
 ///
-/// - 参考包 C# 启动器布局（`CLASH_EDGE_DATA_DIR` 已设置，包根 `Data/` 的父目录
+/// - 参考包 参考包启动器布局（`CLASH_EDGE_DATA_DIR` 已设置，包根 `Data/` 的父目录
 ///   存在 `ClashEdge.exe`）：返回包根 `<root>\ClashEdge.exe`。开机自启时必须走
 ///   启动器，否则 `CLASH_EDGE_DATA_DIR`/`HOME`/`APPDATA` 不会被设置，内层 exe
 ///   会误判数据目录。
