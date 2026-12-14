@@ -15,7 +15,6 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { createPinia, setActivePinia } from "pinia";
-import ElementPlus from "element-plus";
 import { createI18n } from "vue-i18n";
 
 // SettingsView 在 setup 中调用 useI18n()，必须安装插件；空消息表下 t 返回 key，
@@ -55,7 +54,7 @@ function mockBackend() {
 
 const mountOptions = {
   global: {
-    plugins: [ElementPlus, testI18n],
+    plugins: [testI18n],
     mocks: { $t: (k: string) => k },
   },
 };

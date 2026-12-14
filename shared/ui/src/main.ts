@@ -2,7 +2,6 @@
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import { toast } from "@/composables/useToast";
-import { installElementPlus } from "./element-plus";
 import { listen, type UnlistenFn, type Event } from "@tauri-apps/api/event";
 import App from "./App.vue";
 import router from "./router";
@@ -46,7 +45,7 @@ async function bootstrap() {
   app.use(i18n);
 
   // 按需注册 Element Plus 组件与样式；图标由使用方显式 import（见 element-plus.ts）。
-  installElementPlus(app);
+
   app.use(router);
   app.mount("#app");
 

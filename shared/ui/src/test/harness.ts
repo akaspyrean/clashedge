@@ -2,7 +2,6 @@
 // t(key) 回退为 key，断言按 key 匹配）。各视图 / 组件规格共用，避免每个 spec 各搭一套。
 
 import { createPinia, setActivePinia, type Pinia } from "pinia";
-import ElementPlus from "element-plus";
 import { createI18n } from "vue-i18n";
 import { mount, type ComponentMountingOptions } from "@vue/test-utils";
 import type { Component } from "vue";
@@ -28,7 +27,7 @@ export function mountApp(
     ...(rest as object),
     global: {
       ...(g ?? {}),
-      plugins: [pinia, ElementPlus, testI18n(), ...(((g ?? {}).plugins as unknown[]) ?? [])],
+      plugins: [pinia, testI18n(), ...(((g ?? {}).plugins as unknown[]) ?? [])],
       mocks: { $t: (k: string) => k, ...(((g ?? {}).mocks as object) ?? {}) },
     },
   } as never);

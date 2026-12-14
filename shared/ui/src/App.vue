@@ -20,8 +20,6 @@ import {
   X,
 } from "@lucide/vue";
 import { toast } from "@/composables/useToast";
-import zhCn from "element-plus/es/locale/lang/zh-cn";
-import en from "element-plus/es/locale/lang/en";
 import { useAppStore } from "@/stores/app";
 import { useConfigStore } from "@/stores/config";
 import { useCoreStore } from "@/stores/core";
@@ -87,9 +85,6 @@ onUnmounted(() => {
   narrowMql.removeEventListener("change", onNarrowChange);
 });
 
-const elLocale = computed(() =>
-  (configStore.locale ?? "zh-CN").startsWith("zh") ? zhCn : en
-);
 
 // 核心错误状态（如端口被占用导致代理监听失败）：顶部横幅展示真实原因，
 // 避免「界面看似运行、实际代理端口已死」的假象。
@@ -190,7 +185,7 @@ function onNarrowChange(e: MediaQueryListEvent) {
 </script>
 
 <template>
-  <el-config-provider :locale="elLocale">
+
     <div class="frame">
       <button type="button" class="skip-link" @click="focusMain">{{ $t("a11y.skip_to_content") }}</button>
       <header class="titlebar">
@@ -254,7 +249,6 @@ function onNarrowChange(e: MediaQueryListEvent) {
     </div>
     <CeConfirmDialog />
     <CeToast />
-  </el-config-provider>
 </template>
 
 <style scoped>

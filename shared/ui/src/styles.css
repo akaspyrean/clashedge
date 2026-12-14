@@ -7,7 +7,6 @@
  * 窗口原生底色由 tauri.conf.json 的 backgroundColor 固定（深色），不再由前端同步。 */
 
 /* 顺序：EP dark css-vars -> tokens -> 字体 -> 其余规则 */
-@import "element-plus/theme-chalk/dark/css-vars.css";
 @import "./styles/tokens.css";
 @import "./styles/fonts.css";
 

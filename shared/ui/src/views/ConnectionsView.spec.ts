@@ -12,7 +12,6 @@ const confirmMock = vi.fn();
 vi.mock("@/composables/useConfirm", () => ({ useConfirm: () => confirmMock }));
 
 import { createPinia, setActivePinia } from "pinia";
-import ElementPlus from "element-plus";
 import { stubBrowserApis, testI18n } from "@/test/harness";
 import ConnectionsView from "@/views/ConnectionsView.vue";
 
@@ -54,7 +53,7 @@ const globalMocks = {
 
 const mountOptions = {
   global: {
-    plugins: [ElementPlus, testI18n()],
+    plugins: [testI18n()],
     mocks: globalMocks,
   },
 };
