@@ -7,7 +7,7 @@ import CeButton from "@/components/ui/CeButton.vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import CeSegmented from "@/components/ui/CeSegmented.vue";
-import CeSparkline from "@/components/ui/CeSparkline.vue";
+import CeTrafficChart from "@/components/ui/CeTrafficChart.vue";
 import CeStatusCore, { type CoreState } from "@/components/ui/CeStatusCore.vue";
 import { useAction } from "@/composables/useAction";
 import { usePolling } from "@/composables/usePolling";
@@ -244,36 +244,22 @@ const sessionLine = computed(() =>
 
       <!-- 实时流量 -->
       <section class="ce-card traffic-card" :aria-label="$t('dashboard.traffic_title')">
-        <header class="traffic-head">
-          <h2 class="traffic-title">{{ $t("dashboard.traffic_title") }}</h2>
-          <p class="session-line">{{ sessionLine }}</p>
-        </header>
-        <div class="rates">
-          <div class="rate">
-            <span class="rate-label">
-              <span class="rate-dot is-down" aria-hidden="true"></span>↓ {{ $t("ui.chart.down") }}
-            </span>
-            <span class="rate-figures">
+        <div class="traffic-top">
+          <div class="rates">
+            <div class="rate">
+              <span class="rate-label is-down">↓ {{ $t("ui.chart.down") }}</span>
               <span class="rate-value">{{ downRate[0] }}</span>
               <span class="rate-unit">{{ downRate[1] }}</span>
-            </span>
-          </div>
-          <div class="rate">
-            <span class="rate-label">
-              <span class="rate-dot is-up" aria-hidden="true"></span>↑ {{ $t("ui.chart.up") }}
-            </span>
-            <span class="rate-figures">
+            </div>
+            <div class="rate">
+              <span class="rate-label is-up">↑ {{ $t("ui.chart.up") }}</span>
               <span class="rate-value">{{ upRate[0] }}</span>
               <span class="rate-unit">{{ upRate[1] }}</span>
-            </span>
+            </div>
           </div>
+          <p class="session-line">{{ sessionLine }}</p>
         </div>
-        <CeSparkline
-          class="traffic-chart"
-          :down="connections.rateDown"
-          :up="connections.rateUp"
-          :label="$t('dashboard.traffic_chart_label')"
-        />
+        <CeTrafficChart :down="connections.rateDown" :up="connections.rateUp" :show-legend="false" />
       </section>
     </div>
   </div>
@@ -463,82 +449,50 @@ const sessionLine = computed(() =>
   min-width: 0;
 }
 
-.traffic-head {
+/* 顶部一行：左侧实时速率，右侧本次会话汇总（与图表 X 轴同宽对齐）。 */
+.traffic-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--ce-space-3);
+  gap: var(--ce-space-2) var(--ce-space-4);
   min-width: 0;
 }
 
-.traffic-title {
-  margin: 0;
-  font: var(--ce-type-title-3);
-  color: var(--ce-text-primary);
-}
-
 .rates {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--ce-space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ce-space-2) var(--ce-space-6);
 }
 
 .rate {
   display: flex;
-  flex-direction: column;
+  align-items: baseline;
   gap: var(--ce-space-1);
-  min-width: 0;
 }
 
 .rate-label {
-  display: flex;
-  align-items: center;
-  gap: var(--ce-space-2);
   font: var(--ce-type-caption);
-  color: var(--ce-text-tertiary);
 }
 
-.rate-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex: none;
+.rate-label.is-down {
+  color: var(--ce-chart-down);
 }
 
-.rate-dot.is-down {
-  background: var(--ce-chart-down);
-}
-
-.rate-dot.is-up {
-  background: var(--ce-chart-up);
-}
-
-.rate-figures {
-  display: flex;
-  align-items: baseline;
-  gap: var(--ce-space-1);
-  min-width: 0;
+.rate-label.is-up {
+  color: var(--ce-chart-up);
 }
 
 .rate-value {
-  font: var(--ce-type-title-2);
+  font: var(--ce-type-title-3);
   color: var(--ce-text-primary);
   font-variant-numeric: tabular-nums;
 }
 
 .rate-unit {
-  font: var(--ce-type-callout);
+  font: var(--ce-type-caption);
   color: var(--ce-text-secondary);
-}
-
-/* 曲线占满卡片剩余高度，让流量卡与核心卡等高时不再是右下角的小图。 */
-.traffic-chart {
-  flex: 1;
-  min-height: 72px;
-}
-
-.traffic-card :deep(.ce-spark) {
-  height: 100%;
 }
 
 .session-line {
