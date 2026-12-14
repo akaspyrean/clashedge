@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { MoreHorizontal } from "lucide-vue-next";
+import { MoreHorizontal } from "@lucide/vue";
 import type { ProfileInfo } from "@/api/profiles";
 import { formatBytes, maskUrl, parseUserinfo } from "@/utils/format";
 

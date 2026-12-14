@@ -9,6 +9,10 @@ use sha2::{Digest, Sha256};
 use std::net::IpAddr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+// SSRF 地址判定只有一份实现：`validate::is_globally_routable`。
+// 此处仅重导出以保持既有调用面的 API 兼容，不再维护第二份副本。
+pub use crate::validate::is_globally_routable;
+
 /// Mihopo 内核完整性校验结果。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CoreIntegrityResult {
@@ -138,33 +142,6 @@ pub fn verify_asset_integrity(
     Ok(())
 }
 
-/// SSRF 防护：全球可路由 IP 白名单判定。
-/// 拒绝：localhost、私网、CGNAT、广播、多播、文档前缀等非全球可路由地址。
-pub fn is_globally_routable(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => {
-            !ip.is_loopback()
-                && !ip.is_private()
-                && !ip.is_link_local()
-                && !ip.is_broadcast()
-                && !ip.is_documentation()
-                && !ip.is_multicast()
-                && !ip.is_unspecified()
-                && !(ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1]))
-            // CGNAT 100.64.0.0/10
-        }
-        IpAddr::V6(ip) => {
-            !ip.is_loopback()
-                && !ip.is_unspecified()
-                && !ip.is_multicast()
-                && !ip.octets().starts_with(&[0xfe, 0x80]) // link-local fe80::/10
-                && !ip.octets().starts_with(&[0xfc]) // ULA fc00::/7
-                && !(ip.octets()[0] == 0x20 && ip.octets()[1] == 0x01 && ip.octets()[2] == 0x00 && ip.octets()[3] == 0x00 && ip.octets()[4] == 0x00 && ip.octets()[5] == 0x00 && ip.octets()[6] == 0x00 && ip.octets()[7] == 0x00)
-            // 2001:db8::/32 documentation
-        }
-    }
-}
-
 /// 禁止的内核下载来源域名模式（用户不得通过产品功能独立提供内核下载地址）。
 /// 任何匹配该清单的 URL 都应被拒绝，仅允许项目锁定的官方来源。
 pub fn is_forbidden_kernel_source(url: &str) -> bool {
@@ -259,16 +236,6 @@ mod tests {
             ),
             CoreIntegrityResult::InvalidHash { .. }
         ));
-    }
-
-    #[test]
-    fn is_globally_routable_rejects_private() {
-        assert!(!is_globally_routable("127.0.0.1".parse().unwrap()));
-        assert!(!is_globally_routable("192.168.1.1".parse().unwrap()));
-        assert!(!is_globally_routable("10.0.0.1".parse().unwrap()));
-        assert!(!is_globally_routable("172.16.0.1".parse().unwrap()));
-        assert!(is_globally_routable("1.1.1.1".parse().unwrap()));
-        assert!(is_globally_routable("8.8.8.8".parse().unwrap()));
     }
 
     #[test]

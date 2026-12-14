@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Search } from "lucide-vue-next";
+import { Search } from "@lucide/vue";
 import { rulesApi, type RuleInfo } from "@/api/rules";
 import { useNotify } from "@/composables/useNotify";
 import { useCoreStore } from "@/stores/core";

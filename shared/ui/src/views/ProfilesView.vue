@@ -4,7 +4,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { ChevronDown, Plus } from "lucide-vue-next";
+import { ChevronDown, Plus } from "@lucide/vue";
 import ContentDialog from "@/components/profiles/ContentDialog.vue";
 import ExportDialog from "@/components/profiles/ExportDialog.vue";
 import ProfileCard from "@/components/profiles/ProfileCard.vue";

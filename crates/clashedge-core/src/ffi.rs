@@ -10,7 +10,7 @@ use std::os::raw::c_char;
 
 use crate::normalize::finalize as normalize_finalize;
 use crate::normalize::MAX_NODE_COUNT;
-use crate::uri_list::parse as parse_uri_list;
+use crate::subscription_payload::parse_payload;
 use crate::validate::RESERVED_NODE_NAMES;
 use crate::validate::{validate_node_protocol, validate_node_server};
 use serde_norway::Value;
@@ -66,8 +66,16 @@ pub unsafe extern "C" fn clashedge_validate_node_protocol(
 pub unsafe extern "C" fn clashedge_parse_subscription(payload: *const c_char) -> *mut c_char {
     let payload_str = unsafe { CStr::from_ptr(payload) }.to_string_lossy();
 
-    // 1. URI list / Base64 / YAML 解析
-    let parsed = parse_uri_list(&payload_str);
+    // 1. 统一入口：URI list / Base64 / Clash YAML（含资源上限），禁止平台层重复解码。
+    let parsed = match parse_payload(&payload_str) {
+        Ok(p) => p,
+        Err(e) => {
+            let result = serde_json::json!({ "error": e.to_string() });
+            return CString::new(result.to_string())
+                .unwrap_or_default()
+                .into_raw();
+        }
+    };
 
     // 2. 归一化（上限、去重、保留名冲突重命名）
     let normalized = match normalize_finalize(
@@ -180,6 +188,20 @@ mod tests {
         let json = unsafe { CStr::from_ptr(result) }.to_string_lossy();
         assert!(json.contains("a"), "json: {}", json);
         assert!(json.contains("b"), "json: {}", json);
+        unsafe { clashedge_free_string(result) };
+    }
+
+    #[test]
+    fn parse_subscription_ffi_accepts_clash_yaml() {
+        let yaml = std::ffi::CString::new(
+            "proxies:\n  - name: yaml-node\n    type: ss\n    server: 1.1.1.1\n    port: 8388\n    cipher: aes-128-gcm\n    password: p\n",
+        )
+        .unwrap();
+        let result = unsafe { clashedge_parse_subscription(yaml.as_ptr()) };
+        assert!(!result.is_null(), "must return JSON pointer");
+        let json = unsafe { CStr::from_ptr(result) }.to_string_lossy();
+        assert!(json.contains("yaml-node"), "json: {}", json);
+        assert!(!json.contains("\"error\":\"") || json.contains("\"error\": null"), "json: {}", json);
         unsafe { clashedge_free_string(result) };
     }
 

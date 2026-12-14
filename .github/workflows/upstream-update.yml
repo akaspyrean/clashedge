@@ -1,0 +1,147 @@
+name: Upstream update
+
+# One upstream-version resolution, two consumers:
+#   - desktop pin (assets.lock.json) staleness -> open an issue for review;
+#   - Android AAR pin (.github/workflows/android-mihomo-aar.yml) -> pin + rebuild.
+# Both used to fetch "latest mihomo" independently; the duplicated resolution
+# now lives in a single `resolve` job. A commit that pins a new AAR uses
+# [skip ci] so it cannot retrigger this workflow in a loop.
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild the Android AAR even if the pinned version is already latest"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-update
+  cancel-in-progress: false
+
+env:
+  MAX_BEHIND: "3"
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      desktop_pinned: ${{ steps.compare.outputs.desktop_pinned }}
+      latest: ${{ steps.compare.outputs.latest }}
+      desktop_behind: ${{ steps.compare.outputs.desktop_behind }}
+      android_pinned: ${{ steps.compare.outputs.android_pinned }}
+      android_update_needed: ${{ steps.compare.outputs.android_update_needed }}
+      new_version: ${{ steps.compare.outputs.new_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve pinned and latest mihomo versions
+        id: compare
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          desktop=$(jq -r '.assets[] | select(.name=="mihomo") | .version' assets.lock.json)
+          android=$(sed -n 's/^ *default: "\(v[0-9][0-9.]*\)".*/\1/p' .github/workflows/android-mihomo-aar.yml | head -1)
+          latest=$(gh api repos/MetaCubeX/mihomo/releases/latest --jq .tag_name | sed 's/^v//')
+          if [ -z "$desktop" ] || [ -z "$android" ] || [ -z "$latest" ]; then
+            echo "cannot resolve a pinned or latest version"; exit 1
+          fi
+
+          # Same-minor patch distance only; a different minor is a hard stale pin.
+          if [ "${desktop%.*}" = "${latest%.*}" ]; then
+            behind=$(( ${latest##*.} - ${desktop##*.} ))
+          else
+            behind=999
+          fi
+
+          # Android AAR version is pinned with a leading v in the reusable workflow.
+          if [ "v$latest" = "$android" ] && [ "${{ inputs.force }}" != "true" ]; then
+            update_needed=false
+            new_version=""
+          else
+            update_needed=true
+            new_version="v$latest"
+          fi
+
+          echo "desktop_pinned=$desktop" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "desktop_behind=$behind" >> "$GITHUB_OUTPUT"
+          echo "android_pinned=$android" >> "$GITHUB_OUTPUT"
+          echo "android_update_needed=$update_needed" >> "$GITHUB_OUTPUT"
+          echo "new_version=$new_version" >> "$GITHUB_OUTPUT"
+          echo "desktop=$desktop latest=$latest behind=$behind android=$android update=$update_needed"
+
+  desktop-pin-issue:
+    needs: resolve
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    if: ${{ fromJSON(needs.resolve.outputs.desktop_behind) > fromJSON(env.MAX_BEHIND) }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Open an issue when the desktop pin is stale
+        run: |
+          set -euo pipefail
+          title="mihomo pin is behind upstream (${{ needs.resolve.outputs.desktop_pinned }} -> ${{ needs.resolve.outputs.latest }})"
+          if [ -z "$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number')" ]; then
+            gh issue create --title "$title" --body "assets.lock.json pins mihomo ${{ needs.resolve.outputs.desktop_pinned }}; upstream is ${{ needs.resolve.outputs.latest }}. Review the upstream release notes for security fixes, then update url / sha256 / extracted_sha256 in assets.lock.json and run scripts/assets/prepare.ps1."
+          fi
+
+  pin-android-aar:
+    needs: resolve
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    if: needs.resolve.outputs.android_update_needed == 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pin the new Android AAR version and commit
+        run: |
+          set -euo pipefail
+          sed -i "s|default: \"${{ needs.resolve.outputs.android_pinned }}\"|default: \"${{ needs.resolve.outputs.new_version }}\"|" .github/workflows/android-mihomo-aar.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -am "chore: pin mihomo Android build to ${{ needs.resolve.outputs.new_version }} [skip ci]"
+          git push origin "HEAD:${{ github.ref_name }}"
+
+  build-aar:
+    needs: [resolve, pin-android-aar]
+    if: needs.resolve.outputs.android_update_needed == 'true'
+    uses: ./.github/workflows/android-mihomo-aar.yml
+    with:
+      mihomo-version: ${{ needs.resolve.outputs.new_version }}
+
+  report-failure:
+    needs: [resolve, build-aar]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@373c709c69115d41ff229c7e5df9f8788daa9553 # v9
+        with:
+          script: |
+            await github.rest.issues.create({
+              owner: 'akaspyrean',
+              repo: 'clashedge',
+              title: `⚠️ mihomo ${{ needs.resolve.outputs.new_version }} Android AAR build failed`,
+              body: [
+                'The `Upstream update` workflow failed while rebuilding the Android AAR.',
+                '',
+                `- Target version: \`${{ needs.resolve.outputs.new_version }}\``,
+                `- Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}`,
+                '',
+                'Fix the build (usually NDK / Go version compatibility) and re-run this workflow manually.',
+              ].join('\n'),
+              labels: ['android', 'mihomo', 'automation-failed'],
+            });

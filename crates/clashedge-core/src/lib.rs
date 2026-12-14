@@ -10,6 +10,7 @@
 pub mod normalize;
 pub mod security;
 pub mod subscription;
+pub mod subscription_payload;
 pub mod uri_list;
 pub mod validate;
 

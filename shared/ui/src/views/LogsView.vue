@@ -7,7 +7,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { ArrowDown, Pause, Play, Search } from "lucide-vue-next";
+import { ArrowDown, Pause, Play, Search } from "@lucide/vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useLogStream } from "@/composables/useLogStream";
 import { useCoreStore } from "@/stores/core";
