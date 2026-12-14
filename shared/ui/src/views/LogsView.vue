@@ -5,6 +5,7 @@
      - 暂停 / 清空日志（确认）；向上滚动即暂停跟随，出现「回到最新」
      - 导出需要「保存文件」能力（尚无对应后端命令），本页暂不含 -->
 <script setup lang="ts">
+import CeEmpty from "@/components/ui/CeEmpty.vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ArrowDown, Pause, Play, Search } from "@lucide/vue";
@@ -125,7 +126,7 @@ async function onClear() {
       </button>
     </div>
 
-    <el-empty
+    <CeEmpty
       v-if="!core.status.running"
       class="log-empty"
       :description="$t('logs.not_running')"

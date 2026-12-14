@@ -3,6 +3,7 @@
      - 右栏：选中组的节点格 + 搜索
      - 自动优选（URLTest）组节点格只读：由测速自动选择 -->
 <script setup lang="ts">
+import CeEmpty from "@/components/ui/CeEmpty.vue";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ArrowDownUp, Search, Zap } from "@lucide/vue";
@@ -277,7 +278,7 @@ watch(
       </label>
     </div>
 
-    <el-empty
+    <CeEmpty
       v-if="visibleGroups.length === 0"
       class="proxy-empty"
       :description="

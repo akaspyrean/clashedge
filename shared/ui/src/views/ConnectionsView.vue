@@ -4,6 +4,7 @@
      - 轮询沿用 usePolling + store 的自适应间隔；后端已裁剪到 500 条，仍保留截断提示
      - 暂无「已关闭」数据来源，故只做「活动」；单条断开 / 进程名后端未提供，本页不含 -->
 <script setup lang="ts">
+import CeEmpty from "@/components/ui/CeEmpty.vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Search } from "@lucide/vue";
@@ -162,7 +163,7 @@ async function onCloseAll() {
       <p v-if="rows.length === 0" class="no-match">{{ $t("connections.no_match") }}</p>
     </section>
 
-    <el-empty v-else :description="$t('connections.empty')" />
+    <CeEmpty v-else :description="$t('connections.empty')" />
 
     <div v-if="connectionCount > MAX_DISPLAY" class="truncated-notice" role="status">
       {{ $t("connections.truncated_notice", { max: MAX_DISPLAY, count: connectionCount }) }}

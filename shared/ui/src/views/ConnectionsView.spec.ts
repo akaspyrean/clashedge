@@ -56,10 +56,6 @@ const mountOptions = {
   global: {
     plugins: [ElementPlus, testI18n()],
     mocks: globalMocks,
-    stubs: {
-      // el-empty 内部用 teleport+transition，stub 掉避免 jsdom 警告
-      "el-empty": { template: '<div class="stub-empty" />' },
-    },
   },
 };
 
@@ -83,8 +79,8 @@ describe("ConnectionsView (v-if/v-else 三态)", () => {
     const table = wrapper.find(".connections-table");
     expect(table.exists()).toBe(true);
 
-    // 回归点：有连接时 el-empty 不应出现
-    const empty = wrapper.find(".stub-empty");
+    // 回归点：有连接时 empty state 不应出现
+    const empty = wrapper.find(".ce-empty");
     expect(empty.exists()).toBe(false);
 
     const notice = wrapper.find(".truncated-notice");
@@ -100,7 +96,7 @@ describe("ConnectionsView (v-if/v-else 三态)", () => {
     const table = wrapper.find(".connections-table");
     expect(table.exists()).toBe(false);
 
-    const empty = wrapper.find(".stub-empty");
+    const empty = wrapper.find(".ce-empty");
     expect(empty.exists()).toBe(true);
 
     const notice = wrapper.find(".truncated-notice");
@@ -117,7 +113,7 @@ describe("ConnectionsView (v-if/v-else 三态)", () => {
     const table = wrapper.find(".connections-table");
     expect(table.exists()).toBe(true);
 
-    const empty = wrapper.find(".stub-empty");
+    const empty = wrapper.find(".ce-empty");
     expect(empty.exists()).toBe(false);
 
     const notice = wrapper.find(".truncated-notice");

@@ -15,7 +15,6 @@ import {
   ElDropdown,
   ElDropdownItem,
   ElDropdownMenu,
-  ElEmpty,
   ElForm,
   ElFormItem,
   ElInput,
@@ -31,7 +30,6 @@ import "element-plus/es/components/dialog/style/css";
 import "element-plus/es/components/dropdown/style/css";
 import "element-plus/es/components/dropdown-item/style/css";
 import "element-plus/es/components/dropdown-menu/style/css";
-import "element-plus/es/components/empty/style/css";
 import "element-plus/es/components/form/style/css";
 import "element-plus/es/components/form-item/style/css";
 import "element-plus/es/components/input/style/css";
@@ -50,7 +48,6 @@ const COMPONENTS: Plugin[] = [
   ElDropdown,
   ElDropdownItem,
   ElDropdownMenu,
-  ElEmpty,
   ElForm,
   ElFormItem,
   ElInput,

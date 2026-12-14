@@ -2,6 +2,7 @@
      工具栏（新建配置 / 导入·导出▾ / 添加订阅[唯一 primary]）+ 订阅卡片网格。
      本文件只做编排：哪个对话框打开、对哪个配置操作；表单与提交逻辑在 components/profiles/*。 -->
 <script setup lang="ts">
+import CeEmpty from "@/components/ui/CeEmpty.vue";
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ChevronDown, Plus } from "@lucide/vue";
@@ -123,7 +124,7 @@ async function onDelete(name: string) {
       </el-button>
     </div>
 
-    <el-empty
+    <CeEmpty
       v-if="profiles.profiles.length === 0"
       :description="profiles.loading ? $t('common.loading') : $t('profiles.empty')"
     />
