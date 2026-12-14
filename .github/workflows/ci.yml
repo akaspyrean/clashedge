@@ -224,6 +224,10 @@ jobs:
             bundles: deb,appimage
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env:
+      # src-tauri/rust-toolchain.toml pins the Windows MSVC host; rustup rejects
+      # that tuple on macOS/Linux, so this job overrides it.
+      RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Linux system dependencies (Tauri)
