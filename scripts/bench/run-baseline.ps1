@@ -21,7 +21,7 @@ param(
   [int]$Warmup = 20,
   [switch]$Quick,              # smoke: Runs=20 Warmup=2, skip frontend/artifacts
   [switch]$SkipFrontend,
-  [switch]$InstallFrontendDeps,# npm ci inside measured worktree when node_modules missing
+  [switch]$InstallFrontendDeps,# pnpm install inside measured worktree when node_modules missing
   [switch]$KeepWorkTree,       # keep detached worktree created for -Commit
   [switch]$SkipBuildArtifacts
 )
@@ -232,17 +232,17 @@ try {
   }
   if (-not $SkipFrontend) {
     if ($InstallFrontendDeps) {
-      Write-Log 'npm ci in frontend shell'
-      Set-Location $scaff; npm ci | Out-Null; Set-Location $repoRoot;
+      Write-Log 'pnpm install in frontend shell'
+      Set-Location $scaff; pnpm install --frozen-lockfile | Out-Null; Set-Location $repoRoot;
     } elseif (-not (Test-Path (Join-Path $scaff 'node_modules'))) {
       Write-Log 'frontend node_modules missing, skip frontend timings (use -InstallFrontendDeps)'
       $toolchain['frontend'] = [ordered]@{ status='skipped'; reason='node_modules_missing' };
     } else {
-      $r = Invoke-Timed 'npm run typecheck' { Set-Location $scaff; npm run typecheck | Out-Null; Set-Location $repoRoot };
+      $r = Invoke-Timed 'pnpm run typecheck' { Set-Location $scaff; pnpm run typecheck | Out-Null; Set-Location $repoRoot };
       $toolchain['npm_typecheck_ms'] = $r;
-      $r = Invoke-Timed 'npm test (vitest)' { Set-Location $scaff; npm test | Out-Null; Set-Location $repoRoot };
+      $r = Invoke-Timed 'pnpm test (vitest)' { Set-Location $scaff; pnpm test | Out-Null; Set-Location $repoRoot };
       $toolchain['npm_test_ms'] = $r;
-      $r = Invoke-Timed 'npm run build (vite)' { Set-Location $scaff; npm run build | Out-Null; Set-Location $repoRoot };
+      $r = Invoke-Timed 'pnpm run build (vite)' { Set-Location $scaff; pnpm run build | Out-Null; Set-Location $repoRoot };
       $toolchain['npm_build_ms'] = $r;
     }
   }

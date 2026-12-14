@@ -15,7 +15,7 @@
 - [ ] Android 纳入 Tauri 应用工程（需 Tauri mobile 工具链 + Android SDK）
 - [ ] iOS Tauri 工程生成与 Xcode 编译（macOS runner）
 - [ ] 移动端 UI 统一；真机 VPN/后台验证通过后删除 Compose UI
-- [ ] 前端包管理统一为 pnpm（当前 npm workspaces；需迁移 lockfile 与 CI）
+- [x] 前端包管理统一为 pnpm 10.34.9：`pnpm-workspace.yaml`、`pnpm-lock.yaml`、root `package.json`（packageManager / pnpm.overrides / onlyBuiltDependencies）、`.npmrc`（shamefully-hoist 解决 pnpm 严格布局导致的重复 Vue 实例）、quality.ps1 与全部 workflow 改用 pnpm/corepack；删除 `package-lock.json`。质量门 19/19，UI 186 测试通过
 - [ ] 移动端后台 VPN 生命周期与 WebView 解耦验证
 - [ ] 性能对照（本轮基线 `92e9c28` vs 最终版本，同环境）
 

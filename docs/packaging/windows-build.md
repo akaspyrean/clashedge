@@ -300,8 +300,8 @@ python scripts/release/make-update-manifest.py \
 
 # 2. 构建 Tauri (前端 + 后端)
 cd apps/windows
-npm ci
-npm run build          # 前端构建
+pnpm install --frozen-lockfile
+pnpm run build          # 前端构建
 cd src-tauri
 cargo build --release  # 后端构建
 
@@ -325,7 +325,7 @@ cd ../../..
 
 ```mermaid
 flowchart LR
-    A[Push v* tag] --> B[quality.ps1<br/>fmt/clippy/test/audit<br/>npm test/build/audit]
+    A[Push v* tag] --> B[quality.ps1<br/>fmt/clippy/test/audit<br/>pnpm test/build/audit]
     B --> C[build job<br/>contents: read<br/>无私钥]
     C --> D[prepare.ps1<br/>下载资产]
     D --> E[Tauri --no-bundle<br/>cargo build --release]
