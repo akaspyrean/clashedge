@@ -170,10 +170,11 @@ const showErrorDetail = computed(() => props.state === "error" && props.errorMes
   line-height: 1.4;
 }
 
-/* 右侧文字 + 操作区 */
+/* 右侧文字 + 操作区：竖向居中，与左侧按钮圆心对齐。 */
 .ce-core__text {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   align-items: flex-end;
   gap: var(--ce-space-2);
   min-width: 0;
@@ -193,11 +194,11 @@ const showErrorDetail = computed(() => props.state === "error" && props.errorMes
   color: var(--ce-pending-fg);
 }
 
-/* 操作按钮区（actions 插槽） */
+/* 操作按钮区（actions 插槽）：与状态胶囊同一水平中线，统一 8px 间距。 */
 .ce-core__text :slotted(.ce-core__actions) {
   display: flex;
+  align-items: center;
   gap: var(--ce-space-2);
-  margin-top: var(--ce-space-2);
 }
 
 /* 错误详情：紧凑的红色提示行 */

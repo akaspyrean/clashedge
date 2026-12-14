@@ -281,7 +281,8 @@ function onNarrowChange(e: MediaQueryListEvent) {
   min-width: 0;
   display: flex;
   align-items: center;
-  padding: 0 14px;
+  /* 与侧栏菜单图标的左边缘（8px margin + 12px padding = 20px）对齐。 */
+  padding: 0 20px;
   cursor: default;
 }
 

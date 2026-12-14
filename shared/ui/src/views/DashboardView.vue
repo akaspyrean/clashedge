@@ -131,14 +131,6 @@ const coreErrorMessage = computed(() => {
 const coreLabel = computed(() =>
   coreState.value === "running" && !carrying.value ? t("dashboard.status_idle") : undefined,
 );
-const coreVersion = computed(() => {
-  const v = (core.status.version ?? "").trim();
-  if (!v || v === "—") return "—";
-  if (/^mihomo\b/i.test(v)) {
-    return v.replace(/^mihomo\s*v?/i, "mihomo v");
-  }
-  return `mihomo ${v.startsWith("v") ? v : `v${v}`}`;
-});
 const mixedPort = computed(() => config.config?.["mixed-port"] ?? "—");
 
 // 动作守卫：restart/reload 无自带 starting 状态，用统一 busy 防连点；start/stop 由 store 兜底。
@@ -191,13 +183,19 @@ const sessionLine = computed(() =>
         <CeStatusCore :state="coreState" :label="coreLabel" :error-message="coreErrorMessage" @toggle="onToggleCore">
           <template #info>
             <div class="core-info">
-              <div class="core-info-line">混合端口 {{ mixedPort }}</div>
-              <div class="core-info-line">{{ coreVersion }}</div>
+              <div class="core-info-line">
+                <span class="core-info-key">{{ $t("dashboard.mixed_port") }}</span>
+                <span class="core-info-value">{{ mixedPort }}</span>
+              </div>
             </div>
           </template>
           <template #actions="{ statusText }">
             <div class="ce-core__actions">
-              <span class="core-status-label" role="status">{{ statusText }}</span>
+              <span
+                class="core-status-label"
+                :class="{ 'is-idle': running && !carrying, 'is-error': coreError }"
+                role="status"
+              >{{ statusText }}</span>
 
               <CeButton size="small" :disabled="!running || coreActionBusy" @click="onRestart">{{ $t("dashboard.restart") }}</CeButton>
               <CeButton size="small" plain :disabled="!running || coreActionBusy" @click="onReload">{{ $t("dashboard.reload") }}</CeButton>
@@ -246,24 +244,32 @@ const sessionLine = computed(() =>
 
       <!-- 实时流量 -->
       <section class="ce-card traffic-card" :aria-label="$t('dashboard.traffic_title')">
+        <header class="traffic-head">
+          <h2 class="traffic-title">{{ $t("dashboard.traffic_title") }}</h2>
+          <p class="session-line">{{ sessionLine }}</p>
+        </header>
         <div class="rates">
           <div class="rate">
-            <span class="rate-label" style="color: var(--ce-chart-down)">↓ {{ $t("ui.chart.down") }}</span>
+            <span class="rate-label">
+              <span class="rate-dot is-down" aria-hidden="true"></span>↓ {{ $t("ui.chart.down") }}
+            </span>
             <span class="rate-figures">
               <span class="rate-value">{{ downRate[0] }}</span>
               <span class="rate-unit">{{ downRate[1] }}</span>
             </span>
           </div>
           <div class="rate">
-            <span class="rate-label" style="color: var(--ce-chart-up)">↑ {{ $t("ui.chart.up") }}</span>
+            <span class="rate-label">
+              <span class="rate-dot is-up" aria-hidden="true"></span>↑ {{ $t("ui.chart.up") }}
+            </span>
             <span class="rate-figures">
               <span class="rate-value">{{ upRate[0] }}</span>
               <span class="rate-unit">{{ upRate[1] }}</span>
             </span>
           </div>
-          <p class="session-line">{{ sessionLine }}</p>
         </div>
         <CeSparkline
+          class="traffic-chart"
           :down="connections.rateDown"
           :up="connections.rateUp"
           :label="$t('dashboard.traffic_chart_label')"
@@ -341,19 +347,73 @@ const sessionLine = computed(() =>
 .core-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ce-space-1);
 }
 
 .core-info-line {
-  font: var(--ce-type-callout);
-  color: var(--ce-text-secondary);
+  display: flex;
+  align-items: baseline;
+  gap: var(--ce-space-2);
   line-height: 1.4;
 }
 
+.core-info-key {
+  font: var(--ce-type-caption);
+  color: var(--ce-text-tertiary);
+}
+
+.core-info-value {
+  font: var(--ce-type-title-3);
+  color: var(--ce-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 状态胶囊：颜色跟随核心状态（running / idle / error），文字保持可读。 */
 .core-status-label {
-  font: var(--ce-type-callout);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ce-space-2);
+  padding: 2px var(--ce-space-2);
+  border-radius: var(--ce-radius-full);
+  background: var(--ce-fill-soft);
+  font: var(--ce-type-caption);
   color: var(--ce-text-secondary);
-  margin-right: var(--ce-space-2);
+  white-space: nowrap;
+}
+
+.core-status-label::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ce-idle);
+}
+
+.core-card :deep(.ce-core[data-state="running"]) .core-status-label:not(.is-idle) {
+  background: var(--ce-success-soft);
+  color: var(--ce-success-fg);
+}
+
+.core-card :deep(.ce-core[data-state="running"]) .core-status-label:not(.is-idle)::before {
+  background: var(--ce-success-solid);
+}
+
+.core-status-label.is-idle {
+  background: var(--ce-warning-soft);
+  color: var(--ce-warning-fg);
+}
+
+.core-status-label.is-idle::before {
+  background: var(--ce-warning-solid);
+}
+
+.core-status-label.is-error {
+  background: var(--ce-danger-soft);
+  color: var(--ce-danger-fg);
+}
+
+.core-status-label.is-error::before {
+  background: var(--ce-danger-solid);
 }
 
 .core-divider {
@@ -399,51 +459,95 @@ const sessionLine = computed(() =>
 .traffic-card {
   display: flex;
   flex-direction: column;
+  gap: var(--ce-space-4);
+  min-width: 0;
+}
+
+.traffic-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   gap: var(--ce-space-3);
   min-width: 0;
 }
 
+.traffic-title {
+  margin: 0;
+  font: var(--ce-type-title-3);
+  color: var(--ce-text-primary);
+}
+
 .rates {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--ce-space-3) var(--ce-space-8);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ce-space-4);
 }
 
 .rate {
   display: flex;
-  align-items: baseline;
-  gap: var(--ce-space-2);
+  flex-direction: column;
+  gap: var(--ce-space-1);
+  min-width: 0;
 }
 
 .rate-label {
+  display: flex;
+  align-items: center;
+  gap: var(--ce-space-2);
   font: var(--ce-type-caption);
   color: var(--ce-text-tertiary);
+}
+
+.rate-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.rate-dot.is-down {
+  background: var(--ce-chart-down);
+}
+
+.rate-dot.is-up {
+  background: var(--ce-chart-up);
 }
 
 .rate-figures {
   display: flex;
   align-items: baseline;
   gap: var(--ce-space-1);
+  min-width: 0;
 }
 
 .rate-value {
-  font: var(--ce-type-caption);
+  font: var(--ce-type-title-2);
   color: var(--ce-text-primary);
   font-variant-numeric: tabular-nums;
 }
 
 .rate-unit {
-  font: var(--ce-type-caption);
+  font: var(--ce-type-callout);
   color: var(--ce-text-secondary);
+}
+
+/* 曲线占满卡片剩余高度，让流量卡与核心卡等高时不再是右下角的小图。 */
+.traffic-chart {
+  flex: 1;
+  min-height: 72px;
+}
+
+.traffic-card :deep(.ce-spark) {
+  height: 100%;
 }
 
 .session-line {
   margin: 0;
-  margin-left: auto;
   font: var(--ce-type-caption);
   color: var(--ce-text-tertiary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>
