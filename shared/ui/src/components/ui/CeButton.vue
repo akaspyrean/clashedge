@@ -79,7 +79,7 @@ const classes = computed(() => [
 .ce-btn--primary {
   border-color: var(--ce-accent-fg);
   background: var(--ce-accent-fg);
-  color: var(--ce-on-accent, #fff);
+  color: var(--ce-on-accent);
 }
 
 .ce-btn--primary:hover:not(:disabled) {
@@ -95,7 +95,7 @@ const classes = computed(() => [
 .ce-btn--danger {
   border-color: var(--ce-danger-fg);
   background: var(--ce-danger-fg);
-  color: var(--ce-on-accent, #fff);
+  color: var(--ce-on-accent);
 }
 
 .ce-btn--plain {

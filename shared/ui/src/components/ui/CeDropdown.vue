@@ -54,6 +54,6 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocumentClick));
   border: 1px solid var(--ce-border);
   border-radius: var(--ce-radius-md);
   background: var(--ce-bg-surface);
-  box-shadow: var(--ce-shadow-md, 0 8px 24px rgb(0 0 0 / 18%));
+  box-shadow: var(--ce-shadow-e2);
 }
 </style>

@@ -76,7 +76,7 @@ function onKeydown(event: KeyboardEvent) {
   align-items: center;
   justify-content: center;
   padding: var(--ce-space-4);
-  background: rgb(0 0 0 / 45%);
+  background: var(--ce-scrim);
 }
 
 .ce-confirm {
@@ -86,7 +86,7 @@ function onKeydown(event: KeyboardEvent) {
   border-radius: var(--ce-radius-lg);
   background: var(--ce-bg-surface);
   color: var(--ce-text-primary);
-  box-shadow: var(--ce-shadow-lg, 0 12px 32px rgb(0 0 0 / 25%));
+  box-shadow: var(--ce-shadow-e3);
 }
 
 .ce-confirm__title {
@@ -128,7 +128,7 @@ function onKeydown(event: KeyboardEvent) {
 .ce-confirm__btn--primary {
   border-color: var(--ce-accent-fg);
   background: var(--ce-accent-fg);
-  color: var(--ce-on-accent, #fff);
+  color: var(--ce-on-accent);
 }
 
 .ce-confirm__btn--danger {

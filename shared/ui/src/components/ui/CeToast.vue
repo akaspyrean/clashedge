@@ -56,7 +56,7 @@ import { dismissToast, toasts } from "@/composables/useToast";
   background: var(--ce-bg-surface);
   color: var(--ce-text-primary);
   font-size: 13px;
-  box-shadow: var(--ce-shadow-md, 0 8px 24px rgb(0 0 0 / 18%));
+  box-shadow: var(--ce-shadow-e2);
   pointer-events: auto;
 }
 
