@@ -42,11 +42,11 @@ const onTun = (v: boolean | string | number) => {
     <PrefRow :title="t('tun.stack')" wide>
       <template #default="{ label }">
         <!-- 宽度随行自适应（上限 360px）：中英最长选项都能完整显示，窄屏自动收缩 -->
-        <el-select v-model="cfg.tun.stack" :aria-label="label" style="width: 100%; max-width: 360px">
-          <el-option value="mixed" :label="t('tun.stack_mixed')" />
-          <el-option value="system" :label="t('tun.stack_system')" />
-          <el-option value="gvisor" :label="t('tun.stack_gvisor')" />
-        </el-select>
+        <select v-model="cfg.tun.stack" class="ce-select" :aria-label="label" style="width: 100%; max-width: 360px">
+        <option value="mixed">{{ t("tun.stack_mixed") }}</option>
+        <option value="system">{{ t("tun.stack_system") }}</option>
+        <option value="gvisor">{{ t("tun.stack_gvisor") }}</option>
+      </select>
       </template>
     </PrefRow>
     <PrefRow :title="t('tun.auto_route')" :hint="t('tun.auto_route_hint')">

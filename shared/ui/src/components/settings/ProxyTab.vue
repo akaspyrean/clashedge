@@ -60,15 +60,16 @@ async function onAllowLan(val: boolean | string | number) {
   <PrefList>
     <PrefRow :title="t('general.proxy_mode')" :hint="t('general.proxy_mode_hint')">
       <template #default="{ label }">
-        <el-select
-          :model-value="cfg.mode"
-          :aria-label="label"
-          :disabled="mode.busy.value"
-          style="width: 160px"
-          @change="onMode"
-        >
-          <el-option v-for="m in proxyModes" :key="m" :label="t('tray.mode_' + m)" :value="m" />
-        </el-select>
+        <select
+        :value="cfg.mode"
+        class="ce-select"
+        :aria-label="label"
+        :disabled="mode.busy.value"
+        style="width: 160px"
+        @change="onMode(($event.target as HTMLSelectElement).value)"
+      >
+        <option v-for="m in proxyModes" :key="m" :value="m">{{ t("tray.mode_" + m) }}</option>
+      </select>
       </template>
     </PrefRow>
 

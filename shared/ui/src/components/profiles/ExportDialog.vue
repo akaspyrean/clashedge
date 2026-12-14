@@ -40,9 +40,7 @@ async function submit() {
   >
     <el-form label-position="top" @submit.prevent>
       <el-form-item :label="t('profiles.name')">
-        <el-select v-model="target" style="width: 100%">
-          <el-option v-for="p in profiles.profiles" :key="p.name" :label="p.name" :value="p.name" />
-        </el-select>
+        <select v-model="target" class="ce-select" style="width: 100%"><option v-for="p in profiles.profiles" :key="p.name" :value="p.name">{{ p.name }}</option></select>
       </el-form-item>
       <el-form-item :label="t('profiles.content')">
         <el-input v-model="content" type="textarea" :rows="10" readonly class="mono" />

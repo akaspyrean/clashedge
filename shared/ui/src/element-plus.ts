@@ -18,8 +18,6 @@ import {
   ElForm,
   ElFormItem,
   ElInput,
-  ElOption,
-  ElSelect,
   ElSwitch,
 } from "element-plus";
 
@@ -33,8 +31,6 @@ import "element-plus/es/components/dropdown-menu/style/css";
 import "element-plus/es/components/form/style/css";
 import "element-plus/es/components/form-item/style/css";
 import "element-plus/es/components/input/style/css";
-import "element-plus/es/components/option/style/css";
-import "element-plus/es/components/select/style/css";
 import "element-plus/es/components/switch/style/css";
 // 服务式组件（ElMessage / ElMessageBox / ElNotification）的样式
 import "element-plus/es/components/message/style/css";
@@ -51,8 +47,6 @@ const COMPONENTS: Plugin[] = [
   ElForm,
   ElFormItem,
   ElInput,
-  ElOption,
-  ElSelect,
   ElSwitch,
 ];
 

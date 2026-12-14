@@ -82,23 +82,17 @@ onUnmounted(() => unlisten?.());
   <PrefList>
     <PrefRow :title="t('general.log_level')">
       <template #default="{ label }">
-        <el-select v-model="cfg['log-level']" :aria-label="label" style="width: 160px">
-          <el-option v-for="lv in logLevels" :key="lv" :label="lv" :value="lv" />
-        </el-select>
+        <select v-model="cfg['log-level']" class="ce-select" :aria-label="label" style="width: 160px"><option v-for="lv in logLevels" :key="lv" :value="lv">{{ lv }}</option></select>
       </template>
     </PrefRow>
     <PrefRow :title="t('general.find_process_mode')">
       <template #default="{ label }">
-        <el-select v-model="cfg['find-process-mode']" :aria-label="label" style="width: 160px">
-          <el-option v-for="m in findProcessModes" :key="m" :label="t('general.fpm_' + m)" :value="m" />
-        </el-select>
+        <select v-model="cfg['find-process-mode']" class="ce-select" :aria-label="label" style="width: 160px"><option v-for="m in findProcessModes" :key="m" :value="m">{{ t("general.fpm_" + m) }}</option></select>
       </template>
     </PrefRow>
     <PrefRow :title="t('general.geodata_mode')">
       <template #default="{ label }">
-        <el-select v-model="cfg['geodata-mode']" :aria-label="label" style="width: 160px">
-          <el-option v-for="m in geodataModes" :key="m" :label="t('general.gdm_' + m)" :value="m" />
-        </el-select>
+        <select v-model="cfg['geodata-mode']" class="ce-select" :aria-label="label" style="width: 160px"><option v-for="m in geodataModes" :key="m" :value="m">{{ t("general.gdm_" + m) }}</option></select>
       </template>
     </PrefRow>
     <PrefRow :title="t('advanced.geoip_url')" :hint="t('advanced.geo_url_hint')" wide>
@@ -119,16 +113,17 @@ onUnmounted(() => unlisten?.());
     </PrefRow>
     <PrefRow :title="t('profile_failover.title')" :hint="failoverHint" wide>
       <template #default="{ label }">
-        <el-select
-          v-model="backupSelection"
-          :aria-label="label"
-          :disabled="profilesStore.failover?.active != null"
-          style="width: min(100%, 300px)"
-          @change="onBackupChange"
-        >
-          <el-option :label="t('profile_failover.none')" value="" />
-          <el-option v-for="profile in backupProfiles" :key="profile.name" :label="profile.name" :value="profile.name" />
-        </el-select>
+        <select
+        v-model="backupSelection"
+        class="ce-select"
+        :aria-label="label"
+        :disabled="profilesStore.failover?.active != null"
+        style="width: min(100%, 300px)"
+        @change="onBackupChange(($event.target as HTMLSelectElement).value)"
+      >
+        <option value="">{{ t("profile_failover.none") }}</option>
+        <option v-for="profile in backupProfiles" :key="profile.name" :value="profile.name">{{ profile.name }}</option>
+      </select>
       </template>
     </PrefRow>
     <PrefRow :title="t('geodata.title')">

@@ -45,15 +45,16 @@ const onOpenDataDir = () => dataDir.run(() => appStore.openDataDir());
   <PrefList>
     <PrefRow :title="t('settings.language')">
       <template #default="{ label }">
-        <el-select
-          :model-value="cfg.locale"
-          :aria-label="label"
-          :disabled="locale.busy.value"
-          style="width: 160px"
-          @change="onLocale"
-        >
-          <el-option v-for="loc in appStore.locales" :key="loc" :label="localeLabel(loc)" :value="loc" />
-        </el-select>
+        <select
+        :value="cfg.locale"
+        class="ce-select"
+        :aria-label="label"
+        :disabled="locale.busy.value"
+        style="width: 160px"
+        @change="onLocale(($event.target as HTMLSelectElement).value)"
+      >
+        <option v-for="loc in appStore.locales" :key="loc" :value="loc">{{ localeLabel(loc) }}</option>
+      </select>
       </template>
     </PrefRow>
 

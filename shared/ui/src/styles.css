@@ -485,3 +485,25 @@ html[data-theme="dark"] {
   white-space: nowrap;
   border: 0;
 }
+
+/* 原生下拉：替代 Element Plus Select（样式与表单控件一致）。 */
+.ce-select {
+  height: 32px;
+  padding: 0 var(--ce-space-2);
+  border: 1px solid var(--ce-border);
+  border-radius: var(--ce-radius-md);
+  background-color: var(--ce-bg-surface);
+  color: var(--ce-text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.ce-select:focus-visible {
+  outline: 2px solid var(--ce-accent-fg);
+  outline-offset: 1px;
+}
+
+.ce-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
