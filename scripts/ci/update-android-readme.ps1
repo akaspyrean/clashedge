@@ -44,12 +44,11 @@ if (Test-Path $aarYml) {
     if ($m -and $m.Matches.Count -gt 0) { $targets = $m.Matches[0].Groups[1].Value }
 }
 
-$today = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
-
-# Read template and substitute placeholders
+# No timestamp placeholder: a date would change on every CI run and make the
+# doc-consistency drift gate fail for unrelated PRs. Generated content depends
+# only on the pinned version / ABI targets.
 $template = Get-Content $TemplatePath -Raw -Encoding UTF8
-$body = $template -replace '__TODAY__', $today
-$body = $body -replace '__TARGETS__', $targets
+$body = $template -replace '__TARGETS__', $targets
 $body = $body -replace '__MIHOMO_VERSION__', $mihomoVersion
 
 $newBlock = $beginTag + "`n" + $body + "`n" + $endTag

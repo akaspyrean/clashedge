@@ -91,7 +91,7 @@ state to `STOPPED`/`ERROR` — the UI can never show a fake "connected".
 
 # 2) Cross-compile the shared Rust core into app/src/main/jniLibs
 #    (requires Rust 1.97.1, Android NDK 26.1.10909125, cargo-ndk)
-cargo ndk -p 26 -t arm64-v8a -t armeabi-v7a `
+cargo ndk -P 26 -t arm64-v8a -t armeabi-v7a `
   -o apps/android/app/src/main/jniLibs build --release -p clashedge-ffi
 
 # 3) Build a debug APK (from apps/android)
@@ -136,7 +136,7 @@ subscription that only declares remote providers must be imported as nodes).
 ## Release 产物基线（自动生成，CI 校验一致性）
 
 > 数据由 `scripts/ci/update-android-readme.ps1` 同步，`doc-check` job 失败即阻塞合并。
-> 最后更新：2026-12-08
+> 本块内容完全由版本号与 ABI 目标决定，不含时间戳，保证跨日期可重复生成。
 
 | ABI | APK 命名模板 | 预期大小* | 说明 |
 |-----|--------------|-----------|------|
