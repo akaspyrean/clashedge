@@ -218,21 +218,11 @@ const sessionLine = computed(() =>
           </div>
           <div class="set-row">
             <span class="set-label">{{ $t("dashboard.system_proxy") }}</span>
-            <el-switch
-              :model-value="config.systemProxy"
-              :aria-label="$t('dashboard.system_proxy')"
-              :loading="systemProxy.busy.value"
-              @change="onSystemProxyChange"
-            />
+            <input type="checkbox" role="switch" class="ce-switch" :checked="config.systemProxy" :aria-label="$t('dashboard.system_proxy')" :disabled="systemProxy.busy.value" @change="onSystemProxyChange(($event.target as HTMLInputElement).checked)" />
           </div>
           <div class="set-row">
             <span class="set-label">{{ $t("dashboard.tun_mode") }}</span>
-            <el-switch
-              :model-value="config.tunEnabled"
-              :aria-label="$t('dashboard.tun_mode')"
-              :loading="tun.busy.value"
-              @change="onTunChange"
-            />
+            <input type="checkbox" role="switch" class="ce-switch" :checked="config.tunEnabled" :aria-label="$t('dashboard.tun_mode')" :disabled="tun.busy.value" @change="onTunChange(($event.target as HTMLInputElement).checked)" />
           </div>
         </div>
 

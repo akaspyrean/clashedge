@@ -66,18 +66,13 @@ const onOpenDataDir = () => dataDir.run(() => appStore.openDataDir());
 
     <PrefRow :title="t('settings.autostart')" :hint="t('settings.silent_autostart')">
       <template #default="{ label }">
-        <el-switch
-          :model-value="appStore.autostart"
-          :aria-label="label"
-          :loading="autostart.busy.value"
-          @change="onAutostart"
-        />
+        <input type="checkbox" role="switch" class="ce-switch" :checked="appStore.autostart" :aria-label="label" :disabled="autostart.busy.value" @change="onAutostart(($event.target as HTMLInputElement).checked)" />
       </template>
     </PrefRow>
 
     <PrefRow :title="t('general.auto_update_subscription')" :hint="t('general.auto_update_subscription_hint')">
       <template #default="{ label }">
-        <el-switch v-model="cfg['auto-update-subscription']" :aria-label="label" />
+        <input type="checkbox" role="switch" class="ce-switch" v-model="cfg['auto-update-subscription']" :aria-label="label" />
       </template>
     </PrefRow>
 

@@ -75,12 +75,7 @@ async function onAllowLan(val: boolean | string | number) {
 
     <PrefRow :title="t('general.system_proxy')" :hint="t('dashboard.system_proxy_hint')">
       <template #default="{ label }">
-        <el-switch
-          :model-value="cfg['system-proxy']"
-          :aria-label="label"
-          :loading="systemProxy.busy.value"
-          @change="onSystemProxy"
-        />
+        <input type="checkbox" role="switch" class="ce-switch" :checked="cfg['system-proxy']" :aria-label="label" :disabled="systemProxy.busy.value" @change="onSystemProxy(($event.target as HTMLInputElement).checked)" />
       </template>
     </PrefRow>
 
@@ -99,7 +94,7 @@ async function onAllowLan(val: boolean | string | number) {
 
     <PrefRow :title="t('general.allow_lan')">
       <template #default="{ label }">
-        <el-switch :model-value="cfg['allow-lan']" :aria-label="label" @change="onAllowLan" />
+        <input type="checkbox" role="switch" class="ce-switch" :checked="cfg['allow-lan']" :aria-label="label" @change="onAllowLan(($event.target as HTMLInputElement).checked)" />
       </template>
     </PrefRow>
 
@@ -133,11 +128,11 @@ async function onAllowLan(val: boolean | string | number) {
     
 
     <PrefRow :title="t('general.ipv6')">
-      <template #default="{ label }"><el-switch v-model="cfg.ipv6" :aria-label="label" /></template>
+      <template #default="{ label }"><input type="checkbox" role="switch" class="ce-switch" v-model="cfg.ipv6" :aria-label="label" /></template>
     </PrefRow>
 
     <PrefRow :title="t('general.sniffer')" :hint="t('general.sniffer_hint')">
-      <template #default="{ label }"><el-switch v-model="cfg.sniffer" :aria-label="label" /></template>
+      <template #default="{ label }"><input type="checkbox" role="switch" class="ce-switch" v-model="cfg.sniffer" :aria-label="label" /></template>
     </PrefRow>
   </PrefList>
 </template>

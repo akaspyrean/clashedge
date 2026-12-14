@@ -507,3 +507,47 @@ html[data-theme="dark"] {
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+/* 原生开关：checkbox[role=switch]，替代 Element Plus Switch。 */
+.ce-switch {
+  appearance: none;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border-radius: var(--ce-radius-full);
+  background: var(--ce-border);
+  position: relative;
+  cursor: pointer;
+  transition: background-color var(--ce-dur-fast) ease;
+}
+
+.ce-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ce-on-accent, #fff);
+  transition: transform var(--ce-dur-fast) ease;
+}
+
+.ce-switch:checked {
+  background: var(--ce-accent-fg);
+}
+
+.ce-switch:checked::after {
+  transform: translateX(16px);
+}
+
+.ce-switch:focus-visible {
+  outline: 2px solid var(--ce-accent-fg);
+  outline-offset: 2px;
+}
+
+.ce-switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

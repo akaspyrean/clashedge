@@ -106,10 +106,10 @@ onUnmounted(() => unlisten?.());
       </template>
     </PrefRow>
     <PrefRow :title="t('advanced.tcp_concurrent')" :hint="t('advanced.tcp_concurrent_hint')">
-      <el-switch v-model="cfg.advanced['tcp-concurrent']" :aria-label="t('advanced.tcp_concurrent')" />
+      <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.advanced['tcp-concurrent']" :aria-label="t('advanced.tcp_concurrent')" />
     </PrefRow>
     <PrefRow :title="t('advanced.unified_delay')" :hint="t('advanced.unified_delay_hint')">
-      <el-switch v-model="cfg.advanced['unified-delay']" :aria-label="t('advanced.unified_delay')" />
+      <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.advanced['unified-delay']" :aria-label="t('advanced.unified_delay')" />
     </PrefRow>
     <PrefRow :title="t('profile_failover.title')" :hint="failoverHint" wide>
       <template #default="{ label }">
@@ -131,10 +131,7 @@ onUnmounted(() => unlisten?.());
         <span v-if="geoStore.status" class="geo-status" role="status">
           GeoIP: {{ geoSize(geoStore.status.geoip) }} · GeoSite: {{ geoSize(geoStore.status.geosite) }}
         </span>
-        <el-switch
-          v-model="cfg['geo-auto-update']"
-          :aria-label="t('general.geo_auto_update')"
-        />
+        <input type="checkbox" role="switch" class="ce-switch" v-model="cfg['geo-auto-update']" :aria-label="t('general.geo_auto_update')" />
         <span class="geo-ctl-label">{{ t("geodata.auto_switch") }}</span>
         <el-button :loading="geoStore.updating" @click="onUpdateGeo">
           {{ t("geodata.update_btn") }}

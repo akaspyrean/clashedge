@@ -36,7 +36,7 @@ const onTun = (v: boolean | string | number) => {
   <PrefList>
     <PrefRow :title="t('tun.enable')" :hint="t('tun.enable_hint')">
       <template #default="{ label }">
-        <el-switch :model-value="cfg.tun.enable" :aria-label="label" :loading="tun.busy.value" @change="onTun" />
+        <input type="checkbox" role="switch" class="ce-switch" :checked="cfg.tun.enable" :aria-label="label" :disabled="tun.busy.value" @change="onTun(($event.target as HTMLInputElement).checked)" />
       </template>
     </PrefRow>
     <PrefRow :title="t('tun.stack')" wide>
@@ -51,22 +51,22 @@ const onTun = (v: boolean | string | number) => {
     </PrefRow>
     <PrefRow :title="t('tun.auto_route')" :hint="t('tun.auto_route_hint')">
       <template #default="{ label }">
-        <el-switch v-model="cfg.tun['auto-route']" :aria-label="label" />
+        <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.tun['auto-route']" :aria-label="label" />
       </template>
     </PrefRow>
     <PrefRow :title="t('tun.auto_detect_interface')" :hint="t('tun.auto_detect_interface_hint')">
       <template #default="{ label }">
-        <el-switch v-model="cfg.tun['auto-detect-interface']" :aria-label="label" />
+        <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.tun['auto-detect-interface']" :aria-label="label" />
       </template>
     </PrefRow>
     <PrefRow :title="t('tun.strict_route')" :hint="t('tun.strict_route_hint')">
       <template #default="{ label }">
-        <el-switch v-model="cfg.tun['strict-route']" :aria-label="label" />
+        <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.tun['strict-route']" :aria-label="label" />
       </template>
     </PrefRow>
     <PrefRow :title="t('tun.endpoint_independent_nat')" :hint="t('tun.endpoint_independent_nat_hint')">
       <template #default="{ label }">
-        <el-switch v-model="cfg.tun['endpoint-independent-nat']" :aria-label="label" />
+        <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.tun['endpoint-independent-nat']" :aria-label="label" />
       </template>
     </PrefRow>
     <PrefRow :title="t('tun.interface_name')" :hint="t('tun.interface_name_hint')">
