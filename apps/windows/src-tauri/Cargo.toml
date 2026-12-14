@@ -54,7 +54,6 @@ thiserror = "2.0"
 # 且其 `rustls` feature 走 rustls-platform-verifier（OS 证书库），会失去
 # `rustls-tls-webpki-roots`（内置固定根）的抗篡改属性，故维持 0.12（审计 C5）。
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "stream", "rustls-tls-webpki-roots", "socks"] }
-winreg = "0.56"
 # 已作为传递依赖存在于 Cargo.lock（tauri/tokio 体系），无需新增下载。
 # Win32_Networking_WinInet：写入系统代理注册表后通知 WinINet 立即刷新。
 # Win32_Security / Win32_System_Threading / Win32_Foundation：
@@ -65,7 +64,6 @@ winreg = "0.56"
 #   （SHELLEXECUTEINFOW 含 hkeyClass 字段，类型定义被 Registry feature 门控）。
 # Win32_NetworkManagement_IpHelper / Win32_Networking_WinSock：GetExtendedTcpTable
 #   查询监听端口占用进程；GetBestRoute 获取 watchdog 的 IPv4 接口/网关身份。
-windows-sys = { version = "0.61", features = ["Win32_Networking_WinInet", "Win32_Security", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry"] }
 once_cell = "1.19"
 parking_lot = "0.13"
 ipnet = "2"
@@ -101,3 +99,8 @@ codegen-units = 1
 lto = "thin"
 opt-level = "s"
 strip = "symbols"
+
+[target.'cfg(windows)'.dependencies]
+# Windows-only APIs: registry, WinINet, ACL, job objects, network table.
+winreg = "0.56"
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinInet", "Win32_Security", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry"] }

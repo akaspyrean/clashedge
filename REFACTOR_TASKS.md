@@ -12,7 +12,7 @@
 - [x] 继承 main 已有的 Android Rust 化：`NativeCore.kt` + `clashedge-ffi` JNI，Kotlin 侧已无独立解析器/配置生成器
 - [x] Rust crate 收敛：`clashedge-contracts` 与 `clashedge-application` 全部并入 `clashedge-core`（contracts/、capabilities.rs、config/），删除两个 crate 及 workspace 成员；调用方改为 `clashedge_core::contracts::*` / `clashedge_core::*`。core 测试 93 通过，质量门 19/19
 - [~] 桌面三平台统一 Tauri 工程：本机实测 `cargo check -p clash-edge --target aarch64-apple-darwin` 在依赖 `objc2-exception-helper` 的构建脚本处失败（需 Apple SDK/clang），未进入自研代码；`x86_64-unknown-linux-gnu` 在 GTK/GDK 系统库处失败。两者均需对应平台的 runner（CI）验证
-- [ ] 平台代码 cfg 收敛：`winreg`/`windows_sys` 目前被 8 个模块无条件引用（system_proxy、tray/events、autostart、elevation、job、process、route_watch、main.rs），需按 `cfg(windows)` 门控（改动前需 macOS/Linux CI 可验证）
+- [~] 平台代码 cfg 收敛：`winreg`/`windows-sys` 依赖已移入 `[target.'cfg(windows)'.dependencies]`（Windows 行为不变，`cargo check -p clash-edge` 通过）。剩余：模块级门控——`autostart.rs`（0 处 cfg）、`main.rs`、`system_proxy.rs`、`tray/events.rs`、`elevation.rs`、`process.rs`、`route_watch.rs` 的 Windows API 调用需包在 `cfg(windows)` 内并提供非 Windows 显式 unsupported 回退（`job.rs` 已完成），需 macOS/Linux CI 验证
 - [ ] Android 纳入 Tauri 应用工程（需 Tauri mobile 工具链 + Android SDK）
 - [ ] iOS Tauri 工程生成与 Xcode 编译（macOS runner）
 - [ ] 移动端 UI 统一；真机 VPN/后台验证通过后删除 Compose UI
