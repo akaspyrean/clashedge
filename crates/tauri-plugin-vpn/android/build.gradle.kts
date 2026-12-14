@@ -7,7 +7,9 @@ plugins {
 
 android {
     namespace = "com.clashedge.vpn"
-    compileSdk = 34
+    // Must be >= the SDK the Tauri Android API module was built against
+    // (':tauri-android' currently requires 36+; the generated app uses 37).
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 24
