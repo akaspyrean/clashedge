@@ -5,6 +5,7 @@
 > 状态标记：`[ ]` 待办 · `[~]` 执行中 · `[x]` 完成 · `[!]` 真实外部阻塞（不可自行解决）。
 
 - [x] Element Plus 完全移除（shared/ui 不再依赖）：原生组件 CeButton/CeEmpty/CeConfirmDialog/CeToast/CeDropdown 取代全部 el-*；UI dist 976→417.9 KB（−57%），185 UI 测试通过，quality.ps1 19/19
+- [~] #189（perf/ce-dropdown → main，auto-merge 已启用）：编译检查 desktop-cross/ios-core 与 lint-test 等待中；本地待推送提交 `a00deec`（clashedge-ffi 移动端配置命名统一）。下轮先读 CI 结果，绿则合并，然后推送 a00deec。
 ## V2.0 本轮（继承已合并成果，只做增量）
 - [x] 冻结本轮基线 `baseline/v2-92e9c28`（main `92e9c28`）
 - [x] iOS 源码脚手架（PacketTunnelProvider / MihomoBridge / AppGroup / entitlements）
