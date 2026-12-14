@@ -71,12 +71,12 @@ const onTun = (v: boolean | string | number) => {
     </PrefRow>
     <PrefRow :title="t('tun.interface_name')" :hint="t('tun.interface_name_hint')">
       <template #default="{ label }">
-        <el-input
+        <input
           v-model="interfaceName"
+          class="ce-input"
           :aria-label="label"
           style="width: 220px"
           :placeholder="t('tun.interface_name_placeholder')"
-          clearable
         />
       </template>
     </PrefRow>

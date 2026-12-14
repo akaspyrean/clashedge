@@ -81,13 +81,14 @@ async function onAllowLan(val: boolean | string | number) {
 
     <PrefRow :title="t('general.mixed_port')">
       <template #default="{ label }">
-        <el-input
-          :model-value="String(cfg['mixed-port'])"
+        <input
+          class="ce-input"
+          :value="String(cfg['mixed-port'])"
           type="number"
-          :min="1"
-          :max="65535"
+          min="1"
+          max="65535"
           :aria-label="label"
-          @input="cfg['mixed-port'] = Number($event) || 1"
+          @input="cfg['mixed-port'] = Number(($event.target as HTMLInputElement).value) || 1"
         />
       </template>
     </PrefRow>
@@ -103,23 +104,23 @@ async function onAllowLan(val: boolean | string | number) {
       <summary>{{ t("general.lan_advanced") }}</summary>
         <div class="sub-row">
           <label class="sub-label" for="lan-bind-address">{{ t("general.bind_address") }}</label>
-          <el-input
+          <input
             id="lan-bind-address"
             v-model="cfg['bind-address']"
+            class="ce-input"
             :placeholder="t('general.bind_address_placeholder')"
-            clearable
           />
         </div>
         <div class="sub-row">
           <label class="sub-label" for="lan-allowed-ips">{{ t("general.lan_allowed_ips") }}</label>
-          <el-input
+          <textarea
             id="lan-allowed-ips"
             v-model="lanAllowedIpsText"
-            type="textarea"
-            :rows="2"
+            rows="2"
+            class="ce-input"
             :aria-invalid="lanAllowedIpsWarning ? 'true' : undefined"
             :placeholder="t('general.lan_allowed_ips_placeholder')"
-          />
+          ></textarea>
           <span v-if="lanAllowedIpsWarning" class="lan-ips-warning" role="alert">
             {{ lanAllowedIpsWarning }}
           </span>

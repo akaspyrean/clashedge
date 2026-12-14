@@ -61,13 +61,13 @@ async function submit() {
   >
     <el-form label-position="top" @submit.prevent="submit">
       <el-form-item :label="t('profiles.subscribe_url')" :error="urlError">
-        <el-input v-model="url" :placeholder="t('profiles.url_placeholder')" autocomplete="off" />
+        <input v-model="url" class="ce-input" :placeholder="t('profiles.url_placeholder')" autocomplete="off" />
       </el-form-item>
       <el-form-item :label="t('profiles.name_optional')">
-        <el-input v-model="name" :placeholder="t('profiles.name_optional_hint')" />
+        <input v-model="name" class="ce-input" :placeholder="t('profiles.name_optional_hint')" />
       </el-form-item>
       <el-form-item :label="t('profiles.subscribe_ua')">
-        <el-input v-model="ua" :placeholder="t('profiles.subscribe_ua_hint')" />
+        <input v-model="ua" class="ce-input" :placeholder="t('profiles.subscribe_ua_hint')" />
       </el-form-item>
     </el-form>
   </FormDialog>

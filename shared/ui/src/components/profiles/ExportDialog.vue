@@ -43,7 +43,7 @@ async function submit() {
         <select v-model="target" class="ce-select" style="width: 100%"><option v-for="p in profiles.profiles" :key="p.name" :value="p.name">{{ p.name }}</option></select>
       </el-form-item>
       <el-form-item :label="t('profiles.content')">
-        <el-input v-model="content" type="textarea" :rows="10" readonly class="mono" />
+        <textarea v-model="content" rows="10" readonly class="mono ce-input"></textarea>
       </el-form-item>
     </el-form>
   </FormDialog>

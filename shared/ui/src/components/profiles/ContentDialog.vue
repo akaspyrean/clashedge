@@ -40,10 +40,10 @@ async function submit() {
   >
     <el-form label-position="top" @submit.prevent>
       <el-form-item :label="t('profiles.name')">
-        <el-input v-model="name" :placeholder="t('profiles.name')" />
+        <input v-model="name" class="ce-input" :placeholder="t('profiles.name')" />
       </el-form-item>
       <el-form-item :label="t('profiles.content')">
-        <el-input v-model="content" type="textarea" :rows="10" class="mono" />
+        <textarea v-model="content" rows="10" class="mono ce-input"></textarea>
       </el-form-item>
     </el-form>
   </FormDialog>

@@ -551,3 +551,33 @@ html[data-theme="dark"] {
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+/* 原生输入框 / 文本域：替代 Element Plus Input。 */
+.ce-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--ce-space-2);
+  border: 1px solid var(--ce-border);
+  border-radius: var(--ce-radius-md);
+  background: var(--ce-bg-surface);
+  color: var(--ce-text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+textarea.ce-input {
+  height: auto;
+  padding: var(--ce-space-2);
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.ce-input:focus-visible {
+  outline: 2px solid var(--ce-accent-fg);
+  outline-offset: 1px;
+}
+
+.ce-input:disabled,
+.ce-input[readonly] {
+  opacity: 0.7;
+}

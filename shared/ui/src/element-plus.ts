@@ -17,7 +17,6 @@ import {
   ElDropdownMenu,
   ElForm,
   ElFormItem,
-  ElInput,
 } from "element-plus";
 
 // 样式：base 含全部 CSS 变量；其余为各组件（及其依赖，如 popper/overlay）样式。
@@ -29,7 +28,6 @@ import "element-plus/es/components/dropdown-item/style/css";
 import "element-plus/es/components/dropdown-menu/style/css";
 import "element-plus/es/components/form/style/css";
 import "element-plus/es/components/form-item/style/css";
-import "element-plus/es/components/input/style/css";
 // 服务式组件（ElMessage / ElMessageBox / ElNotification）的样式
 import "element-plus/es/components/message/style/css";
 import "element-plus/es/components/message-box/style/css";
@@ -44,7 +42,6 @@ const COMPONENTS: Plugin[] = [
   ElDropdownMenu,
   ElForm,
   ElFormItem,
-  ElInput,
 ];
 
 export function installElementPlus(app: App): void {

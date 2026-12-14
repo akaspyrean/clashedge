@@ -97,12 +97,12 @@ onUnmounted(() => unlisten?.());
     </PrefRow>
     <PrefRow :title="t('advanced.geoip_url')" :hint="t('advanced.geo_url_hint')" wide>
       <template #default="{ label }">
-        <el-input v-model="cfg.advanced['geoip-url']" :aria-label="label" clearable />
+        <input v-model="cfg.advanced['geoip-url']" class="ce-input" :aria-label="label" />
       </template>
     </PrefRow>
     <PrefRow :title="t('advanced.geosite_url')" :hint="t('advanced.geo_url_hint')" wide>
       <template #default="{ label }">
-        <el-input v-model="cfg.advanced['geosite-url']" :aria-label="label" clearable />
+        <input v-model="cfg.advanced['geosite-url']" class="ce-input" :aria-label="label" />
       </template>
     </PrefRow>
     <PrefRow :title="t('advanced.tcp_concurrent')" :hint="t('advanced.tcp_concurrent_hint')">

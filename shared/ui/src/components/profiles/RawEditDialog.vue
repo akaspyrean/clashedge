@@ -47,7 +47,7 @@ async function submit() {
     @open="onOpen"
     @submit="submit"
   >
-    <el-input v-model="content" type="textarea" :rows="16" class="mono" :aria-label="t('profiles.content')" />
+    <textarea v-model="content" rows="16" class="mono ce-input" :aria-label="t('profiles.content')"></textarea>
   </FormDialog>
 </template>
 

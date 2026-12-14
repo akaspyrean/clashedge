@@ -36,7 +36,7 @@ async function submit() {
   >
     <el-form label-position="top" @submit.prevent="submit">
       <el-form-item :label="t('profiles.name')">
-        <el-input v-model="newName" />
+        <input v-model="newName" class="ce-input" />
       </el-form-item>
     </el-form>
   </FormDialog>
