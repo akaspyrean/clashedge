@@ -8,7 +8,8 @@ description = "Android JNI bridge over the shared ClashEdge business core (subsc
 
 [lib]
 name = "clashedge_ffi"
-crate-type = ["cdylib", "rlib"]
+# staticlib: iOS links the core statically into the app and Network Extension.
+crate-type = ["cdylib", "rlib", "staticlib"]
 
 [dependencies]
 # Pure business logic: same code the Windows shell and the Rust tests use.

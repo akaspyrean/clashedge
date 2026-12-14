@@ -125,6 +125,50 @@ pub fn validate_node_protocol_text(yaml: &str, index: usize) -> Result<(), Strin
     validate_node_protocol(&value, index).map_err(|error| error.to_string())
 }
 
+// ── C ABI for the iOS shell ─────────────────────────────────────────────────
+// iOS links the core statically into the app and the Network Extension, so it
+// cannot use the JNI entry points. These wrappers expose exactly the same pure
+// functions (parse + runtime config) and own all string allocation.
+
+use std::ffi::{CStr, CString};
+use std::os::raw::c_char;
+
+fn into_c_string(value: String) -> *mut c_char {
+    CString::new(value).unwrap_or_default().into_raw()
+}
+
+/// Parse a subscription payload; returns the JSON envelope as a C string.
+/// # Safety
+/// `payload` must be a valid NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn clashedge_ffi_parse_subscription(payload: *const c_char) -> *mut c_char {
+    let payload = unsafe { CStr::from_ptr(payload) }.to_string_lossy();
+    into_c_string(parse_subscription_json(&payload))
+}
+
+/// Build the runtime config; returns the JSON envelope as a C string.
+/// # Safety
+/// Both arguments must be valid NUL-terminated C strings.
+#[no_mangle]
+pub unsafe extern "C" fn clashedge_ffi_build_runtime_config(
+    mode: *const c_char,
+    profile_payload: *const c_char,
+) -> *mut c_char {
+    let mode = unsafe { CStr::from_ptr(mode) }.to_string_lossy();
+    let profile = unsafe { CStr::from_ptr(profile_payload) }.to_string_lossy();
+    into_c_string(build_runtime_config_json(&mode, &profile))
+}
+
+/// Free a string allocated by this library.
+/// # Safety
+/// `value` must come from one of the functions above and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn clashedge_ffi_free_string(value: *mut c_char) {
+    if !value.is_null() {
+        drop(unsafe { CString::from_raw(value) });
+    }
+}
+
 /// Android defaults layered on the shared `ApplicationConfig` baseline.
 ///
 /// Everything that is product policy (proxy groups, rules, DNS shape, TUN
@@ -337,5 +381,29 @@ mod tests {
     fn validate_node_server_text_rejects_loopback() {
         assert!(validate_node_server_text("127.0.0.1").is_err());
         assert!(validate_node_server_text("1.1.1.1").is_ok());
+    }
+
+    #[test]
+    fn c_abi_roundtrip_parse_and_build() {
+        let payload = std::ffi::CString::new(SS_YAML).unwrap();
+        let mode = std::ffi::CString::new("rule").unwrap();
+        unsafe {
+            let parsed = clashedge_ffi_parse_subscription(payload.as_ptr());
+            assert!(!parsed.is_null());
+            let parsed_json = CStr::from_ptr(parsed).to_string_lossy().to_string();
+            clashedge_ffi_free_string(parsed);
+            let envelope: serde_json::Value = serde_json::from_str(&parsed_json).unwrap();
+            assert_eq!(envelope["node_count"], 1);
+
+            let built = clashedge_ffi_build_runtime_config(mode.as_ptr(), payload.as_ptr());
+            assert!(!built.is_null());
+            let built_json = CStr::from_ptr(built).to_string_lossy().to_string();
+            clashedge_ffi_free_string(built);
+            let envelope: serde_json::Value = serde_json::from_str(&built_json).unwrap();
+            assert!(envelope["config"]
+                .as_str()
+                .unwrap()
+                .contains("proxy-groups:"));
+        }
     }
 }
