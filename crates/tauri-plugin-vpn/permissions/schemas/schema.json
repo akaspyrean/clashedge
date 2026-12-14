@@ -329,6 +329,12 @@
           "type": "string",
           "const": "deny-vpn-status",
           "markdownDescription": "Denies the vpn_status command without any pre-configured scope."
+        },
+        {
+          "description": "Default permissions for the ClashEdge VPN plugin (start, stop, status).\n#### This default permission set includes:\n\n- `allow-start-vpn`\n- `allow-stop-vpn`\n- `allow-vpn-status`",
+          "type": "string",
+          "const": "default",
+          "markdownDescription": "Default permissions for the ClashEdge VPN plugin (start, stop, status).\n#### This default permission set includes:\n\n- `allow-start-vpn`\n- `allow-stop-vpn`\n- `allow-vpn-status`"
         }
       ]
     }

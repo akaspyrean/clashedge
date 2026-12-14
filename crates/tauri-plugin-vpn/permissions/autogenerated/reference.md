@@ -1,3 +1,13 @@
+## Default Permission
+
+Default permissions for the ClashEdge VPN plugin (start, stop, status).
+
+#### This default permission set includes the following:
+
+- `allow-start-vpn`
+- `allow-stop-vpn`
+- `allow-vpn-status`
+
 ## Permission Table
 
 <table>

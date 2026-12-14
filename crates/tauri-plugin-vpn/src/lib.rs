@@ -3,10 +3,16 @@
 //! The plugin owns only platform plumbing. Subscription parsing, node
 //! management and config generation stay in `clashedge-core`.
 //!
-//! Desktop builds register a stub that reports `NotMobile` instead of faking
-//! success, so the same command surface exists everywhere.
+//! On Android the commands are forwarded to the Kotlin `VpnPlugin`
+//! (`crates/tauri-plugin-vpn/android`), which asks for VPN consent and drives
+//! the foreground `VpnService`. Other platforms register the same command
+//! surface but report `NotMobile` instead of faking success.
 
+#[cfg(target_os = "android")]
+use serde::Deserialize;
 use serde::Serialize;
+#[cfg(target_os = "android")]
+use tauri::plugin::PluginHandle;
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::Runtime;
 
@@ -18,76 +24,120 @@ pub enum Error {
     Plugin(String),
 }
 
+#[cfg(target_os = "android")]
+impl From<tauri::plugin::mobile::PluginInvokeError> for Error {
+    fn from(error: tauri::plugin::mobile::PluginInvokeError) -> Self {
+        Error::Plugin(error.to_string())
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct VpnStatus {
     pub running: bool,
     pub platform: &'static str,
 }
 
+#[cfg(target_os = "android")]
+#[derive(Debug, Clone, Serialize)]
+struct StartArgs {
+    config: String,
+}
+
+/// Empty payload/response for commands that only report success.
+#[cfg(target_os = "android")]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Empty {}
+
+#[cfg(target_os = "android")]
+#[derive(Debug, Clone, Deserialize)]
+struct MobileStatus {
+    running: bool,
+}
+
 /// Frontend command surface: runs the VPN with the given Mihomo config.
 #[tauri::command]
-async fn start_vpn<R: Runtime>(_app: tauri::AppHandle<R>, config: String) -> Result<(), String> {
-    mobile::start(&config).map_err(|e| e.to_string())
+async fn start_vpn<R: Runtime>(app: tauri::AppHandle<R>, config: String) -> Result<(), String> {
+    mobile_start(&app, config).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-async fn stop_vpn<R: Runtime>(_app: tauri::AppHandle<R>) -> Result<(), String> {
-    mobile::stop().map_err(|e| e.to_string())
+async fn stop_vpn<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+    mobile_stop(&app).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-async fn vpn_status<R: Runtime>(_app: tauri::AppHandle<R>) -> Result<VpnStatus, String> {
-    mobile::status().map_err(|e| e.to_string())
+async fn vpn_status<R: Runtime>(app: tauri::AppHandle<R>) -> Result<VpnStatus, String> {
+    mobile_status(&app).map_err(|error| error.to_string())
 }
 
-#[cfg(mobile)]
-mod mobile {
-    use super::Error;
-    use tauri::plugin::PluginHandle;
-    use tauri::Runtime;
+#[cfg(target_os = "android")]
+struct VpnHandle<R: Runtime>(PluginHandle<R>);
 
-    pub(super) fn start(_config: &str) -> Result<(), Error> {
-        Err(Error::NotMobile)
-    }
-
-    pub(super) fn stop() -> Result<(), Error> {
-        Err(Error::NotMobile)
-    }
-
-    pub(super) fn status() -> Result<super::VpnStatus, Error> {
-        Ok(super::VpnStatus {
-            running: false,
-            platform: "mobile",
-        })
-    }
-
-    pub(super) type Handle<R> = PluginHandle<R>;
+#[cfg(target_os = "android")]
+fn mobile_start<R: Runtime>(app: &tauri::AppHandle<R>, config: String) -> Result<(), Error> {
+    use tauri::Manager;
+    let handle = app.state::<VpnHandle<R>>();
+    handle
+        .0
+        .run_mobile_plugin::<Empty>("startVpn", StartArgs { config })?;
+    Ok(())
 }
 
-#[cfg(desktop)]
-mod mobile {
-    use super::Error;
-
-    pub(super) fn start(_config: &str) -> Result<(), Error> {
-        Err(Error::NotMobile)
-    }
-
-    pub(super) fn stop() -> Result<(), Error> {
-        Err(Error::NotMobile)
-    }
-
-    pub(super) fn status() -> Result<super::VpnStatus, Error> {
-        Ok(super::VpnStatus {
-            running: false,
-            platform: "desktop",
-        })
-    }
+#[cfg(target_os = "android")]
+fn mobile_stop<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<(), Error> {
+    use tauri::Manager;
+    let handle = app.state::<VpnHandle<R>>();
+    handle.0.run_mobile_plugin::<Empty>("stopVpn", Empty {})?;
+    Ok(())
 }
 
-/// Register the plugin. On mobile the platform plugin classes are loaded from
-/// this crate's `android/` / `ios/` directories.
+#[cfg(target_os = "android")]
+fn mobile_status<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<VpnStatus, Error> {
+    use tauri::Manager;
+    let handle = app.state::<VpnHandle<R>>();
+    let status: MobileStatus = handle.0.run_mobile_plugin("vpnStatus", Empty {})?;
+    Ok(VpnStatus {
+        running: status.running,
+        platform: "android",
+    })
+}
+
+#[cfg(not(target_os = "android"))]
+fn mobile_start<R: Runtime>(_app: &tauri::AppHandle<R>, _config: String) -> Result<(), Error> {
+    Err(Error::NotMobile)
+}
+
+#[cfg(not(target_os = "android"))]
+fn mobile_stop<R: Runtime>(_app: &tauri::AppHandle<R>) -> Result<(), Error> {
+    Err(Error::NotMobile)
+}
+
+#[cfg(not(target_os = "android"))]
+fn mobile_status<R: Runtime>(_app: &tauri::AppHandle<R>) -> Result<VpnStatus, Error> {
+    Ok(VpnStatus {
+        running: false,
+        platform: if cfg!(target_os = "ios") {
+            "ios"
+        } else {
+            "desktop"
+        },
+    })
+}
+
+/// Registers the plugin and, on Android, the Kotlin bridge class.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("vpn")
         .invoke_handler(tauri::generate_handler![start_vpn, stop_vpn, vpn_status])
+        .setup(|app, api| {
+            #[cfg(target_os = "android")]
+            {
+                use tauri::Manager;
+                let handle = api.register_android_plugin("com.clashedge.vpn", "VpnPlugin")?;
+                app.manage(VpnHandle(handle));
+            }
+            #[cfg(not(target_os = "android"))]
+            let _ = (app, api);
+            Ok(())
+        })
         .build()
 }
