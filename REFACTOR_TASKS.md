@@ -1,7 +1,23 @@
 # ClashEdge 深度重构任务清单
 
-> 本文件为持续更新的执行清单。基线提交 `b11f35e` 已冻结为 tag `baseline/m0-b11f35e`。
+> 本文件为持续更新的执行清单。原始基线 `b11f35e` 冻结为 `baseline/m0-b11f35e`；
+> V2.0 本轮基线 `92e9c28` 冻结为 `baseline/v2-92e9c28`。
 > 状态标记：`[ ]` 待办 · `[~]` 执行中 · `[x]` 完成 · `[!]` 真实外部阻塞（不可自行解决）。
+
+## V2.0 本轮（继承已合并成果，只做增量）
+- [x] 冻结本轮基线 `baseline/v2-92e9c28`（main `92e9c28`）
+- [x] iOS 源码脚手架（PacketTunnelProvider / MihomoBridge / AppGroup / entitlements）
+- [x] `clashedge-ffi` 增加 iOS C ABI（parse / build config / free）并设 `staticlib`；`cargo check --target aarch64-apple-ios` 本地通过，6 测试通过
+- [x] Element Plus 未使用组件裁剪：JS 495.8→386.1 KB、CSS 171.7→117.3 KB、dist 978→818 KB（−16.4%）
+- [x] 继承 main 已有的 Android Rust 化：`NativeCore.kt` + `clashedge-ffi` JNI，Kotlin 侧已无独立解析器/配置生成器
+- [x] Rust crate 收敛：`clashedge-contracts` 与 `clashedge-application` 全部并入 `clashedge-core`（contracts/、capabilities.rs、config/），删除两个 crate 及 workspace 成员；调用方改为 `clashedge_core::contracts::*` / `clashedge_core::*`。core 测试 93 通过，质量门 19/19
+- [ ] 桌面三平台统一 Tauri 工程：Linux/macOS 需对应系统库与 runner 编译验证（本机 Windows 仅能验证 Windows）
+- [ ] Android 纳入 Tauri 应用工程（需 Tauri mobile 工具链 + Android SDK）
+- [ ] iOS Tauri 工程生成与 Xcode 编译（macOS runner）
+- [ ] 移动端 UI 统一；真机 VPN/后台验证通过后删除 Compose UI
+- [ ] 前端包管理统一为 pnpm（当前 npm workspaces；需迁移 lockfile 与 CI）
+- [ ] 移动端后台 VPN 生命周期与 WebView 解耦验证
+- [ ] 性能对照（本轮基线 `92e9c28` vs 最终版本，同环境）
 
 ## M0 全面审计与基线冻结
 - [x] 读取仓库规则、源码、依赖、构建配置与工作流

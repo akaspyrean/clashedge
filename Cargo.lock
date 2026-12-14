@@ -532,8 +532,6 @@ version = "1.1.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
- "clashedge-application",
- "clashedge-contracts",
  "clashedge-core",
  "image",
  "ipnet",
@@ -563,33 +561,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "clashedge-application"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "clashedge-contracts",
- "ipnet",
- "serde",
- "serde_json",
- "serde_norway",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "clashedge-bench"
 version = "0.1.0"
 dependencies = [
- "clashedge-application",
- "clashedge-contracts",
  "clashedge-core",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "clashedge-contracts"
+name = "clashedge-core"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "ipnet",
  "serde",
  "serde_json",
  "serde_norway",
@@ -598,22 +584,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "clashedge-core"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "serde",
- "serde_json",
- "serde_norway",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "clashedge-ffi"
 version = "0.1.0"
 dependencies = [
- "clashedge-application",
- "clashedge-contracts",
  "clashedge-core",
  "jni",
  "serde_json",

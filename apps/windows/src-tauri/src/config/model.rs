@@ -11,7 +11,7 @@
 //! （见 `crates/clashedge-contracts/build/product_data_gen.rs`），
 //! 数据源同为 product/product.json，单一事实来源不变。
 
-use clashedge_contracts::configuration;
+use clashedge_core::contracts::configuration;
 
 // 历史路径兼容：以下 re-export 保持 `crate::config::model::*` 的旧 API 面
 // 完整（T05 迁移前它们由本文件本地定义）。二进制 crate 无外部消费者，

@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::error::ApplicationError;
+use crate::contracts::error::ApplicationError;
 
 /// 业务操作结果：`Ok` 携带载荷，`Err` 携带结构化 [`ApplicationError`]。
 /// 序列化形式：`{"ok": "ok", "value": ...}` / `{"ok": "err", "value": {...error}}`。

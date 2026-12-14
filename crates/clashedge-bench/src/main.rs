@@ -5,7 +5,7 @@
 
 use std::io::Read;
 
-use clashedge_contracts::configuration::product_data::{
+use clashedge_core::contracts::configuration::product_data::{
     GROUP_AI, GROUP_AUTO, GROUP_GLOBAL, GROUP_LADDER, GROUP_MANUAL, GROUP_MEDIA,
 };
 /// 与 Windows 壳层 `RESERVED_NODE_NAMES` 完全一致的保留名清单。

@@ -6,14 +6,14 @@
 
 use serde_norway::{Mapping, Value};
 
-use clashedge_contracts::configuration::model::{
+use crate::contracts::configuration::model::{
     migrate_builtin_proxy_groups, migrate_builtin_rule_providers, migrate_tun_and_dns,
 };
-use clashedge_contracts::configuration::product_data::{
+use crate::contracts::configuration::product_data::{
     GROUP_AI, GROUP_AUTO, GROUP_GLOBAL, GROUP_LADDER, GROUP_MANUAL, GROUP_MEDIA,
 };
-use clashedge_contracts::configuration::{default_rule_providers, default_tun_stack};
-use clashedge_contracts::{ApplicationConfig, ApplicationError, ErrorCategory};
+use crate::contracts::configuration::{default_rule_providers, default_tun_stack};
+use crate::contracts::{ApplicationConfig, ApplicationError, ErrorCategory};
 
 use crate::config::constants::{
     APP_GEODATA_MODES, MANUAL_FALLBACK_GROUP, PROFILE_SECTION_YAML, SNIFFER_YAML,
@@ -432,15 +432,15 @@ pub fn merge_rules(mut config: ApplicationConfig) -> ApplicationConfig {
 
 /// 内置规则集名称（单一来源 shared/product.json，与平台壳层同源）。
 pub fn builtin_rule_sets() -> &'static [&'static str] {
-    clashedge_contracts::configuration::BUILTIN_RULE_SETS
+    crate::contracts::configuration::BUILTIN_RULE_SETS
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clashedge_contracts::configuration::default_proxy_groups;
-    use clashedge_contracts::configuration::default_rules;
-    use clashedge_contracts::configuration::model::{
+    use crate::contracts::configuration::default_proxy_groups;
+    use crate::contracts::configuration::default_rules;
+    use crate::contracts::configuration::model::{
         AdvancedConfig, DnsConfig, GeneralConfig, ProxyConfig, TunConfig,
     };
 

@@ -17,3 +17,12 @@ serde_norway = "0.9"
 serde_json = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
+# Contract types generate TypeScript bindings at test time (TS_RS_EXPORT_DIR).
+ts-rs = { version = "12", features = ["serde-compat", "serde-json-impl"] }
+# Capability interfaces consumed by the application layer.
+async-trait = "0.1"
+ipnet = "2"
+
+[build-dependencies]
+# Product contract constants generated from shared/product.json.
+serde_json = "1"

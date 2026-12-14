@@ -8,8 +8,6 @@ resolver = "2"
 members = [
   "apps/windows/src-tauri",
   "crates/clashedge-core",
-  "crates/clashedge-contracts",
-  "crates/clashedge-application",
   "crates/clashedge-ffi",
   "crates/clashedge-bench",
 ]

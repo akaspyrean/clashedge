@@ -4,7 +4,7 @@
 // This is the REAL application configuration model moved verbatim: structs,
 // serde layout (kebab-case), defaults, built-in baselines and migration
 // helpers are unchanged. The Windows shell re-exports these types from
-// `crate::config::model`, so every existing path keeps compiling.
+// `crate::contracts::config::model`, so every existing path keeps compiling.
 //
 // Deliberately kept in the shell for now (T06.2 moves them into the
 // application layer): validate_external_controller, secret generation and

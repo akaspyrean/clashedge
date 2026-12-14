@@ -12,14 +12,10 @@ import {
   ElAlert,
   ElAside,
   ElButton,
-  ElCard,
-  ElCheckbox,
   ElCollapse,
   ElCollapseItem,
   ElConfigProvider,
   ElContainer,
-  ElDescriptions,
-  ElDescriptionsItem,
   ElDialog,
   ElDropdown,
   ElDropdownItem,
@@ -34,14 +30,8 @@ import {
   ElMenu,
   ElMenuItem,
   ElOption,
-  ElRadio,
   ElSelect,
   ElSwitch,
-  ElTable,
-  ElTableColumn,
-  ElTabPane,
-  ElTabs,
-  ElTag,
 } from "element-plus";
 
 // 样式：base 含全部 CSS 变量；其余为各组件（及其依赖，如 popper/overlay）样式。
@@ -49,13 +39,9 @@ import "element-plus/es/components/base/style/css";
 import "element-plus/es/components/alert/style/css";
 import "element-plus/es/components/aside/style/css";
 import "element-plus/es/components/button/style/css";
-import "element-plus/es/components/card/style/css";
-import "element-plus/es/components/checkbox/style/css";
 import "element-plus/es/components/collapse/style/css";
 import "element-plus/es/components/collapse-item/style/css";
 import "element-plus/es/components/container/style/css";
-import "element-plus/es/components/descriptions/style/css";
-import "element-plus/es/components/descriptions-item/style/css";
 import "element-plus/es/components/dialog/style/css";
 import "element-plus/es/components/dropdown/style/css";
 import "element-plus/es/components/dropdown-item/style/css";
@@ -70,16 +56,8 @@ import "element-plus/es/components/main/style/css";
 import "element-plus/es/components/menu/style/css";
 import "element-plus/es/components/menu-item/style/css";
 import "element-plus/es/components/option/style/css";
-import "element-plus/es/components/radio/style/css";
-import "element-plus/es/components/radio-button/style/css";
-import "element-plus/es/components/radio-group/style/css";
 import "element-plus/es/components/select/style/css";
 import "element-plus/es/components/switch/style/css";
-import "element-plus/es/components/table/style/css";
-import "element-plus/es/components/table-column/style/css";
-import "element-plus/es/components/tab-pane/style/css";
-import "element-plus/es/components/tabs/style/css";
-import "element-plus/es/components/tag/style/css";
 // 服务式组件（ElMessage / ElMessageBox / ElNotification）的样式
 import "element-plus/es/components/message/style/css";
 import "element-plus/es/components/message-box/style/css";
@@ -89,14 +67,10 @@ const COMPONENTS: Plugin[] = [
   ElAlert,
   ElAside,
   ElButton,
-  ElCard,
-  ElCheckbox,
   ElCollapse,
   ElCollapseItem,
   ElConfigProvider,
   ElContainer,
-  ElDescriptions,
-  ElDescriptionsItem,
   ElDialog,
   ElDropdown,
   ElDropdownItem,
@@ -111,14 +85,8 @@ const COMPONENTS: Plugin[] = [
   ElMenu,
   ElMenuItem,
   ElOption,
-  ElRadio,
   ElSelect,
   ElSwitch,
-  ElTable,
-  ElTableColumn,
-  ElTabPane,
-  ElTabs,
-  ElTag,
 ];
 
 export function installElementPlus(app: App): void {
