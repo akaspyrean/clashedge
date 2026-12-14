@@ -30,7 +30,6 @@ import "element-plus/es/components/form/style/css";
 import "element-plus/es/components/form-item/style/css";
 // 服务式组件（ElMessage / ElMessageBox / ElNotification）的样式
 import "element-plus/es/components/message/style/css";
-import "element-plus/es/components/message-box/style/css";
 import "element-plus/es/components/notification/style/css";
 
 const COMPONENTS: Plugin[] = [

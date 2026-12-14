@@ -28,6 +28,7 @@ import { useCoreStore } from "@/stores/core";
 import { utilApi } from "@/api/util";
 import DegradedBanner from "@/components/DegradedBanner.vue";
 import StatusBanner from "@/components/StatusBanner.vue";
+import CeConfirmDialog from "@/components/ui/CeConfirmDialog.vue";
 import { getTheme, setTheme } from "./theme";
 
 const appStore = useAppStore();
@@ -250,6 +251,7 @@ function onNarrowChange(e: MediaQueryListEvent) {
         </main>
       </div>
     </div>
+    <CeConfirmDialog />
   </el-config-provider>
 </template>
 
