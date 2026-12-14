@@ -3,6 +3,8 @@ package com.clashedge.vpn
 import android.app.Activity
 import android.content.Intent
 import android.net.VpnService
+import androidx.activity.result.ActivityResult
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -25,7 +27,6 @@ class StartArgs {
 @TauriPlugin
 class VpnPlugin(private val activity: Activity) : Plugin(activity) {
 
-    private var pendingStart: Invoke? = null
     private var pendingConfig: String? = null
 
     @Command
@@ -33,9 +34,8 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.parseArgs(StartArgs::class.java)
         val permissionIntent = VpnService.prepare(activity)
         if (permissionIntent != null) {
-            pendingStart = invoke
             pendingConfig = args.config
-            activity.startActivityForResult(permissionIntent, VPN_REQUEST_CODE)
+            startActivityForResult(invoke, permissionIntent, "vpnPermissionResult")
             return
         }
         launchService(args.config, invoke)
@@ -63,21 +63,14 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(JSObject())
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
-        if (requestCode != VPN_REQUEST_CODE) return false
-        val invoke = pendingStart
+    @ActivityCallback
+    fun vpnPermissionResult(invoke: Invoke, result: ActivityResult) {
         val config = pendingConfig
-        pendingStart = null
         pendingConfig = null
-        if (resultCode == Activity.RESULT_OK && invoke != null && config != null) {
+        if (result.resultCode == Activity.RESULT_OK && config != null) {
             launchService(config, invoke)
         } else {
-            invoke?.reject("VPN permission denied")
+            invoke.reject("VPN permission denied")
         }
-        return true
-    }
-
-    companion object {
-        private const val VPN_REQUEST_CODE = 0x5647
     }
 }
