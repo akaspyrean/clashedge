@@ -23,7 +23,7 @@ const systemProxy = useAction();
 // mihomo 官方模板仅这三值；script 是 Clash Premium 遗留，后端会拒绝。
 const proxyModes = ["rule", "global", "direct"];
 
-const lanAdvancedOpen = ref<string[]>([]);
+const lanAdvancedOpen = ref(false);
 
 /** 局域网 CIDR 白名单：输入框逗号/换行分隔文本 <-> string[]。 */
 const lanAllowedIpsText = computed({
@@ -96,8 +96,8 @@ async function onAllowLan(val: boolean | string | number) {
     </PrefRow>
 
     <!-- 高级限制：仅局域网连接开启时才显示 / 可设置 -->
-    <el-collapse v-if="cfg['allow-lan']" v-model="lanAdvancedOpen" class="lan-advanced">
-      <el-collapse-item :title="t('general.lan_advanced')" name="lan">
+    <details v-if="cfg['allow-lan']" class="lan-advanced" :open="lanAdvancedOpen" @toggle="lanAdvancedOpen = ($event.target as HTMLDetailsElement).open">
+      <summary>{{ t("general.lan_advanced") }}</summary>
         <div class="sub-row">
           <label class="sub-label" for="lan-bind-address">{{ t("general.bind_address") }}</label>
           <el-input
@@ -121,8 +121,8 @@ async function onAllowLan(val: boolean | string | number) {
             {{ lanAllowedIpsWarning }}
           </span>
         </div>
-      </el-collapse-item>
-    </el-collapse>
+      </details>
+    
 
     <PrefRow :title="t('general.ipv6')">
       <template #default="{ label }"><el-switch v-model="cfg.ipv6" :aria-label="label" /></template>

@@ -11,8 +11,6 @@ import type { App, Plugin } from "vue";
 import {
   ElAside,
   ElButton,
-  ElCollapse,
-  ElCollapseItem,
   ElConfigProvider,
   ElContainer,
   ElDialog,
@@ -34,8 +32,6 @@ import {
 import "element-plus/es/components/base/style/css";
 import "element-plus/es/components/aside/style/css";
 import "element-plus/es/components/button/style/css";
-import "element-plus/es/components/collapse/style/css";
-import "element-plus/es/components/collapse-item/style/css";
 import "element-plus/es/components/container/style/css";
 import "element-plus/es/components/dialog/style/css";
 import "element-plus/es/components/dropdown/style/css";
@@ -58,8 +54,6 @@ import "element-plus/es/components/notification/style/css";
 const COMPONENTS: Plugin[] = [
   ElAside,
   ElButton,
-  ElCollapse,
-  ElCollapseItem,
   ElConfigProvider,
   ElContainer,
   ElDialog,
