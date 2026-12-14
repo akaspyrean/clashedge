@@ -216,7 +216,7 @@ mod imp {
     use std::process::Command;
 
     pub(super) fn image_path(pid: u32) -> Option<std::path::PathBuf> {
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "macos"))]
         {
             std::fs::read_link(format!("/proc/{pid}/exe")).ok()
         }
@@ -232,7 +232,7 @@ mod imp {
     }
 
     fn creation_time(pid: u32) -> Option<u64> {
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "macos"))]
         {
             let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
             parse_proc_stat_starttime(&stat)
@@ -300,7 +300,7 @@ mod imp {
     }
 
     pub(super) fn port_owner_pid(port: u16) -> Option<u32> {
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "macos"))]
         {
             // ss ships with iproute2 on mainstream distributions.
             let out = Command::new("ss")
