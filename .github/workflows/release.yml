@@ -404,6 +404,7 @@ jobs:
           cp "release/$ZIP_NAME.sha256" publish-in/
           cp "apps/windows/src-tauri/target/release/make-update-manifest.exe" publish-in/
           cp "apps/windows/src-tauri/target/release/sign-portable.exe" publish-in/
+          cp "apps/windows/src-tauri/target/release/release-helper.exe" publish-in/
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
