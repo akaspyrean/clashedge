@@ -2,3 +2,5 @@
 # sources are copied into the plugin project at build time, never committed.
 /android/.tauri/
 /ios/.tauri/
+# Mihomo gomobile AAR, staged by CI/release from the Go wrapper build.
+/android/libs/*.aar

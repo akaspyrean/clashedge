@@ -30,4 +30,12 @@ dependencies {
     implementation("androidx.core:core-ktx:1.9.0")
     implementation("androidx.appcompat:appcompat:1.6.0")
     implementation(project(":tauri-android"))
+
+    // Mihomo core (gomobile AAR). Build/CI stages it here from the Go wrapper;
+    // a checkout without it still compiles and the bridge reports "core not
+    // bundled" at runtime instead of pretending the VPN is connected.
+    val mihomoAar = file("libs/mihomo-core.aar")
+    if (mihomoAar.isFile) {
+        implementation(files(mihomoAar))
+    }
 }
