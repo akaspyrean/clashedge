@@ -38,14 +38,14 @@ async function submit() {
     :submit-disabled="!name.trim()"
     @submit="submit"
   >
-    <el-form label-position="top" @submit.prevent>
-      <el-form-item :label="t('profiles.name')">
+    <form class="ce-form" @submit.prevent>
+      <label class="ce-field"><span class="ce-field__label">{{ t('profiles.name') }}</span>
         <input v-model="name" class="ce-input" :placeholder="t('profiles.name')" />
-      </el-form-item>
-      <el-form-item :label="t('profiles.content')">
+      </label>
+      <label class="ce-field"><span class="ce-field__label">{{ t('profiles.content') }}</span>
         <textarea v-model="content" rows="10" class="mono ce-input"></textarea>
-      </el-form-item>
-    </el-form>
+      </label>
+    </form>
   </FormDialog>
 </template>
 

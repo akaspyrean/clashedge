@@ -34,10 +34,10 @@ async function submit() {
     :submit-disabled="!newName.trim()"
     @submit="submit"
   >
-    <el-form label-position="top" @submit.prevent="submit">
-      <el-form-item :label="t('profiles.name')">
+    <form class="ce-form" @submit.prevent="submit">
+      <label class="ce-field"><span class="ce-field__label">{{ t('profiles.name') }}</span>
         <input v-model="newName" class="ce-input" />
-      </el-form-item>
-    </el-form>
+      </label>
+    </form>
   </FormDialog>
 </template>

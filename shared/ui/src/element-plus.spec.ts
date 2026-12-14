@@ -25,7 +25,7 @@ describe("Element Plus on-demand registration", () => {
         if (!used.has(m[1])) used.set(m[1], file);
       }
     }
-    expect(used.size).toBeGreaterThan(5);
+    expect(used.size).toBeGreaterThan(2);
 
     const app = createApp({});
     installElementPlus(app);

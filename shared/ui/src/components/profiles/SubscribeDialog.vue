@@ -59,16 +59,16 @@ async function submit() {
     :submit-disabled="!url.trim() || !!urlError"
     @submit="submit"
   >
-    <el-form label-position="top" @submit.prevent="submit">
-      <el-form-item :label="t('profiles.subscribe_url')" :error="urlError">
+    <form class="ce-form" @submit.prevent="submit">
+      <label class="ce-field"><span class="ce-field__label">{{ t('profiles.subscribe_url') }}</span><p v-if="urlError" class="ce-field__error">{{ urlError }}</p>
         <input v-model="url" class="ce-input" :placeholder="t('profiles.url_placeholder')" autocomplete="off" />
-      </el-form-item>
-      <el-form-item :label="t('profiles.name_optional')">
+      </label>
+      <label class="ce-field"><span class="ce-field__label">{{ t('profiles.name_optional') }}</span>
         <input v-model="name" class="ce-input" :placeholder="t('profiles.name_optional_hint')" />
-      </el-form-item>
-      <el-form-item :label="t('profiles.subscribe_ua')">
+      </label>
+      <label class="ce-field"><span class="ce-field__label">{{ t('profiles.subscribe_ua') }}</span>
         <input v-model="ua" class="ce-input" :placeholder="t('profiles.subscribe_ua_hint')" />
-      </el-form-item>
-    </el-form>
+      </label>
+    </form>
   </FormDialog>
 </template>

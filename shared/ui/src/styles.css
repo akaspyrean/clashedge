@@ -581,3 +581,27 @@ textarea.ce-input {
 .ce-input[readonly] {
   opacity: 0.7;
 }
+
+/* 原生表单字段：替代 Element Plus Form/FormItem。 */
+.ce-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ce-space-3);
+}
+
+.ce-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ce-space-1);
+}
+
+.ce-field__label {
+  font-size: 12px;
+  color: var(--ce-text-secondary);
+}
+
+.ce-field__error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ce-danger-fg);
+}

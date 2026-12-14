@@ -27,10 +27,10 @@ async function submit() {
 
 <template>
   <FormDialog v-model="visible" :title="t('profiles.subscribe_ua')" :submitting="busy" @submit="submit">
-    <el-form label-position="top" @submit.prevent="submit">
-      <el-form-item :label="t('profiles.subscribe_ua')">
+    <form class="ce-form" @submit.prevent="submit">
+      <label class="ce-field"><span class="ce-field__label">{{ t('profiles.subscribe_ua') }}</span>
         <input v-model="value" class="ce-input" :placeholder="t('profiles.subscribe_ua_hint')" />
-      </el-form-item>
-    </el-form>
+      </label>
+    </form>
   </FormDialog>
 </template>
