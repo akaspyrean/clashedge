@@ -104,17 +104,23 @@ impl AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
-        // 单实例：重复启动时聚焦已存在的主窗口，而不是再起一份
-        // （托盘应用 + 便携包，双实例会导致两个进程同时操作同一份配置）。
-        // 静默自启（--clash-edge-autostart）时已有实例在跑，不应弹窗打扰。
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+    // 单实例插件只支持桌面：移动端由系统管理进程生命周期。
+    // 单实例：重复启动时聚焦已存在的主窗口，而不是再起一份
+    // （托盘应用 + 便携包，双实例会导致两个进程同时操作同一份配置）。
+    // 静默自启（--clash-edge-autostart）时已有实例在跑，不应弹窗打扰。
+    #[cfg(desktop)]
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             let autostart = args.iter().any(|a| a == "--clash-edge-autostart");
             if autostart {
                 return;
             }
             show_main_window(app);
-        }))
+        }));
+    #[cfg(mobile)]
+    let builder = tauri::Builder::default();
+
+    let app = builder
         // File access and folder opening remain routed through controlled Rust commands.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
