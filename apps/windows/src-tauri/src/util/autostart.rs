@@ -344,30 +344,160 @@ mod tests {
         assert_eq!(launcher_path("   "), None);
     }
 }
-// ── Non-Windows fallbacks ──────────────────────────────────────────────────
-// Autostart is a Windows registry feature. Other platforms use their own
-// launch agents (macOS) or desktop entries (Linux); until those adapters are
-// implemented the capability reports an explicit error instead of a fake
-// success. Reads return the honest "not enabled" value.
+// ── Non-Windows autostart: macOS LaunchAgent / Linux XDG desktop entry ─────
+// Both formats point at the current executable with the same autostart flag
+// the Windows Run key uses, so the shell's "--clash-edge-autostart" handling is
+// identical on every platform.
+
+/// Autostart argument shared by every platform's launcher entry.
+pub const AUTOSTART_ARG_ALL: &str = "--clash-edge-autostart";
+
+/// Minimal XML text escaping for a plist string.
+pub fn xml_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// macOS LaunchAgent property list (pure; unit-tested on every host).
+pub fn launch_agent_plist(exe: &Path) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.clashedge.portable</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>{}</string>
+        <string>{}</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+</dict>
+</plist>
+"#,
+        xml_escape(&exe.to_string_lossy()),
+        AUTOSTART_ARG_ALL
+    )
+}
+
+/// Linux XDG autostart desktop entry (pure; unit-tested on every host).
+pub fn xdg_desktop_entry(exe: &Path) -> String {
+    // Desktop entries are double-quoted; backslash and quote are escaped.
+    let exec = exe
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    format!(
+        "[Desktop Entry]\nType=Application\nName=ClashEdge\nExec=\"{exec}\" {AUTOSTART_ARG_ALL}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+    )
+}
+
+/// Where this platform stores the autostart entry.
+#[cfg(not(windows))]
+fn autostart_path() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME")?;
+        Some(PathBuf::from(home).join("Library/LaunchAgents/com.clashedge.portable.plist"))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+        Some(base.join("autostart/clashedge.desktop"))
+    }
+}
+
+/// The entry content for this platform.
+#[cfg(not(windows))]
+fn autostart_content(exe: &Path) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        launch_agent_plist(exe)
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        xdg_desktop_entry(exe)
+    }
+}
 
 #[cfg(not(windows))]
 pub fn repair_autostart() -> Result<()> {
+    // Only rewrite an enabled entry whose recorded path no longer matches.
+    let Some(path) = autostart_path() else {
+        return Ok(());
+    };
+    if !path.is_file() {
+        return Ok(());
+    }
+    let exe = std::env::current_exe().map_err(Error::Io)?;
+    let expected = autostart_content(&exe);
+    let current = std::fs::read_to_string(&path).unwrap_or_default();
+    if current != expected {
+        std::fs::write(&path, expected).map_err(Error::Io)?;
+    }
     Ok(())
 }
 
 #[cfg(not(windows))]
 pub fn get_autostart() -> Result<bool> {
-    Ok(false)
+    Ok(autostart_path().is_some_and(|path| path.is_file()))
 }
 
 #[cfg(not(windows))]
-pub fn set_autostart(_enable: bool) -> Result<()> {
-    Err(Error::Other(
-        "autostart is not implemented on this platform".to_string(),
-    ))
+pub fn set_autostart(enable: bool) -> Result<()> {
+    let path = autostart_path().ok_or_else(|| {
+        Error::Other("cannot resolve the autostart directory (HOME unset)".to_string())
+    })?;
+    if !enable {
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(Error::Io(e)),
+        }
+        return Ok(());
+    }
+    let exe = std::env::current_exe().map_err(Error::Io)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(Error::Io)?;
+    }
+    std::fs::write(&path, autostart_content(&exe)).map_err(Error::Io)
 }
 
 #[cfg(not(windows))]
 pub fn is_light_taskbar() -> bool {
     false
+}
+
+#[cfg(test)]
+mod cross_platform_tests {
+    use super::*;
+
+    #[test]
+    fn launch_agent_plist_escapes_and_names_the_exe() {
+        let plist = launch_agent_plist(Path::new("/Applications/A & B/ClashEdge"));
+        assert!(plist.contains("<string>/Applications/A &amp; B/ClashEdge</string>"));
+        assert!(plist.contains("<string>--clash-edge-autostart</string>"));
+        assert!(plist.starts_with("<?xml"));
+        assert!(plist.trim_end().ends_with("</plist>"));
+    }
+
+    #[test]
+    fn xdg_entry_quotes_exec_and_escapes() {
+        let entry = xdg_desktop_entry(Path::new(r#"/opt/My "App"/ClashEdge"#));
+        assert!(entry.starts_with("[Desktop Entry]\n"));
+        assert!(entry.contains(r#"Exec="/opt/My \"App\"/ClashEdge" --clash-edge-autostart"#));
+        assert!(entry.contains("X-GNOME-Autostart-enabled=true"));
+    }
+
+    #[test]
+    fn xml_escape_covers_markup_characters() {
+        assert_eq!(xml_escape("a&b<c>d\"e"), "a&amp;b&lt;c&gt;d&quot;e");
+    }
 }

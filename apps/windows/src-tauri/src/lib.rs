@@ -26,10 +26,13 @@ mod util;
 
 use crate::config::persistence::ConfigManager;
 use crate::core::manager::{CoreManager, CoreStatus};
+#[cfg(desktop)]
 use crate::tray::builder::build_tray;
 use crate::util::logging::init as init_logging;
 use crate::util::paths::get_app_data_dir;
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::Manager;
+#[cfg(desktop)]
+use tauri::{WebviewUrl, WebviewWindowBuilder};
 use tracing::{error, info, warn};
 
 // Network route fingerprint in util/route_watch.rs
@@ -231,6 +234,7 @@ pub fn run() {
             #[cfg(desktop)]
             create_main_window(app.handle())?;
             // 自启动静默驻留托盘：窗口从未显示，同样按"隐藏超时"回收 WebView 内存。
+            #[cfg(desktop)]
             if std::env::args().any(|a| a == "--clash-edge-autostart") {
                 schedule_webview_destroy(app.handle());
             }
@@ -681,6 +685,7 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
 }
 
 /// 主窗口隐藏多久后销毁其 WebView（回收 WebView2 常驻内存；托盘唤起时重建）。
+#[cfg(desktop)]
 const WEBVIEW_DESTROY_DELAY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// 创建主窗口。
@@ -695,7 +700,7 @@ const WEBVIEW_DESTROY_DELAY: std::time::Duration = std::time::Duration::from_sec
 /// Windows 系统主题探测：读取 AppsUseLightTheme（HKCU\...\Themes\Personalize）。
 /// 键不存在（旧版 Windows）或读取失败按浅色处理。
 /// 仅用于选定窗口初始原生底色：浅色系统下若固定深色底，首帧会有一瞬深色闪屏。
-#[cfg(windows)]
+#[cfg(all(desktop, windows))]
 fn system_prefers_light_theme() -> bool {
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
@@ -708,13 +713,14 @@ fn system_prefers_light_theme() -> bool {
 
 /// Non-Windows: Tauri lets the platform report the native theme, so assume the
 /// light default here (same as a missing registry key on Windows).
-#[cfg(not(windows))]
+#[cfg(all(desktop, not(windows)))]
 fn system_prefers_light_theme() -> bool {
     true
 }
 
 /// Tauri 2 仅在 WebviewWindowBuilder 上提供 on_navigation，因此主窗口通过 Builder
 /// 创建。窗口被"隐藏超时销毁"后可由 [`show_main_window`] 重新调用本函数重建。
+#[cfg(desktop)]
 pub(crate) fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     // 窗口初始底色跟随系统主题（设计 token --ce-bg-page）：
     // 浅色 = #F5F6F8，深色 = #0F1115。窗口以 visible(false) 创建、内容就绪后才
@@ -785,6 +791,7 @@ pub(crate) fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri:
 }
 
 /// 显示并聚焦主窗口；窗口已被销毁则先重建。同时取消待执行的延迟销毁。
+#[cfg(desktop)]
 pub(crate) fn show_main_window(app: &tauri::AppHandle) {
     app.state::<AppState>()
         .hide_gen
@@ -808,6 +815,7 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) {
 
 /// 安排"窗口持续隐藏 [`WEBVIEW_DESTROY_DELAY`] 后销毁 WebView"。等待期间窗口被再次
 /// 显示（`show_main_window` 递增代数）或仍可见（用户手动打开 / 最小化）都不会销毁。
+#[cfg(desktop)]
 pub(crate) fn schedule_webview_destroy(app: &tauri::AppHandle) {
     let generation = app
         .state::<AppState>()
