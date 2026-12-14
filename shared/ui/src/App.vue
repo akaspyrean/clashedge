@@ -95,10 +95,12 @@ const coreError = computed(() => {
 
 // 无障碍：路由切换后把焦点移到主内容区并更新窗口标题——键盘 / 读屏用户无需重新 Tab
 // 穿过侧栏才能到达新页面内容；文档语言随界面语言更新（读屏器据此选发音）。
-const mainEl = ref<{ $el: HTMLElement } | null>(null);
+const mainEl = ref<HTMLElement | null>(null);
 
 function focusMain() {
-  mainEl.value?.$el?.focus({ preventScroll: true });
+  // <main> 是普通元素（不是组件），模板 ref 直接拿到 HTMLElement；
+  // 旧的 `$el` 访问对普通元素恒为 undefined，跳转链接和路由切换焦点实际是空操作。
+  mainEl.value?.focus({ preventScroll: true });
 }
 
 watch(
@@ -107,6 +109,8 @@ watch(
     await nextTick();
     const key = menuItems.find((m) => route.path.startsWith(m.path))?.key;
     document.title = key ? `${t(key)} - ClashEdge` : "ClashEdge";
+    // 新页面从顶部开始：主内容区是独立滚动容器，不重置会沿用上一页的滚动位置。
+    mainEl.value?.scrollTo({ top: 0 });
     focusMain();
   },
 );
@@ -225,7 +229,7 @@ function onNarrowChange(e: MediaQueryListEvent) {
       </header>
 
       <div class="app-shell">
-        <aside class="app-aside" :class="{ narrow: isNarrow }" :style="{ width: isNarrow ? '64px' : '184px' }">
+        <aside class="app-aside" :class="{ narrow: isNarrow }">
           <nav class="app-menu" :aria-label="$t('a11y.main_navigation')">
             <router-link
               v-for="item in menuItems"
@@ -243,7 +247,11 @@ function onNarrowChange(e: MediaQueryListEvent) {
         <main id="main-content" ref="mainEl" class="app-main" tabindex="-1">
           <DegradedBanner />
           <StatusBanner v-if="coreError" :title="coreError" type="error" />
-          <router-view />
+          <router-view v-slot="{ Component }">
+            <transition name="view" mode="out-in">
+              <component :is="Component" />
+            </transition>
+          </router-view>
         </main>
       </div>
     </div>
@@ -335,6 +343,14 @@ function onNarrowChange(e: MediaQueryListEvent) {
   outline-offset: -2px;
 }
 
+.app-aside {
+  width: var(--ce-sidebar-w);
+}
+
+.app-aside.narrow {
+  width: var(--ce-sidebar-w-collapsed);
+}
+
 .app-aside.narrow .menu-label {
   display: none;
 }
@@ -377,5 +393,67 @@ function onNarrowChange(e: MediaQueryListEvent) {
 
 .app-main:focus {
   outline: none;
+}
+
+/* ---- 移动端外壳（Android / iOS 共享同一份 UI）----
+   桌面标题栏在移动端没有意义（系统状态栏+手势导航），侧栏改成底部标签栏：
+   图标在上、文字在下，选中态只用强调色，不再用桌面胶囊。 */
+@media (max-width: 749px) {
+  .titlebar {
+    display: none;
+  }
+
+  .app-shell {
+    flex-direction: column;
+  }
+
+  .app-main {
+    order: 1;
+    padding: var(--ce-space-3);
+    /* 底部标签栏 56px + 安全区，避免内容被遮挡。 */
+    padding-bottom: calc(56px + var(--ce-space-4) + env(safe-area-inset-bottom));
+  }
+
+  .app-aside,
+  .app-aside.narrow {
+    order: 2;
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    border-right: none;
+    border-top: 1px solid var(--ce-border);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .app-aside .app-menu {
+    flex-direction: row;
+    overflow: visible;
+  }
+
+  .app-aside.narrow .app-menu .menu-item {
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    height: 56px;
+    gap: 2px;
+    margin: 0;
+    padding: 6px 2px !important;
+    border-radius: 0;
+  }
+
+  .app-aside.narrow .menu-label {
+    display: inline;
+    font: var(--ce-type-caption);
+    line-height: 1;
+  }
+
+  .app-aside .app-menu .menu-item.is-active,
+  .app-aside .app-menu .menu-item:not(.is-active):hover {
+    background: transparent;
+  }
+
+  .app-aside .app-menu .menu-item.is-active {
+    color: var(--ce-accent-fg);
+  }
 }
 </style>
