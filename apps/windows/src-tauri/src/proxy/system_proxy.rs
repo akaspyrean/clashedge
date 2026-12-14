@@ -89,12 +89,14 @@ fn parse_bypass_list(raw: &str) -> Vec<String> {
 /// 必须带 KEY_WRITE：winreg 0.11 的 `open_subkey` 默认只以 KEY_READ 打开，
 /// 之后 `set_value` 会因拒绝访问（ERROR_ACCESS_DENIED / error 5）失败，
 /// 这正是"系统代理"开关报 error 5 的根因。
+#[cfg(windows)]
 fn open_key() -> Result<winreg::RegKey> {
     open_key_at(KEY_PATH)
         .map_err(|e| Error::Other(format!("Failed to open registry key {}: {}", KEY_PATH, e)))
 }
 
 /// 打开指定注册表键（生产路径与测试子键共用）。
+#[cfg(windows)]
 fn open_key_at(subkey: &str) -> Result<winreg::RegKey> {
     use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
     winreg::RegKey::predef(HKEY_CURRENT_USER)
@@ -106,6 +108,7 @@ fn open_key_at(subkey: &str) -> Result<winreg::RegKey> {
 /// 只改注册表时，已缓存代理设置的进程不会刷新；这两次全局 InternetSetOption
 /// （hInternet = NULL：设置已变更 + 立即刷新缓存）与 clash-verge 等一致。
 #[cfg(target_os = "windows")]
+#[cfg(windows)]
 fn notify_wininet_changed() {
     use windows_sys::Win32::Networking::WinInet::{
         InternetSetOptionW, INTERNET_OPTION_REFRESH, INTERNET_OPTION_SETTINGS_CHANGED,
@@ -131,12 +134,14 @@ fn notify_wininet_changed() {
 /// 该函数会写回 ProxyServer、ProxyOverride、ProxyEnable 与 AutoConfigURL 的完整
 /// 状态（快照无 PAC 时会删除 AutoConfigURL）。它只能由已经确认 ownership 的
 /// journal 路径调用；普通“关闭”不能用它覆盖未知的用户状态。
+#[cfg(windows)]
 pub fn restore_system_proxy(snapshot: &SystemProxyConfig) -> Result<()> {
     let key = open_key()?;
     restore_to_key(&key, snapshot)
 }
 
 /// 把代理设置写入指定的注册表键（生产 / 测试子键共用）。见 `set_system_proxy` 语义。
+#[cfg(windows)]
 fn apply_to_key(
     key: &winreg::RegKey,
     enabled: bool,
@@ -172,11 +177,13 @@ fn apply_to_key(
     Ok(())
 }
 
+#[cfg(windows)]
 pub fn disable_system_proxy() -> Result<()> {
     let key = open_key()?;
     apply_to_key(&key, false, "", &[], None)
 }
 
+#[cfg(windows)]
 fn restore_to_key(key: &winreg::RegKey, snapshot: &SystemProxyConfig) -> Result<()> {
     key.set_value("ProxyServer", &snapshot.address)
         .map_err(|e| Error::Other(format!("Failed to restore ProxyServer: {}", e)))?;
@@ -199,12 +206,14 @@ fn restore_to_key(key: &winreg::RegKey, snapshot: &SystemProxyConfig) -> Result<
 }
 
 /// 获取当前系统代理状态（含 PAC 脚本地址，供启动快照 / 退出还原使用）
+#[cfg(windows)]
 pub fn get_system_proxy() -> Result<SystemProxyConfig> {
     let key = open_key()?;
     read_from_key(&key)
 }
 
 /// 从指定的注册表键读取代理状态（生产 / 测试子键共用）。见 `get_system_proxy`。
+#[cfg(windows)]
 fn read_from_key(key: &winreg::RegKey) -> Result<SystemProxyConfig> {
     let enabled: u32 = key.get_value("ProxyEnable").unwrap_or(0);
     let address: String = key.get_value("ProxyServer").unwrap_or_default();
@@ -221,7 +230,7 @@ fn read_from_key(key: &winreg::RegKey) -> Result<SystemProxyConfig> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
@@ -475,4 +484,25 @@ mod tests {
         base.delete_subkey_all(&subkey)
             .expect("test subkey must be removed to avoid leaking into HKCU");
     }
+}
+// ── Non-Windows fallbacks ──────────────────────────────────────────────────
+// The registry-based proxy manager is Windows-only. On other platforms these
+// functions only revoke state ClashEdge itself owns; since no native adapter
+// has claimed anything yet, there is nothing to revoke and reads report the
+// honest "no proxy configured" value. Actual setting stays an explicit error
+// until a platform adapter (macOS/linux) is implemented.
+
+#[cfg(not(windows))]
+pub fn get_system_proxy() -> Result<SystemProxyConfig> {
+    Ok(disabled_proxy_config())
+}
+
+#[cfg(not(windows))]
+pub fn disable_system_proxy() -> Result<()> {
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn restore_system_proxy(_snapshot: &SystemProxyConfig) -> Result<()> {
+    Ok(())
 }
