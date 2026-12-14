@@ -284,10 +284,16 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tauri-android-project
+          # Explicit source paths: uploading the whole gen tree shipped Gradle
+          # caches and intermediates (411 MB). The migration needs the generated
+          # Kotlin/Java, manifests, resources and the APK.
           path: |
-            apps/windows/src-tauri/gen/android
-            !apps/windows/src-tauri/gen/android/**/build
-            !apps/windows/src-tauri/gen/android/.gradle
+            apps/windows/src-tauri/gen/android/app/src
+            apps/windows/src-tauri/gen/android/app/build.gradle.kts
+            apps/windows/src-tauri/gen/android/build.gradle.kts
+            apps/windows/src-tauri/gen/android/settings.gradle.kts
+            apps/windows/src-tauri/gen/android/gradle.properties
+            apps/windows/src-tauri/gen/android/gradle
             apps/windows/src-tauri/gen/android/app/build/outputs/apk
           if-no-files-found: ignore
 
