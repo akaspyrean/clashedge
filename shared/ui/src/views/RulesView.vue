@@ -4,6 +4,7 @@
      - 策略颜色：DIRECT 次要、REJECT 危险、其余 accent；命中数接口不提供，故不显示该列
      - 规则集视图暂无数据来源，分段控件隐藏 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import CeEmpty from "@/components/ui/CeEmpty.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -121,9 +122,9 @@ function policyClass(proxy: string): string {
       <div v-if="pageCount > 1" class="pager">
         <span class="range">{{ $t("rules.page_range", range) }}</span>
         <span class="pager-actions">
-          <el-button size="small" :disabled="page <= 1" @click="page--">{{ $t("rules.page_prev") }}</el-button>
+          <CeButton size="small" :disabled="page <= 1" @click="page--">{{ $t("rules.page_prev") }}</CeButton>
           <span class="page-no">{{ page }} / {{ pageCount }}</span>
-          <el-button size="small" :disabled="page >= pageCount" @click="page++">{{ $t("rules.page_next") }}</el-button>
+          <CeButton size="small" :disabled="page >= pageCount" @click="page++">{{ $t("rules.page_next") }}</CeButton>
         </span>
       </div>
     </section>

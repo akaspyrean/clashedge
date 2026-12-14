@@ -2,6 +2,7 @@
      工具栏（新建配置 / 导入·导出▾ / 添加订阅[唯一 primary]）+ 订阅卡片网格。
      本文件只做编排：哪个对话框打开、对哪个配置操作；表单与提交逻辑在 components/profiles/*。 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import CeEmpty from "@/components/ui/CeEmpty.vue";
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -106,12 +107,12 @@ async function onDelete(name: string) {
   <div class="page">
 
     <div class="toolbar">
-      <el-button @click="newOpen = true">{{ $t("profiles.new") }}</el-button>
+      <CeButton @click="newOpen = true">{{ $t("profiles.new") }}</CeButton>
       <el-dropdown trigger="click">
-        <el-button aria-haspopup="menu">
+        <CeButton aria-haspopup="menu">
           {{ $t("profiles.import_export") }}
           <ChevronDown :size="16" :stroke-width="1.75" class="toolbar-caret" aria-hidden="true" />
-        </el-button>
+        </CeButton>
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item @click="importOpen = true">{{ $t("profiles.import") }}</el-dropdown-item>
@@ -119,9 +120,9 @@ async function onDelete(name: string) {
           </el-dropdown-menu>
         </template>
       </el-dropdown>
-      <el-button type="primary" @click="subscribeOpen = true">
+      <CeButton type="primary" @click="subscribeOpen = true">
         <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />{{ $t("profiles.add_subscription") }}
-      </el-button>
+      </CeButton>
     </div>
 
     <CeEmpty

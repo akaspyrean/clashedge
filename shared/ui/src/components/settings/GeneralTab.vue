@@ -1,6 +1,7 @@
 <!-- 设置 · 常规：应用本身的高频偏好（语言 / 主题 / 自启动 / 自动更新订阅 / 数据目录）。
      网络与代理行为在「代理」，应用更新在「关于」，低频技术项在「高级」。 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { ClashConfig } from "@/api/config";
@@ -77,7 +78,7 @@ const onOpenDataDir = () => dataDir.run(() => appStore.openDataDir());
     </PrefRow>
 
     <PrefRow :title="t('settings.data_dir')">
-      <el-button @click="onOpenDataDir">{{ t("settings.open_data_dir") }}</el-button>
+      <CeButton @click="onOpenDataDir">{{ t("settings.open_data_dir") }}</CeButton>
     </PrefRow>
   </PrefList>
 </template>

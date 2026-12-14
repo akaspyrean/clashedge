@@ -4,6 +4,7 @@
      - 轮询沿用 usePolling + store 的自适应间隔；后端已裁剪到 500 条，仍保留截断提示
      - 暂无「已关闭」数据来源，故只做「活动」；单条断开 / 进程名后端未提供，本页不含 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import CeEmpty from "@/components/ui/CeEmpty.vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -127,7 +128,7 @@ async function onCloseAll() {
           :aria-label="$t('connections.filter_placeholder')"
         />
       </label>
-      <el-button
+      <CeButton
         text
         class="close-all"
         :disabled="connectionCount === 0"
@@ -135,7 +136,7 @@ async function onCloseAll() {
         @click="onCloseAll"
       >
         {{ $t("connections.close_all") }}
-      </el-button>
+      </CeButton>
     </div>
 
     <section v-if="store.connections.length > 0" class="ce-card connections-table" :aria-label="$t('connections.title')">

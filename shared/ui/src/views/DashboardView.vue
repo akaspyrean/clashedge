@@ -3,6 +3,7 @@
      - 状态核心：启动/停止（主连接按钮）、重启、重载；代理模式/系统代理/TUN 三个快速开关
      - 实时流量：速率由 connections store 的累计值求差得出（沿用轮询策略，不另起轮询） -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import CeSegmented from "@/components/ui/CeSegmented.vue";
@@ -198,8 +199,8 @@ const sessionLine = computed(() =>
             <div class="ce-core__actions">
               <span class="core-status-label" role="status">{{ statusText }}</span>
 
-              <el-button size="small" :disabled="!running || coreActionBusy" @click="onRestart">{{ $t("dashboard.restart") }}</el-button>
-              <el-button size="small" plain :disabled="!running || coreActionBusy" @click="onReload">{{ $t("dashboard.reload") }}</el-button>
+              <CeButton size="small" :disabled="!running || coreActionBusy" @click="onRestart">{{ $t("dashboard.restart") }}</CeButton>
+              <CeButton size="small" plain :disabled="!running || coreActionBusy" @click="onReload">{{ $t("dashboard.reload") }}</CeButton>
             </div>
           </template>
         </CeStatusCore>

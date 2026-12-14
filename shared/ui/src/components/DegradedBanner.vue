@@ -2,6 +2,7 @@
      降级期间后端拒绝一切会覆盖损坏原文件的写入（设置保存 / 托盘开关 / 切换配置 ……），
      用户在此一次性确认"覆盖并继续"后恢复正常。取代了设置页里的复选框确认。 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import { onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { useConfigStore } from "@/stores/config";
@@ -28,9 +29,9 @@ async function onConfirm() {
         {{ t("degraded.backup", { path: config.degradedBackupFile }) }}
       </div>
       <div>{{ t("degraded.hint") }}</div>
-      <el-button size="small" type="warning" :loading="busy" @click="onConfirm">
+      <CeButton size="small" type="warning" :loading="busy" @click="onConfirm">
         {{ t("degraded.confirm") }}
-      </el-button>
+      </CeButton>
     </div>
   </StatusBanner>
 </template>

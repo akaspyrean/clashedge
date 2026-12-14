@@ -127,7 +127,7 @@ describe("SettingsView: 行式布局冒烟", () => {
   it("整页只有一个主按钮（保存）", async () => {
     const wrapper = mount(SettingsView, mountOptions);
     await flushPromises();
-    const primaries = wrapper.findAll(".el-button--primary");
+    const primaries = wrapper.findAll(".ce-btn--primary");
     expect(primaries).toHaveLength(1);
     expect(primaries[0].text()).toBe("common.save");
   });

@@ -1,5 +1,6 @@
 <!-- 设置 · 高级：低频技术项集中在此（日志 / 地理数据 / 进程查找 / URL 覆写）。 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -133,9 +134,9 @@ onUnmounted(() => unlisten?.());
         </span>
         <input type="checkbox" role="switch" class="ce-switch" v-model="cfg['geo-auto-update']" :aria-label="t('general.geo_auto_update')" />
         <span class="geo-ctl-label">{{ t("geodata.auto_switch") }}</span>
-        <el-button :loading="geoStore.updating" @click="onUpdateGeo">
+        <CeButton :loading="geoStore.updating" @click="onUpdateGeo">
           {{ t("geodata.update_btn") }}
-        </el-button>
+        </CeButton>
       </div>
     </PrefRow>
   </PrefList>

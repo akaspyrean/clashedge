@@ -4,6 +4,7 @@
      订阅地址经 maskUrl 脱敏（只露 host），单行省略随卡片宽度自适应。
      只发事件，不碰 store——业务由 ProfilesView 编排。 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { MoreHorizontal } from "@lucide/vue";
@@ -84,16 +85,16 @@ function onPrimary() {
       <h3 class="name" :title="profile.name">{{ profile.name }}</h3>
       <span v-for="tag in tags" :key="tag.text" class="tag" :class="`tag-${tag.tone}`" :title="tag.tone === 'danger' && errorMessage ? errorMessage : undefined">{{ tag.text }}</span>
       <div class="actions">
-        <el-button
+        <CeButton
           size="small"
           :loading="primary.kind === 'refresh' && busy"
           :aria-label="`${primary.label}: ${profile.name}`"
           @click="onPrimary"
         >
           {{ primary.label }}
-        </el-button>
+        </CeButton>
         <el-dropdown trigger="click">
-          <el-button
+          <CeButton
             size="small"
             class="card-more-btn"
             :title="t('profiles.more')"
@@ -101,7 +102,7 @@ function onPrimary() {
             aria-haspopup="menu"
           >
             <MoreHorizontal :size="16" :stroke-width="1.75" aria-hidden="true" />
-          </el-button>
+          </CeButton>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item v-if="profile.url && primary.kind !== 'refresh'" @click="emit('refresh')">

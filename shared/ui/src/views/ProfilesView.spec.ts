@@ -58,7 +58,7 @@ describe("ProfilesView", () => {
   it("has exactly one primary button: add subscription", async () => {
     const w = mountApp(ProfilesView, { attachTo: document.body });
     await flushPromises();
-    const primaries = w.findAll(".el-button--primary");
+    const primaries = w.findAll(".ce-btn--primary");
     expect(primaries).toHaveLength(1);
     expect(primaries[0].text()).toContain("profiles.add_subscription");
     w.unmount();

@@ -1,5 +1,6 @@
 <!-- src/components/PrefList.vue - 偏好行列表容器：行间细分隔线；可选"保存"行与底部区。 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 defineProps<{
   /** 显示右对齐的主按钮"保存"行 */
   saveLabel?: string;
@@ -11,7 +12,7 @@ defineEmits<{ (e: "save"): void }>();
   <div class="pref-list">
     <slot />
     <div v-if="saveLabel" class="pref-save-row">
-      <el-button type="primary" @click="$emit('save')">{{ saveLabel }}</el-button>
+      <CeButton type="primary" @click="$emit('save')">{{ saveLabel }}</CeButton>
     </div>
   </div>
 </template>

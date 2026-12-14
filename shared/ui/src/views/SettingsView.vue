@@ -3,6 +3,7 @@
      每个分组的内容仍是独立组件（components/settings/*），各自管理状态与动作，
      所有设置项都在，只是由 5 个 Tab 改成了同一页的分组卡片；宽屏分两列。
      配置降级（config.yaml 损坏）的提示与确认在应用顶部横幅（DegradedBanner），不在本页。 --><script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { Search } from "@lucide/vue";
 import AboutTab from "@/components/settings/AboutTab.vue";
@@ -78,7 +79,7 @@ watch(query, applySearch);
           :aria-label="$t('settings.search_placeholder')"
         />
       </label>
-      <el-button type="primary" :loading="saving" @click="save">{{ $t("common.save") }}</el-button>
+      <CeButton type="primary" :loading="saving" @click="save">{{ $t("common.save") }}</CeButton>
     </div>
 
     <div class="columns">

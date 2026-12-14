@@ -3,6 +3,7 @@
      - 右栏：选中组的节点格 + 搜索
      - 自动优选（URLTest）组节点格只读：由测速自动选择 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import CeEmpty from "@/components/ui/CeEmpty.vue";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -312,17 +313,17 @@ watch(
           <h3 class="detail-title">{{ current.name }}</h3>
           <span class="detail-meta">{{ $t("proxies.node_count", { n: groupNodes.length }) }}</span>
           <span class="detail-actions">
-            <el-button
+            <CeButton
               class="icon-btn"
               :title="sortTitle"
               :aria-label="sortTitle"
               @click="toggleSort"
             >
               <ArrowDownUp :size="18" :stroke-width="1.75" aria-hidden="true" />
-            </el-button>
-            <el-button type="primary" :loading="testingAll" @click="onTestAll">
+            </CeButton>
+            <CeButton type="primary" :loading="testingAll" @click="onTestAll">
               <Zap :size="16" :stroke-width="1.75" aria-hidden="true" />{{ $t("proxies.test_all") }}
-            </el-button>
+            </CeButton>
           </span>
         </div>
 

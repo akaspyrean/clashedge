@@ -1,6 +1,7 @@
 <!-- src/components/FormDialog.vue - 表单对话框：统一宽度、页脚（取消 / 提交）、提交中状态。
      el-dialog 自带焦点陷阱与关闭后焦点回到触发元素，标题通过 aria-labelledby 命名对话框。 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import { useI18n } from "vue-i18n";
 
 withDefaults(
@@ -34,8 +35,8 @@ const { t } = useI18n();
   >
     <slot />
     <template #footer>
-      <el-button @click="emit('update:modelValue', false)">{{ t("profiles.cancel") }}</el-button>
-      <el-button
+      <CeButton @click="emit('update:modelValue', false)">{{ t("profiles.cancel") }}</CeButton>
+      <CeButton
         v-if="!hideSubmit"
         type="primary"
         :loading="submitting"
@@ -43,7 +44,7 @@ const { t } = useI18n();
         @click="emit('submit')"
       >
         {{ submitLabel ?? t("profiles.save") }}
-      </el-button>
+      </CeButton>
     </template>
   </el-dialog>
 </template>

@@ -5,6 +5,7 @@
      - 暂停 / 清空日志（确认）；向上滚动即暂停跟随，出现「回到最新」
      - 导出需要「保存文件」能力（尚无对应后端命令），本页暂不含 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import CeEmpty from "@/components/ui/CeEmpty.vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -90,16 +91,16 @@ async function onClear() {
           :aria-label="$t('logs.search_placeholder')"
         />
       </label>
-      <el-button text class="clear-btn" :disabled="entries.length === 0" @click="onClear">
+      <CeButton text class="clear-btn" :disabled="entries.length === 0" @click="onClear">
         {{ $t("logs.clear") }}
-      </el-button>
-      <el-button :disabled="!core.status.running" :loading="connecting" @click="connect">
+      </CeButton>
+      <CeButton :disabled="!core.status.running" :loading="connecting" @click="connect">
         {{ $t("logs.reconnect") }}
-      </el-button>
-      <el-button class="pause-btn" :aria-pressed="paused" @click="paused ? resume() : pause()">
+      </CeButton>
+      <CeButton class="pause-btn" :aria-pressed="paused" @click="paused ? resume() : pause()">
         <component :is="paused ? Play : Pause" :size="16" :stroke-width="1.75" aria-hidden="true" />
         {{ paused ? $t("logs.resume") : $t("logs.pause") }}
-      </el-button>
+      </CeButton>
     </div>
 
     <div class="chips" role="group" :aria-label="$t('logs.level_aria')">
