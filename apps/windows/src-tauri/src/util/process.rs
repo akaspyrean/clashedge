@@ -201,6 +201,36 @@ mod imp {
     }
 }
 
+/// Non-Windows fallbacks: process inspection uses platform APIs that are not
+/// implemented for macOS/Linux yet. Reads report "unknown" honestly; killing
+/// refuses with an explicit error instead of pretending success.
+#[cfg(not(windows))]
+mod imp {
+    use super::*;
+
+    pub(super) fn image_path(_pid: u32) -> Option<std::path::PathBuf> {
+        None
+    }
+
+    pub(super) fn identity(_pid: u32) -> Option<ProcessIdentity> {
+        None
+    }
+
+    pub(super) fn terminate_owned(
+        _pid: u32,
+        _expected: &Path,
+        _wait_ms: u32,
+    ) -> Result<bool> {
+        Err(crate::util::error::Error::Other(
+            "process termination is not implemented on this platform".to_string(),
+        ))
+    }
+
+    pub(super) fn port_owner_pid(_port: u16) -> Option<u32> {
+        None
+    }
+}
+
 /// 该 PID 的映像路径是否确认为 `expected`。任何环节失败返回 false（fail-closed）。
 pub fn owns_pid(pid: u32, expected: Option<&Path>) -> bool {
     let Some(expected) = expected else {
