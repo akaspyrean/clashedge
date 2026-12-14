@@ -119,17 +119,14 @@ describe("ConnectionsView (v-if/v-else 三态)", () => {
     expect(notice.exists()).toBe(true);
   });
 
-  it("顶部显示速率 / 活动连接 / 会话流量与 60 秒流量图", async () => {
+  it("顶部只显示会话摘要与 60 秒流量图", async () => {
     mockList([makeConn("1"), makeConn("2")]);
     const wrapper = mount(ConnectionsView, mountOptions);
     await flushPromises();
-    // 3 个 stat：下载、上传、合并的会话摘要
-    expect(wrapper.findAll(".stat")).toHaveLength(3);
-    // 验证每个 stat 的标签 key（$t mock 返回 key 本身）
+    // 速率由流量图的 Y 轴刻度表达，顶部不再重复一份数字。
     const stats = wrapper.findAll(".stat");
-    expect(stats[0].text()).toContain("connections.download_rate");
-    expect(stats[1].text()).toContain("connections.upload_rate");
-    expect(stats[2].text()).toContain("connections.session_summary");
+    expect(stats).toHaveLength(1);
+    expect(stats[0].text()).toContain("connections.session_summary");
     expect(wrapper.find(".ce-chart").exists()).toBe(true);
     wrapper.unmount();
   });

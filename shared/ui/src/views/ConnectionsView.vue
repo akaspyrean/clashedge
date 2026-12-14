@@ -1,5 +1,5 @@
-<!-- src/views/ConnectionsView.vue - 连接：顶部实时速率 + 60 秒流量图，下方活动连接表。
-     - 顶部卡片：左「↓下载 / ↑上传」速率，右一行「本次会话 ↓x · ↑y · N 个活动连接」+ CeTrafficChart
+<!-- src/views/ConnectionsView.vue - 连接：顶部会话摘要 + 60 秒流量图，下方活动连接表。
+     - 顶部卡片：「本次会话 ↓x · ↑y · N 个活动连接」+ CeTrafficChart（速率由图内刻度表达）
      - 连接表：主机 · 规则 → 链路 · 类型 · ↓ · ↑ · 时长；筛选框；「全部断开…」走 useConfirm
      - 轮询沿用 usePolling + store 的自适应间隔；后端已裁剪到 500 条，仍保留截断提示
      - 暂无「已关闭」数据来源，故只做「活动」；单条断开 / 进程名后端未提供，本页不含 -->
@@ -14,7 +14,7 @@ import { useAction } from "@/composables/useAction";
 import { useConfirm } from "@/composables/useConfirm";
 import { usePolling } from "@/composables/usePolling";
 import { pollIntervalFor, useConnectionsStore } from "@/stores/connections";
-import { formatBytes, splitRate } from "@/utils/format";
+import { formatBytes } from "@/utils/format";
 
 const MAX_DISPLAY = 500;
 
@@ -26,8 +26,6 @@ const confirm = useConfirm();
 const chartRef = ref<InstanceType<typeof CeTrafficChart> | null>(null);
 const query = ref("");
 const connectionCount = computed(() => store.count);
-const downRate = computed(() => splitRate(store.rateDown[store.rateDown.length - 1] ?? 0));
-const upRate = computed(() => splitRate(store.rateUp[store.rateUp.length - 1] ?? 0));
 
 function toggleChartTable() {
   chartRef.value?.toggleTable();
@@ -84,20 +82,6 @@ async function onCloseAll() {
   <div class="page connections-page">
     <section class="ce-card overview" :aria-label="$t('connections.overview')">
       <div class="stats">
-        <div class="stat">
-          <span class="stat-label" style="color: var(--ce-chart-down)">↓ {{ $t("connections.download_rate") }}</span>
-          <span class="stat-figures">
-            <span class="stat-value">{{ downRate[0] }}</span>
-            <span class="stat-unit">{{ downRate[1] }}</span>
-          </span>
-        </div>
-        <div class="stat">
-          <span class="stat-label" style="color: var(--ce-chart-up)">↑ {{ $t("connections.upload_rate") }}</span>
-          <span class="stat-figures">
-            <span class="stat-value">{{ upRate[0] }}</span>
-            <span class="stat-unit">{{ upRate[1] }}</span>
-          </span>
-        </div>
         <div class="stat session">
           <button
             type="button"
@@ -236,24 +220,6 @@ async function onCloseAll() {
   outline: 2px solid var(--ce-accent-bg);
   outline-offset: 2px;
   border-radius: var(--ce-radius-xs);
-}
-
-.stat-figures {
-  display: flex;
-  align-items: baseline;
-  gap: var(--ce-space-1);
-}
-
-.stat-value {
-  font: var(--ce-type-caption);
-  font-variant-numeric: tabular-nums;
-  color: var(--ce-text-primary);
-  white-space: nowrap;
-}
-
-.stat-unit {
-  font: var(--ce-type-caption);
-  color: var(--ce-text-secondary);
 }
 
 .list-head {

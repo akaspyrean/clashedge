@@ -16,7 +16,7 @@ import { useConfigStore } from "@/stores/config";
 import { pollIntervalFor, useConnectionsStore } from "@/stores/connections";
 import { useCoreStore } from "@/stores/core";
 import { useUpdateStatusStore } from "@/stores/updateStatus";
-import { formatBytes, splitRate } from "@/utils/format";
+import { formatBytes } from "@/utils/format";
 
 const { t } = useI18n();
 const core = useCoreStore();
@@ -164,8 +164,6 @@ const onTunChange = (val: boolean | string | number) => {
 };
 
 // ---- 实时流量 ----
-const downRate = computed(() => splitRate(connections.rateDown[connections.rateDown.length - 1] ?? 0));
-const upRate = computed(() => splitRate(connections.rateUp[connections.rateUp.length - 1] ?? 0));
 const sessionLine = computed(() =>
   t("dashboard.session", {
     down: formatBytes(connections.downloadTotal),
@@ -245,18 +243,6 @@ const sessionLine = computed(() =>
       <!-- 实时流量 -->
       <section class="ce-card traffic-card" :aria-label="$t('dashboard.traffic_title')">
         <div class="traffic-top">
-          <div class="rates">
-            <div class="rate">
-              <span class="rate-label is-down">↓ {{ $t("ui.chart.down") }}</span>
-              <span class="rate-value">{{ downRate[0] }}</span>
-              <span class="rate-unit">{{ downRate[1] }}</span>
-            </div>
-            <div class="rate">
-              <span class="rate-label is-up">↑ {{ $t("ui.chart.up") }}</span>
-              <span class="rate-value">{{ upRate[0] }}</span>
-              <span class="rate-unit">{{ upRate[1] }}</span>
-            </div>
-          </div>
           <p class="session-line">{{ sessionLine }}</p>
         </div>
         <CeTrafficChart
@@ -464,44 +450,9 @@ const sessionLine = computed(() =>
   min-width: 0;
 }
 
-.rates {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--ce-space-2) var(--ce-space-6);
-}
-
-.rate {
-  display: flex;
-  align-items: baseline;
-  gap: var(--ce-space-1);
-}
-
-.rate-label {
-  font: var(--ce-type-caption);
-}
-
-.rate-label.is-down {
-  color: var(--ce-chart-down);
-}
-
-.rate-label.is-up {
-  color: var(--ce-chart-up);
-}
-
-.rate-value {
-  font: var(--ce-type-title-3);
-  color: var(--ce-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.rate-unit {
-  font: var(--ce-type-caption);
-  color: var(--ce-text-secondary);
-}
-
 .session-line {
   margin: 0;
+  margin-left: auto;
   font: var(--ce-type-caption);
   color: var(--ce-text-tertiary);
   font-variant-numeric: tabular-nums;
