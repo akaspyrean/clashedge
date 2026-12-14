@@ -13,11 +13,11 @@ still unverified (no device in CI).
 
 ## Tauri Android target (migration path)
 
-The unified Tauri app can generate its own Android project (`tauri android
-init`) and build a debug APK. The `android-tauri` CI job verifies that path on a
-runner with JDK 17 + Android SDK/NDK; it replaces the Compose UI only after the
-Tauri build and real-device VPN checks pass. Locally this cannot run without a
-JDK and Android SDK.
+The unified Tauri app generates its own Android project (`tauri android init`)
+and builds a debug APK; the `android-tauri` CI job first went green on PR #191.
+It replaces the Compose UI only after the Tauri build and real-device VPN checks
+pass. Locally this cannot run without a JDK and Android SDK. The generated
+project is uploaded from CI (source tree + APK only) for the migration work.
 Current state (as of 2026-12-09):
 
 - **Release chain integrated**: `android-build` runs in `release.yml` with the
