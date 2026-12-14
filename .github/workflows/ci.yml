@@ -179,6 +179,10 @@ jobs:
     if: needs.changes.outputs.ios == 'true' || needs.changes.outputs.ui == 'true' || needs.changes.outputs.core == 'true'
     runs-on: macos-latest
     timeout-minutes: 40
+    env:
+      # src-tauri/rust-toolchain.toml pins the Windows MSVC host; rustup rejects
+      # that tuple on macOS, so this job overrides it.
+      RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: corepack enable
