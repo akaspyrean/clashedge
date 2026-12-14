@@ -1,4 +1,4 @@
-//! Android FFI bridge over the shared ClashEdge business core.
+//! Mobile FFI bridge over the shared ClashEdge business core (Android JNI + iOS C ABI).
 //!
 //! The Android shell owns the UI and the VPN service, but *not* the business
 //! rules: subscription decoding and runtime-config synthesis are the same
@@ -80,7 +80,7 @@ pub fn build_runtime_config_json(mode: &str, profile_payload: &str) -> String {
         }
     };
 
-    let app = android_application_config(mode);
+    let app = mobile_application_config(mode);
     let mut runtime = match build_runtime_config(&app, Some(&profile_yaml), "") {
         Ok(runtime) => runtime,
         Err(error) => {
@@ -169,17 +169,17 @@ pub unsafe extern "C" fn clashedge_ffi_free_string(value: *mut c_char) {
     }
 }
 
-/// Android defaults layered on the shared `ApplicationConfig` baseline.
+/// Mobile defaults (Android and iOS) layered on the shared `ApplicationConfig` baseline.
 ///
 /// Everything that is product policy (proxy groups, rules, DNS shape, TUN
 /// semantics) comes from the shared defaults; this function only encodes the
 /// facts that are genuinely Android-specific:
 ///
-/// * VpnService supplies the TUN fd, so `auto-route` / `auto-detect-interface`
+/// * The VPN service (Android VpnService / iOS Packet Tunnel) supplies the TUN fd, so `auto-route` / `auto-detect-interface`
 ///   must stay off and the stack is `gvisor`;
 /// * mihomo is driven through the gomobile bindings, not a REST controller;
 /// * the app has no settings UI for ports yet, so the fixed MVP values apply.
-fn android_application_config(mode: &str) -> ApplicationConfig {
+fn mobile_application_config(mode: &str) -> ApplicationConfig {
     let mut app = ApplicationConfig::default();
     app.general.proxy_mode = match mode.trim().to_ascii_lowercase().as_str() {
         "global" => "global".to_string(),

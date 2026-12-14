@@ -1,10 +1,13 @@
 import Foundation
 
-/// C ABI of the embedded Mihomo core (gomobile `c-archive` build).
+/// C ABI of the embedded Mihomo core.
 ///
-/// Symbols mirror `apps/android/mihomo-wrapper/wrapper.go` so both mobile
-/// platforms drive the same core entry points. The Go library is linked into
-/// the extension target; iOS forbids spawning external processes.
+/// The Go core is shared with Android (`apps/android/mihomo-wrapper`), but
+/// Android consumes gomobile's generated Java class while iOS needs a
+/// `c-archive` build of the same wrapper. The C symbols below are the intended
+/// contract: they do NOT exist yet, so this file will not link until the
+/// wrapper exports them and the archive is built on macOS. iOS forbids
+/// spawning external processes, so the core must be linked into the extension.
 @_silgen_name("clashedge_mihomo_start")
 func clashedge_mihomo_start(
     _ configYaml: UnsafePointer<CChar>?,
