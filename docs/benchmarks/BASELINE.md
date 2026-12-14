@@ -8,23 +8,22 @@
 
 ## 统一入口
 
-在仓库根目录执行（Windows PowerShell 5.1 或 pwsh）：
+在仓库根目录执行：
 
-```powershell
-# 当前工作树（建议先提交产品修改，再测量）
-pwsh -ExecutionPolicy Bypass -File scripts/bench/run-baseline.ps1 -Label main-full
+```bash
+# 完整测量（先提交产品修改，结果是干净的）
+cargo run --release -p clashedge-bench --bin bench-baseline -- --label main-full
 
-# 原始基线：自动创建独立 detached worktree，完成后删除
-pwsh -ExecutionPolicy Bypass -File scripts/bench/run-baseline.ps1 -Commit fab99dae -Label original-full -SkipFrontend -SkipBuildArtifacts
+# 冒烟检查（20 次采样）
+cargo run --release -p clashedge-bench --bin bench-baseline -- --quick --label smoke
 
-# 冒烟检查（20 次采样，跳过耗时工具链步骤）
-pwsh -ExecutionPolicy Bypass -File scripts/bench/run-baseline.ps1 -Quick -SkipFrontend -SkipBuildArtifacts -Label smoke
+# 只测管线，跳过发布目录统计
+cargo run --release -p clashedge-bench --bin bench-baseline -- --skip-artifacts
 ```
 
-结果写入 `tests/baseline/results/baseline-<短提交>[-<标签>].json`。`-Commit` 使用仓库旁的外部工作树，避免 Cargo 向上发现当前仓库的 workspace；`-KeepWorkTree` 可保留工作树用于复核。`-Runs` 和 `-Warmup` 控制进程级采样（完整模式默认 200/20，Quick 为 20/2）。
+结果写入 `tests/baseline/results/baseline-<短提交>[-<标签>].json`。`--runs` 与 `--warmup` 控制管线采样（完整模式默认 200/20，`--quick` 为 20/2），`--out-dir` 改输出目录。
 
-PowerShell 的执行策略是机器配置而非产品依赖；若当前进程已允许脚本，可直接调用 `scripts/bench/run-baseline.ps1`。
-
+迁移说明：旧的 `scripts/bench/run-baseline.ps1` 已删除。任意提交的 detached worktree 测量、工具链耗时与前端耗时属于过时口径（CI 已持续测量），Rust 工具只保留代码规模、重复行比例、管线延迟与发布产物体积。
 ## 测量口径
 
 ### 代码与仓库

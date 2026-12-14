@@ -1,7 +1,7 @@
 //! 基线报告输出子命令：`clashedge-bench report`。
 //!
 //! 从 stdin 读取订阅明文，运行一次完整管线后把 PipelineReport 以 JSON
-//! 输出到 stdout。供 scripts/bench/run-baseline.ps1 与 CI 消费。
+//! 供 bench-baseline 与 CI 消费。
 
 use std::io::Read;
 

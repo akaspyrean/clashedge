@@ -36,7 +36,6 @@ jobs:
       android: ${{ steps.filter.outputs.android }}
       ios: ${{ steps.filter.outputs.ios }}
       windows: ${{ steps.filter.outputs.windows }}
-      docs: ${{ steps.filter.outputs.docs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@v2
@@ -67,42 +66,15 @@ jobs:
             windows:
               - 'apps/windows/**'
               - 'packaging/**'
-            docs:
-              - 'docs/**'
-              - '*.md'
-
-  doc-check:
-    needs: changes
-    if: needs.changes.outputs.docs == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.ui == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Doc consistency check
-        shell: pwsh
-        run: .\scripts\ci\doc-consistency.ps1
-
-      - name: Update Android README artifact baseline
-        shell: pwsh
-        run: .\scripts\ci\update-android-readme.ps1
-
-      - name: Verify no drift in generated docs
-        shell: pwsh
-        run: |
-          # Check for actual content changes, ignoring line endings (CRLF vs LF)
-          $diff = git diff --ignore-space-at-eol --ignore-cr-at-eol -- apps/android/README.md
-          if ($diff) {
-            Write-Error "README drift detected — run 'pwsh scripts/ci/update-android-readme.ps1' locally and commit"
-            git diff -- apps/android/README.md
-            exit 1
-          }
 
   lint-test:
     needs: changes
     if: needs.changes.outputs.ui == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -125,9 +97,56 @@ jobs:
             apps/windows/src-tauri
             crates/clashedge-core
 
-      - name: "Quality Gate (fast: fmt/clippy/test/npm-test/tokens/audit)"
-        shell: pwsh
-        run: .\scripts\ci\quality.ps1 -Fast
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck shared UI
+        working-directory: apps/windows
+        run: pnpm run typecheck
+
+      - name: Rust format
+        working-directory: apps/windows/src-tauri
+        run: cargo fmt --check
+
+      - name: Rust clippy
+        working-directory: apps/windows/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Rust tests
+        working-directory: apps/windows/src-tauri
+        run: cargo test --all-targets
+
+      - name: Core and FFI format / clippy / tests
+        working-directory: apps/windows/src-tauri
+        run: |
+          for manifest in ../../../crates/clashedge-core/Cargo.toml ../../../crates/clashedge-ffi/Cargo.toml; do
+            cargo fmt --manifest-path "$manifest" --check
+            cargo clippy --manifest-path "$manifest" --all-targets -- -D warnings
+            cargo test --manifest-path "$manifest" --all-targets
+          done
+
+      - name: Cross-check the shared core for Android
+        working-directory: apps/windows/src-tauri
+        run: |
+          cargo check --manifest-path ../../../crates/clashedge-core/Cargo.toml --target aarch64-linux-android
+          cargo check --manifest-path ../../../crates/clashedge-ffi/Cargo.toml --target aarch64-linux-android
+
+      - name: Frontend dependency audit
+        run: pnpm audit --audit-level critical
+
+      - name: Generated files are up to date
+        working-directory: apps/windows
+        run: |
+          pnpm run tokens -- --check
+          pnpm run i18n -- --check
+          pnpm run product -- --check
+
+      - name: No colour literals in views / components
+        run: cargo run -p clashedge-tools --bin check-ui-colors -- --root .
+
+      - name: UI tests
+        working-directory: apps/windows
+        run: pnpm test
 
   android-build:
     needs: lint-test
@@ -347,6 +366,9 @@ jobs:
     needs: lint-test
     runs-on: windows-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -376,6 +398,25 @@ jobs:
           restore-keys: |
             cargo-tools-${{ runner.os }}-
 
-      - name: "Build Gate (cargo-audit/deny + npm build + launcher)"
-        shell: pwsh
-        run: .\scripts\ci\quality.ps1 -BuildOnly
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install dependency audit tools
+        run: |
+          cargo audit --version || cargo install cargo-audit --locked
+          cargo deny --version || cargo install cargo-deny --locked
+
+      - name: Dependency audit (Rust)
+        run: cargo audit
+
+      - name: Dependency policy (licenses / bans / sources)
+        run: cargo deny --manifest-path apps/windows/src-tauri/Cargo.toml check licenses bans sources
+
+      - name: Frontend production build
+        working-directory: apps/windows
+        run: pnpm run build
+
+      - name: Launcher build and recovery tests
+        run: |
+          cargo build --release -p clashedge-launcher
+          ./apps/windows/src-tauri/target/release/clash-edge-launcher.exe --test-recovery

@@ -279,7 +279,7 @@ Data/rules/          # 可选，自动更新会恢复
 
 ## 📋 打包清单 (发布时)
 
-`build-portable.ps1` 生成的 `ClashEdge-portable-win64.zip` 包含：
+`package-portable` 生成的 `ClashEdge-portable-win64.zip` 包含：
 
 ```
 ClashEdge-portable-win64.zip

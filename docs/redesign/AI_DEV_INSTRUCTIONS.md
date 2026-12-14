@@ -31,7 +31,7 @@
 | 流量数据 | `get_connections` 返回 `download_total` / `upload_total`（累计字节）。实时速率 = 相邻两次轮询的差值 ÷ 间隔，**不需要新增后端接口** |
 | 规则数据 | 目前**没有**读取规则的命令。规则页需要新增 Rust 命令，通过 `src-tauri/src/core/controller.rs` 访问 mihomo 外部控制器的 `GET /rules` |
 | CSP | `font-src 'self' data:`，`connect-src 'self'`。**禁止使用 Google Fonts 或任何 CDN**，字体必须随包附带 |
-| 质量门 | `scripts/ci/quality.ps1`：cargo fmt / clippy -D warnings / cargo test / npm test / npm run build / npm audit 等 |
+| 质量门 | CI 质量检查：cargo fmt / clippy -D warnings / cargo test / npm test / npm run build / npm audit 等 |
 | 代理组（不可改动） | **扶梯出行 · 人工智能 · 影音视听 · 人工优选 · 自动优选**（另有隐藏的 GLOBAL）。名称、数量、类型、顺序以及 Rust 侧生成逻辑一律不动 |
 
 ---
@@ -318,7 +318,7 @@
 ### T10 · 文档与守护（最后执行）
 
 - 把 `docs/DESIGN_SYSTEM.md` 升级为 v2.0（内容取本文件 §3–§5），并在开头注明 v1.0 已被取代。
-- 在 `scripts/ci/quality.ps1` 中增加两项检查：
+- 在 CI 质量检查 中增加两项检查：
   1. 运行 `npm run tokens` 后，`git diff --exit-code` 必须没有差异（保证生成产物与源文件一致）；
   2. 在 `apps/windows/src/views` 和 `apps/windows/src/components` 下 grep HEX 或 rgb 字面量，出现即失败（`tokens.css` 和 `legacy-aliases.css` 除外）。
 - 所有视图都迁移到 `--ce-*` 之后，删除 `legacy-aliases.css`。

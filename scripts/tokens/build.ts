@@ -102,9 +102,30 @@ ${ktColors(tokens.dark)}
 }
 `;
 
-mkdirSync(dirname(cssOut), { recursive: true });
-mkdirSync(dirname(ktOut), { recursive: true });
-writeFileSync(cssOut, css, "utf8");
-writeFileSync(ktOut, kt, "utf8");
-console.log(`tokens: wrote ${cssOut}`);
-console.log(`tokens: wrote ${ktOut}`);
+// --check: regenerate in memory and compare with the committed output, so CI
+// fails on hand-edited generated files without depending on git diff.
+const check: boolean = process.argv.includes("--check");
+let stale = false;
+function emit(path: string, content: string): void {
+  if (!check) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content, "utf8");
+    console.log(`tokens: wrote ${path}`);
+    return;
+  }
+  let existing = "";
+  try {
+    existing = readFileSync(path, "utf8");
+  } catch {
+    // missing counts as stale
+  }
+  if (existing.replace(/\r\n/g, "\n") !== content.replace(/\r\n/g, "\n")) {
+    console.error(`tokens: OUT OF DATE ${path} (run npm run tokens)`);
+    stale = true;
+  } else {
+    console.log(`tokens: up to date ${path}`);
+  }
+}
+emit(cssOut, css);
+emit(ktOut, kt);
+if (stale) process.exit(1);

@@ -37,8 +37,114 @@ fn main() -> Result<()> {
         "mihomo-core-manifest" => mihomo_core_manifest(&args),
         "unwrap-minisig" => unwrap_minisig(&args),
         "minisign-pubkey" => minisign_pubkey(&args),
+        "extract-inner" => extract_inner(&args),
+        "validate-release" => validate_release(&args),
         other => bail!("unknown command: {other}"),
     }
+}
+
+/// Extract `App/ClashEdge/ClashEdge.exe` from the portable ZIP so the release
+/// job can verify the manifest signature with the exact binary being shipped.
+fn extract_inner(args: &Args) -> Result<()> {
+    let zip_path = PathBuf::from(args.required("zip")?);
+    let out = PathBuf::from(args.required("out")?);
+    let file = std::fs::File::open(&zip_path).context("open portable ZIP")?;
+    let mut archive = zip::ZipArchive::new(file)?;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        let name = entry
+            .name()
+            .map(|name| name.to_string())
+            .unwrap_or_default();
+        if name
+            .replace('\\', "/")
+            .ends_with("App/ClashEdge/ClashEdge.exe")
+        {
+            if let Some(parent) = out.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let mut target = std::fs::File::create(&out)?;
+            std::io::copy(&mut entry, &mut target)?;
+            return Ok(());
+        }
+    }
+    bail!("inner ClashEdge.exe not found in {}", zip_path.display())
+}
+
+/// Pre-publish dry run: every artifact referenced by the manifest, signature,
+/// SHA256 files and upload must exist with a consistent hash.
+fn validate_release(args: &Args) -> Result<()> {
+    let dir = PathBuf::from(args.required("release-dir")?);
+    let zip_name = args.required("zip-name")?;
+    let zip = dir.join(zip_name);
+    if !zip.is_file() {
+        bail!("Missing release artifact: {}", zip.display());
+    }
+    let actual_zip = sha256_file(&zip)?;
+    let recorded_zip = std::fs::read_to_string(dir.join(format!("{zip_name}.sha256")))?
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    if recorded_zip != actual_zip {
+        bail!("ZIP sha256 file mismatch: file says {recorded_zip}, actual {actual_zip}");
+    }
+
+    let mut apks: Vec<PathBuf> = std::fs::read_dir(&dir)?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            name.starts_with("ClashEdge-android-") && name.ends_with(".apk")
+        })
+        .collect();
+    apks.sort();
+    if apks.is_empty() {
+        bail!("No Android APK found in {}", dir.display());
+    }
+    for apk in &apks {
+        let name = apk
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let actual = sha256_file(apk)?;
+        let recorded = std::fs::read_to_string(dir.join(format!("{name}.sha256")))?
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_lowercase();
+        if recorded != actual {
+            bail!("APK sha256 file mismatch for {name}: file says {recorded}, actual {actual}");
+        }
+        let mb = apk.metadata()?.len() as f64 / (1024.0 * 1024.0);
+        println!("  apk      : {name} ({mb:.1} MB)");
+        if mb > 110.0 {
+            bail!("APK SIZE REGRESSION: {name} is {mb:.1} MB (>110 MB limit)");
+        }
+    }
+
+    let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        dir.join("portable-manifest.json"),
+    )?)?;
+    let url = manifest["url"].as_str().unwrap_or("");
+    if !url.ends_with(&format!("/{zip_name}")) {
+        bail!("manifest url does not point at {zip_name}: {url}");
+    }
+    if manifest["sha256"].as_str().unwrap_or("") != actual_zip {
+        bail!("manifest sha256 mismatch with actual zip");
+    }
+    println!("Release artifact dry-run validation passed:");
+    println!(
+        "  zip      : {zip_name} ({:.1} MB)",
+        zip.metadata()?.len() as f64 / (1024.0 * 1024.0)
+    );
+    println!("  sha256   : {actual_zip}");
+    println!(
+        "  manifest : v{} -> {url}",
+        manifest["version"].as_str().unwrap_or("")
+    );
+    Ok(())
 }
 
 fn mihomo_core_manifest(args: &Args) -> Result<()> {

@@ -205,7 +205,7 @@ fn package(
     if let Some(parent) = zip_path.parent() {
         fs::create_dir_all(parent)?;
     }
-    write_zip(out, zip_path)?;
+    clashedge_tools::zip_directory_with_prefix(out, zip_path, "ClashEdge")?;
     let zip_len = fs::metadata(zip_path)?.len();
     println!(
         "  {:.1} MB  {}",
@@ -271,45 +271,6 @@ fn write_licenses(root: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
-fn write_zip(source_dir: &Path, zip_path: &Path) -> Result<()> {
-    let file = fs::File::create(zip_path)?;
-    let mut writer = zip::ZipWriter::new(file);
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
-    add_zip_entries(&mut writer, source_dir, source_dir, options)?;
-    writer.finish()?;
-    Ok(())
-}
-
-fn add_zip_entries(
-    writer: &mut zip::ZipWriter<fs::File>,
-    root: &Path,
-    current: &Path,
-    options: zip::write::SimpleFileOptions,
-) -> Result<()> {
-    let mut entries: Vec<_> = fs::read_dir(current)?.flatten().collect();
-    entries.sort_by_key(|entry| entry.file_name());
-    for entry in entries {
-        let path = entry.path();
-        let relative = path.strip_prefix(root)?;
-        let name = format!(
-            "ClashEdge/{}",
-            relative.to_string_lossy().replace('\\', "/")
-        );
-        if entry.file_type()?.is_dir() {
-            writer.add_directory(format!("{name}/"), options)?;
-            add_zip_entries(writer, root, &path, options)?;
-        } else {
-            writer.start_file(name, options)?;
-            let mut file = fs::File::open(&path)?;
-            std::io::copy(&mut file, writer)?;
-        }
-    }
-    Ok(())
-}
-
-/// Port of `scan-portable-paths.ps1`: rejects build-machine absolute paths in the
-/// packaged tree so the portable keeps working from any drive or folder.
 fn scan_absolute_paths(repo_root: &Path, out: &Path) -> Result<Vec<String>> {
     let mut dev_patterns: Vec<String> = Vec::new();
     if let Ok(profile) = std::env::var("USERPROFILE") {

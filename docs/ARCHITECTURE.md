@@ -37,8 +37,7 @@ crates/
 shared/product.json       # 产品单一来源：组名 / 内置规则集 / 规则链（构建期生成两端常量）
 packaging/windows/      # 便携包模板（DefaultData、Other/Help）
 scripts/
-  ci/quality.ps1        # 唯一质量门（CI 与 Release 共用）
-  windows/              # 平台薄入口（代码签名）
+  # 构建与发布由 GitHub Actions 编排，逻辑在 crates/clashedge-tools
 tests/                  # 跨语言共享的测试夹具（Rust 测试使用内联 YAML，无需外部文件）
 build/assets/           # prepare-assets 的缓存与 staging（gitignored）
 ```
@@ -177,7 +176,7 @@ Other/Help/              # 附属文档
 ## 发布与更新
 
 ```text
-push v* tag → quality.ps1（fmt/clippy/test/audit/前端测试/build）
+push v* tag → Quality（fmt/clippy/test/audit/前端测试/build）
            → build：Tauri --no-bundle → prepare-assets 取内核 → package-portable 组包
            → ZIP（稳定名 ClashEdge-portable-win64.zip）+ SHA256
            → manifest + minisign 签名 → dry-run 校验 → attest → 发布

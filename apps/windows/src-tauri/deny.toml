@@ -1,5 +1,5 @@
 # cargo-deny policy (licenses / bans / sources). Vulnerability advisories are checked by
-# `cargo audit` (see .cargo/audit.toml) in scripts/ci/quality.ps1, so they are not repeated here.
+# `cargo audit` (see .cargo/audit.toml) in .github/workflows/ci.yml, so they are not repeated here.
 
 [graph]
 targets = ["x86_64-pc-windows-msvc"]

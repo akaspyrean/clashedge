@@ -13,7 +13,12 @@ path = "src/lib.rs"
 name = "clashedge-bench"
 path = "src/main.rs"
 
+[[bin]]
+name = "bench-baseline"
+path = "src/bin/bench-baseline.rs"
+
 [dependencies]
+base64 = { workspace = true }
 clashedge-core = { path = "../clashedge-core", version = "0.1.0" }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
