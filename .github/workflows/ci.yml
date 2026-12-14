@@ -276,6 +276,9 @@ jobs:
         run: pnpm exec tauri android build --apk --debug
       # The generated Android project is gitignored but is exactly what the
       # Compose -> shared Vue UI migration needs; keep it even when the build fails.
+      # Source project only: the raw tree is ~1 GB because it includes Gradle
+      # build outputs. The migration needs the generated sources and manifests,
+      # plus the APK, not the intermediate objects.
       - name: Upload the generated Android project and APK
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -283,6 +286,8 @@ jobs:
           name: tauri-android-project
           path: |
             apps/windows/src-tauri/gen/android
+            !apps/windows/src-tauri/gen/android/**/build
+            !apps/windows/src-tauri/gen/android/.gradle
             apps/windows/src-tauri/gen/android/app/build/outputs/apk
           if-no-files-found: ignore
 
