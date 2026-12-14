@@ -222,7 +222,11 @@ fn prompt_elevation_for_tun(app_handle: &AppHandle) -> Result<()> {
     Ok(())
 }
 
+/// Non-Windows: there is no UAC prompt to show. Report the required privilege
+/// explicitly instead of pretending the elevation succeeded.
 #[cfg(not(windows))]
 fn prompt_elevation_for_tun(_app_handle: &AppHandle) -> Result<()> {
-    Ok(())
+    Err(crate::util::error::Error::Other(
+        "开启 TUN 需要管理员权限：请以 root 或具备 CAP_NET_ADMIN 的方式运行 ClashEdge".to_string(),
+    ))
 }

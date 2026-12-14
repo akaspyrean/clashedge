@@ -43,10 +43,55 @@ pub fn is_elevated() -> bool {
     }
 }
 
-/// 非 Windows 平台：不限制管理员权限。
+/// Parse `id -u` output (pure; unit-tested on every host).
+#[cfg_attr(windows, allow(dead_code))] // used by the Unix privilege check
+pub fn parse_uid(raw: &str) -> Option<u32> {
+    raw.trim().parse().ok()
+}
+
+/// Linux capability bit for CAP_NET_ADMIN (TUN / route changes without root).
+#[cfg_attr(windows, allow(dead_code))] // used by the Unix privilege check
+pub const CAP_NET_ADMIN_BIT: u32 = 12;
+
+/// Whether a hex capability mask (from `/proc/self/status` CapEff) includes
+/// CAP_NET_ADMIN (pure; unit-tested on every host).
+#[cfg_attr(windows, allow(dead_code))] // used by the Unix privilege check
+pub fn has_cap_net_admin(cap_eff_hex: &str) -> bool {
+    u64::from_str_radix(cap_eff_hex.trim(), 16)
+        .map(|mask| mask & (1 << CAP_NET_ADMIN_BIT) != 0)
+        .unwrap_or(false)
+}
+
+/// Unix privilege check: root, or CAP_NET_ADMIN on Linux.
+/// Returning a real answer matters: the old stub returned `true` and let TUN
+/// start without privileges, which fails later with a misleading error.
 #[cfg(not(windows))]
 pub fn is_elevated() -> bool {
-    true
+    let root = std::process::Command::new("id")
+        .arg("-u")
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| parse_uid(&String::from_utf8_lossy(&out.stdout)))
+        .map(|uid| uid == 0)
+        .unwrap_or(false);
+    if root {
+        return true;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let cap_eff = std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|status| {
+                status
+                    .lines()
+                    .find_map(|line| line.strip_prefix("CapEff:").map(|v| v.trim().to_string()))
+            });
+        if let Some(mask) = cap_eff {
+            return has_cap_net_admin(&mask);
+        }
+    }
+    false
 }
 
 /// 提权重启时携带的数据目录参数前缀（`--clash-edge-data-dir=`）。
@@ -158,10 +203,81 @@ pub fn relaunch_elevated(enable_tun: bool, data_dir: Option<&std::path::Path>) -
     Ok(())
 }
 
-/// 非 Windows 平台：不支持 UAC 提权（`is_elevated()` 恒为 true，不会被调用）。
+/// POSIX shell quoting for a single argument (pure; unit-tested everywhere).
+#[cfg_attr(windows, allow(dead_code))] // used by the Unix adapters
+pub fn shell_quote(value: &str) -> String {
+    let safe = !value.is_empty()
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./=:@".contains(c));
+    if safe {
+        value.to_string()
+    } else {
+        format!("'{}'", value.replace('\'', "'\\''"))
+    }
+}
+
+/// The command that the privileged helper runs (pure).
+#[cfg_attr(windows, allow(dead_code))] // used by the Unix adapters
+pub fn elevated_command(exe: &std::path::Path, args: &[String]) -> String {
+    let mut parts = vec![shell_quote(&exe.to_string_lossy())];
+    parts.extend(args.iter().map(|a| shell_quote(a)));
+    parts.join(" ")
+}
+
+/// AppleScript string literal for `do shell script ...` (pure).
+#[cfg_attr(windows, allow(dead_code))] // used by the Unix adapters
+pub fn apple_script_literal(command: &str) -> String {
+    format!("\"{}\"", command.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Arguments passed to the relaunched instance.
+#[cfg_attr(windows, allow(dead_code))] // used by the Unix adapters
+fn relaunch_args(enable_tun: bool, data_dir: Option<&std::path::Path>) -> Vec<String> {
+    let mut args = Vec::new();
+    if enable_tun {
+        args.push("--clash-edge-enable-tun".to_string());
+    }
+    if let Some(dir) = data_dir {
+        args.push(format!("{}{}", RELAUNCH_DATA_DIR_ARG, dir.display()));
+    }
+    args
+}
+
+/// macOS: native GUI authorization prompt via osascript; Linux: polkit (pkexec).
 #[cfg(not(windows))]
-pub fn relaunch_elevated(_enable_tun: bool, _data_dir: Option<&std::path::Path>) -> Result<()> {
-    Err(Error::Other("当前平台不支持提权重启".to_string()))
+pub fn relaunch_elevated(enable_tun: bool, data_dir: Option<&std::path::Path>) -> Result<()> {
+    let exe = std::env::current_exe().map_err(Error::Io)?;
+    let args = relaunch_args(enable_tun, data_dir);
+
+    #[cfg(target_os = "macos")]
+    {
+        let command = elevated_command(&exe, &args);
+        let script = format!(
+            "do shell script {} with administrator privileges",
+            apple_script_literal(&command)
+        );
+        let status = std::process::Command::new("osascript")
+            .args(["-e", &script])
+            .status()
+            .map_err(Error::Io)?;
+        if !status.success() {
+            return Err(Error::Other("已取消管理员授权，未重启。".to_string()));
+        }
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let status = std::process::Command::new("pkexec")
+            .arg(&exe)
+            .args(&args)
+            .status()
+            .map_err(|e| Error::Other(format!("无法启动 pkexec 提权（{e}）；请以 root 运行")))?;
+        if !status.success() {
+            return Err(Error::Other("已取消授权，未重启。".to_string()));
+        }
+        Ok(())
+    }
 }
 
 /// 提权重启的新实例在启动早期应用携带的数据目录。
@@ -323,5 +439,59 @@ mod tests {
             PathBuf::from(r"C:\Portable Data")
         );
         assert_eq!(normalize_data_dir(Path::new(r"C:\")), PathBuf::from(r"C:\"));
+    }
+}
+
+#[cfg(test)]
+mod unix_privilege_tests {
+    use super::*;
+
+    #[test]
+    fn uid_parser() {
+        assert_eq!(parse_uid("0\n"), Some(0));
+        assert_eq!(parse_uid("1000"), Some(1000));
+        assert_eq!(parse_uid("not-a-uid"), None);
+    }
+
+    #[test]
+    fn capability_mask_detects_net_admin() {
+        // Bit 12 set.
+        assert!(has_cap_net_admin("0000000000001000"));
+        // No capabilities.
+        assert!(!has_cap_net_admin("0000000000000000"));
+        // Invalid hex is a conservative false.
+        assert!(!has_cap_net_admin("zzz"));
+    }
+}
+
+#[cfg(test)]
+mod relaunch_quoting_tests {
+    use super::*;
+
+    #[test]
+    fn shell_quote_keeps_safe_values_and_escapes_others() {
+        assert_eq!(shell_quote("/opt/app/ClashEdge"), "/opt/app/ClashEdge");
+        assert_eq!(shell_quote("a b"), "'a b'");
+        assert_eq!(shell_quote("it's"), "'it'\\''s'");
+    }
+
+    #[test]
+    fn elevated_command_joins_quoted_parts() {
+        let command = elevated_command(
+            std::path::Path::new("/Applications/My App/ClashEdge"),
+            &["--clash-edge-enable-tun".to_string()],
+        );
+        assert_eq!(
+            command,
+            "'/Applications/My App/ClashEdge' --clash-edge-enable-tun"
+        );
+    }
+
+    #[test]
+    fn apple_script_literal_escapes_quotes_and_backslashes() {
+        assert_eq!(
+            apple_script_literal(r#"echo "hi" \ok"#),
+            r#""echo \"hi\" \\ok""#
+        );
     }
 }

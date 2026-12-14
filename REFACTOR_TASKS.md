@@ -6,7 +6,8 @@
 
 - [x] Element Plus 完全移除（shared/ui 不再依赖）：原生组件 CeButton/CeEmpty/CeConfirmDialog/CeToast/CeDropdown 取代全部 el-*；UI dist 976→417.9 KB（−57%），185 UI 测试通过，quality.ps1 19/19
 - [~] #189（perf/ce-dropdown → main，auto-merge 已启用）：编译检查 desktop-cross/ios-core 与 lint-test 等待中；本地待推送提交 `a00deec`（clashedge-ffi 移动端配置命名统一）。下轮先读 CI 结果，绿则合并，然后推送 a00deec。
-- [~] Android Tauri 集成：本机实测 `tauri android init --ci` 失败（Java not found in PATH / JAVA_HOME not set），需 JDK 17 + Android SDK。源码级迁移（共享 Rust 核心 + JNI）已完成；Tauri Android 工程生成须在有 JDK/SDK 的 runner 上执行。## V2.0 本轮（继承已合并成果，只做增量）
+- [~] Android Tauri 集成：本机实测 `tauri android init --ci` 失败（Java not found in PATH / JAVA_HOME not set），需 JDK 17 + Android SDK。源码级迁移（共享 Rust 核心 + JNI）已完成；Tauri Android 工程生成须在有 JDK/SDK 的 runner 上执行。- [x] PR #192 CI 已验证：`desktop-cross (macos-latest)` 2m42s、`desktop-cross (ubuntu-latest)` 2m1s、`ios-core` 28s、`ios-tauri` 1m11s 全部通过；`android-tauri`、`lint-test`、`android-quality` 结果待出
+## V2.0 本轮（继承已合并成果，只做增量）
 - [x] 冻结本轮基线 `baseline/v2-92e9c28`（main `92e9c28`）
 - [x] iOS 源码脚手架（PacketTunnelProvider / MihomoBridge / AppGroup / entitlements）
 - [x] `clashedge-ffi` 增加 iOS C ABI（parse / build config / free）并设 `staticlib`；`cargo check --target aarch64-apple-ios` 本地通过，6 测试通过
