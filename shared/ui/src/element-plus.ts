@@ -10,25 +10,16 @@
 import type { App, Plugin } from "vue";
 import {
   ElConfigProvider,
-  ElDropdown,
-  ElDropdownItem,
-  ElDropdownMenu,
 } from "element-plus";
 
 // 样式：base 含全部 CSS 变量；其余为各组件（及其依赖，如 popper/overlay）样式。
 import "element-plus/es/components/base/style/css";
-import "element-plus/es/components/dropdown/style/css";
-import "element-plus/es/components/dropdown-item/style/css";
-import "element-plus/es/components/dropdown-menu/style/css";
 // 服务式组件（ElMessage / ElMessageBox / ElNotification）的样式
 import "element-plus/es/components/message/style/css";
 import "element-plus/es/components/notification/style/css";
 
 const COMPONENTS: Plugin[] = [
   ElConfigProvider,
-  ElDropdown,
-  ElDropdownItem,
-  ElDropdownMenu,
 ];
 
 export function installElementPlus(app: App): void {
