@@ -19,6 +19,7 @@ mod core;
 mod geodata;
 mod i18n;
 mod proxy;
+#[cfg(desktop)]
 mod tray;
 mod update;
 mod util;
