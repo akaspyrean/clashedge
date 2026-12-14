@@ -553,6 +553,7 @@ dependencies = [
  "tauri-plugin-log",
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
+ "tauri-plugin-vpn",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

@@ -127,6 +127,7 @@ pub fn run() {
     let app = builder
         // File access and folder opening remain routed through controlled Rust commands.
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_vpn::init())
         .plugin(tauri_plugin_notification::init())
         // Tauri updater 半成品已移除；当前更新链是已实现的 Portable Updater
         //（minisign manifest → SHA256 → staging → Launcher 事务替换）。
