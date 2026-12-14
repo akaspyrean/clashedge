@@ -44,16 +44,19 @@ jobs:
         with:
           filters: |
             ui:
-              - 'apps/windows/src/**'
               - 'shared/ui/**'
-              - 'package.json'
-              - 'package-lock.json'
+              - 'apps/windows/vite.config.ts'
               - 'apps/windows/package.json'
-              - 'apps/windows/package-lock.json'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'scripts/**'
+              - 'design/**'
             core:
               - 'crates/clashedge-core/**'
-              - 'crates/clashedge-application/**'
-              - 'crates/clashedge-contracts/**'
+              - 'crates/tauri-plugin-vpn/**'
+              - 'crates/clashedge-launcher/**'
+              - 'crates/clashedge-tools/**'
               - 'apps/windows/src-tauri/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
