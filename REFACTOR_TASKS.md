@@ -42,9 +42,10 @@
 - [!] 各平台真机验证：缺设备、SDK、签名凭据
 
 ## M5 智能调度与性能优化
-- [ ] 优先复用 Mihomo 原生健康检测与策略组
-- [ ] Rust 补充轻量确定性调度（EMA/失败惩罚/切换阈值/冷却/自适应间隔/有限并发）
-- [ ] 消除高频轮询、重复检测、无效定时器
+- [x] 审计：Mihomo 原生 health-check / URL-Test / 策略组已被复用；`patrol.rs` 巡检间隔 120s 且零探测流量
+- [x] 将原先 dead code 的 `suggest_better_node`（切换阈值 + 20% 改进门限）与 `recommended_probe_interval`（稳定 300s / 正常 120s / 异常 30s / 新节点 60s）接入 `ProbeAdvice` 与 Tauri 命令 `get_node_probe_advice`
+- [x] 为健康历史/智能调度新增 3 个回归测试（此前该文件 0 测试）；`cargo test -p clash-edge`：250 通过
+- [ ] 将建议接入 UI 自动探测与切换入口
 - [ ] 关键路径性能对照（需 M0 基线工具与同环境测量）
 
 ## M6 安全、隐私与极致轻量化
