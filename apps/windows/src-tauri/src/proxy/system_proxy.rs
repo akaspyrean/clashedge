@@ -489,6 +489,7 @@ mod tests {
 
 /// Parse `scutil --proxy` output into a snapshot (pure; unit-tested).
 /// Example lines: `HTTPEnable : 1`, `HTTPProxy : 127.0.0.1`, `HTTPPort : 7890`.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn parse_scutil_proxy(text: &str) -> SystemProxyConfig {
     let mut enabled = false;
     let mut host = String::new();
@@ -548,11 +549,13 @@ pub fn parse_scutil_proxy(text: &str) -> SystemProxyConfig {
 }
 
 /// GNOME proxy mode (`gsettings get org.gnome.system.proxy mode`) is manual/auto.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn parse_gsettings_mode(raw: &str) -> bool {
     matches!(raw.trim().trim_matches('\''), "manual" | "auto")
 }
 
 /// Strip the single quotes GNOME gsettings prints around string values.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn parse_gsettings_string(raw: &str) -> String {
     raw.trim().trim_matches('\'').to_string()
 }
@@ -560,6 +563,7 @@ pub fn parse_gsettings_string(raw: &str) -> String {
 /// Map a macOS default interface to its network service name (pure).
 /// `networksetup -listnetworkserviceorder` output pairs `(N) Name` headers
 /// with `(Hardware Port: ..., Device: en0)` lines.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn macos_service_for_device(order_output: &str, device: &str) -> Option<String> {
     let mut current: Option<String> = None;
     for line in order_output.lines() {
