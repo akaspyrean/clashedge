@@ -184,29 +184,145 @@ mod imp {
     }
 }
 
-/// Non-Windows fallbacks: process inspection uses platform APIs that are not
-/// implemented for macOS/Linux yet. Reads report "unknown" honestly; killing
-/// refuses with an explicit error instead of pretending success.
+/// Parse the process start time (field 22, clock ticks since boot) from
+/// `/proc/<pid>/stat` (pure; unit-tested on every host).
+/// The comm field may contain spaces and parentheses, so parsing starts after
+/// the last ')'.
+#[cfg_attr(windows, allow(dead_code))] // used by the Linux/macOS adapters
+pub fn parse_proc_stat_starttime(stat: &str) -> Option<u64> {
+    let rest = stat.rsplit_once(')')?.1;
+    // Fields after comm start at field 3 (state); starttime is field 22.
+    rest.split_whitespace()
+        .nth(22 - 3)
+        .and_then(|value| value.parse().ok())
+}
+
+/// Stable numeric fingerprint of an opaque timestamp string (used on macOS
+/// where `ps -o lstart=` is the only dependency-free source).
+#[cfg_attr(windows, allow(dead_code))] // used by the macOS adapter
+pub fn stable_hash(value: &str) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in value.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Non-Windows process inspection: /proc on Linux, ps/kill on macOS.
 #[cfg(not(windows))]
 mod imp {
     use super::*;
+    use std::process::Command;
 
-    pub(super) fn image_path(_pid: u32) -> Option<std::path::PathBuf> {
-        None
+    pub(super) fn image_path(pid: u32) -> Option<std::path::PathBuf> {
+        #[cfg(not(target_os = "macos"))]
+        {
+            std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let out = Command::new("ps")
+                .args(["-o", "comm=", "-p", &pid.to_string()])
+                .output()
+                .ok()?;
+            let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            (!path.is_empty()).then(|| std::path::PathBuf::from(path))
+        }
     }
 
-    pub(super) fn identity(_pid: u32) -> Option<ProcessIdentity> {
-        None
+    fn creation_time(pid: u32) -> Option<u64> {
+        #[cfg(not(target_os = "macos"))]
+        {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+            parse_proc_stat_starttime(&stat)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let out = Command::new("ps")
+                .args(["-o", "lstart=", "-p", &pid.to_string()])
+                .output()
+                .ok()?;
+            let stamp = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            (!stamp.is_empty()).then(|| stable_hash(&stamp))
+        }
     }
 
-    pub(super) fn terminate_owned(_pid: u32, _expected: &Path, _wait_ms: u32) -> Result<bool> {
-        Err(crate::util::error::Error::Other(
-            "process termination is not implemented on this platform".to_string(),
-        ))
+    pub(super) fn identity(pid: u32) -> Option<ProcessIdentity> {
+        Some(ProcessIdentity {
+            image_path: image_path(pid)?,
+            creation_time: creation_time(pid)?,
+        })
     }
 
-    pub(super) fn port_owner_pid(_port: u16) -> Option<u32> {
-        None
+    fn alive(pid: u32) -> bool {
+        Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+
+    fn signal(pid: u32, signal: &str) -> bool {
+        Command::new("kill")
+            .args([signal, &pid.to_string()])
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+
+    pub(super) fn terminate_owned(pid: u32, expected: &Path, wait_ms: u32) -> Result<bool> {
+        let Some(image) = image_path(pid) else {
+            return Ok(false);
+        };
+        if !same_path(&image, expected) {
+            return Err(crate::util::error::Error::Other(format!(
+                "refusing to terminate PID {pid}: image {} does not match {}",
+                image.display(),
+                expected.display()
+            )));
+        }
+        if !signal(pid, "-TERM") {
+            return Ok(false);
+        }
+        let deadline =
+            std::time::Instant::now() + std::time::Duration::from_millis(u64::from(wait_ms));
+        while std::time::Instant::now() < deadline {
+            if !alive(pid) {
+                return Ok(true);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        if signal(pid, "-KILL") {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        Ok(!alive(pid))
+    }
+
+    pub(super) fn port_owner_pid(port: u16) -> Option<u32> {
+        #[cfg(not(target_os = "macos"))]
+        {
+            // ss ships with iproute2 on mainstream distributions.
+            let out = Command::new("ss")
+                .args(["-H", "-l", "-p", "-t", &format!("sport = :{port}")])
+                .output()
+                .ok()?;
+            let text = String::from_utf8_lossy(&out.stdout);
+            text.split("pid=").nth(1)?.split(',').next()?.parse().ok()
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let out = Command::new("lsof")
+                .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-t"])
+                .output()
+                .ok()?;
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .next()?
+                .trim()
+                .parse()
+                .ok()
+        }
     }
 }
 
@@ -320,5 +436,24 @@ mod tests {
         }
         drop(l);
         let _ = port;
+    }
+}
+
+#[cfg(test)]
+mod cross_platform_tests {
+    use super::*;
+
+    #[test]
+    fn proc_stat_starttime_is_field_22() {
+        // Fields: pid(1) comm(2) state(3) ... starttime(22)=987654
+        let stat = "1234 (my prog (x)) S 1 1 1 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 3 0 987654 0 0";
+        assert_eq!(parse_proc_stat_starttime(stat), Some(987654));
+        assert_eq!(parse_proc_stat_starttime("garbage"), None);
+    }
+
+    #[test]
+    fn stable_hash_is_deterministic_and_sensitive() {
+        assert_eq!(stable_hash("abc"), stable_hash("abc"));
+        assert_ne!(stable_hash("abc"), stable_hash("abd"));
     }
 }

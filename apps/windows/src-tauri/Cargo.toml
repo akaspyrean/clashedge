@@ -14,6 +14,12 @@ edition = "2021"
 name = "ClashEdge"
 path = "src/main.rs"
 
+# 同一份应用代码既供桌面二进制链接（rlib），也供移动端由 Tauri 打包：
+# Android 需要 cdylib（libclash_edge.so），iOS 需要 staticlib（libclash_edge.a）。
+[lib]
+name = "clash_edge"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [build-dependencies]
 # config-json5：tauri.conf.json 按 JSON5 解析，允许在配置里写注释（见 tauri.conf.json 顶部安全说明）。
 tauri-build = { version = "2", features = ["config-json5"] }

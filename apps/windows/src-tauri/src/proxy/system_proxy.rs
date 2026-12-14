@@ -485,24 +485,334 @@ mod tests {
             .expect("test subkey must be removed to avoid leaking into HKCU");
     }
 }
-// ── Non-Windows fallbacks ──────────────────────────────────────────────────
-// The registry-based proxy manager is Windows-only. On other platforms these
-// functions only revoke state ClashEdge itself owns; since no native adapter
-// has claimed anything yet, there is nothing to revoke and reads report the
-// honest "no proxy configured" value. Actual setting stays an explicit error
-// until a platform adapter (macOS/linux) is implemented.
+// ── Non-Windows: macOS (scutil/networksetup) and Linux (GNOME gsettings) ───
+
+/// Parse `scutil --proxy` output into a snapshot (pure; unit-tested).
+/// Example lines: `HTTPEnable : 1`, `HTTPProxy : 127.0.0.1`, `HTTPPort : 7890`.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn parse_scutil_proxy(text: &str) -> SystemProxyConfig {
+    let mut enabled = false;
+    let mut host = String::new();
+    let mut port = String::new();
+    let mut bypass = Vec::new();
+    let mut in_exceptions = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if in_exceptions {
+            if line.starts_with('}') {
+                in_exceptions = false;
+            } else if let Some((_, value)) = line.split_once(':') {
+                let value = value.trim().trim_matches('"');
+                if !value.is_empty() {
+                    bypass.push(value.to_string());
+                }
+            }
+            continue;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let (key, value) = (key.trim(), value.trim());
+        match key {
+            "HTTPEnable" | "HTTPSEnable" => {
+                if value == "1" {
+                    enabled = true;
+                }
+            }
+            "HTTPProxy" | "HTTPSProxy" => {
+                if host.is_empty() {
+                    host = value.to_string();
+                }
+            }
+            "HTTPPort" | "HTTPSPort" => {
+                if port.is_empty() {
+                    port = value.to_string();
+                }
+            }
+            "ExceptionsList" => in_exceptions = true,
+            _ => {}
+        }
+    }
+    let address = if host.is_empty() {
+        String::new()
+    } else if port.is_empty() {
+        host
+    } else {
+        format!("{host}:{port}")
+    };
+    SystemProxyConfig {
+        enabled,
+        address,
+        bypass_list: bypass,
+        auto_config_url: None,
+    }
+}
+
+/// GNOME proxy mode (`gsettings get org.gnome.system.proxy mode`) is manual/auto.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn parse_gsettings_mode(raw: &str) -> bool {
+    matches!(raw.trim().trim_matches('\''), "manual" | "auto")
+}
+
+/// Strip the single quotes GNOME gsettings prints around string values.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn parse_gsettings_string(raw: &str) -> String {
+    raw.trim().trim_matches('\'').to_string()
+}
+
+/// Map a macOS default interface to its network service name (pure).
+/// `networksetup -listnetworkserviceorder` output pairs `(N) Name` headers
+/// with `(Hardware Port: ..., Device: en0)` lines.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn macos_service_for_device(order_output: &str, device: &str) -> Option<String> {
+    let mut current: Option<String> = None;
+    for line in order_output.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix('(') {
+            if let Some((_, name)) = rest.split_once(')') {
+                let name = name.trim();
+                if !name.is_empty() && !line.contains("Device:") {
+                    current = Some(name.to_string());
+                }
+            }
+        }
+        if line.contains(&format!("Device: {device}")) {
+            return current;
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+mod platform_proxy {
+    use super::*;
+
+    #[cfg(target_os = "macos")]
+    mod imp {
+        use super::*;
+        use std::process::Command;
+
+        fn default_device() -> Option<String> {
+            let out = Command::new("route")
+                .args(["-n", "get", "default"])
+                .output()
+                .ok()?;
+            let text = String::from_utf8_lossy(&out.stdout);
+            text.lines().find_map(|line| {
+                line.trim()
+                    .strip_prefix("interface:")
+                    .map(|v| v.trim().to_string())
+            })
+        }
+
+        fn primary_service() -> Option<String> {
+            let device = default_device()?;
+            let out = Command::new("networksetup")
+                .arg("-listnetworkserviceorder")
+                .output()
+                .ok()?;
+            macos_service_for_device(&String::from_utf8_lossy(&out.stdout), &device)
+        }
+
+        fn set_state(service: &str, enabled: bool) -> Result<()> {
+            for key in ["-setwebproxystate", "-setsecurewebproxystate"] {
+                let status = Command::new("networksetup")
+                    .args([key, service, if enabled { "on" } else { "off" }])
+                    .status()
+                    .map_err(Error::Io)?;
+                if !status.success() {
+                    return Err(Error::Other(format!("networksetup {key} {service} failed")));
+                }
+            }
+            Ok(())
+        }
+
+        pub(super) fn read() -> Result<SystemProxyConfig> {
+            let out = Command::new("scutil")
+                .arg("--proxy")
+                .output()
+                .map_err(Error::Io)?;
+            if !out.status.success() {
+                return Err(Error::Other("scutil --proxy failed".to_string()));
+            }
+            Ok(parse_scutil_proxy(&String::from_utf8_lossy(&out.stdout)))
+        }
+
+        pub(super) fn disable() -> Result<()> {
+            if let Some(service) = primary_service() {
+                set_state(&service, false)?;
+            }
+            Ok(())
+        }
+
+        pub(super) fn restore(snapshot: &SystemProxyConfig) -> Result<()> {
+            let Some(service) = primary_service() else {
+                return Ok(());
+            };
+            if snapshot.enabled && !snapshot.address.is_empty() {
+                let (host, port) = snapshot
+                    .address
+                    .rsplit_once(':')
+                    .map(|(h, p)| (h.to_string(), p.to_string()))
+                    .unwrap_or((snapshot.address.clone(), String::new()));
+                for key in ["-setwebproxy", "-setsecurewebproxy"] {
+                    let mut args = vec![key, service.as_str(), host.as_str()];
+                    if !port.is_empty() {
+                        args.push(port.as_str());
+                    }
+                    let status = Command::new("networksetup")
+                        .args(&args)
+                        .status()
+                        .map_err(Error::Io)?;
+                    if !status.success() {
+                        return Err(Error::Other(format!("networksetup {key} failed")));
+                    }
+                }
+                set_state(&service, true)
+            } else {
+                set_state(&service, false)
+            }
+        }
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    mod imp {
+        use super::*;
+        use std::process::Command;
+
+        const SCHEMA: &str = "org.gnome.system.proxy";
+
+        fn get(key: &str) -> Option<String> {
+            let out = Command::new("gsettings")
+                .args(["get", SCHEMA, key])
+                .output()
+                .ok()?;
+            out.status
+                .success()
+                .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        }
+
+        fn set(key: &str, value: &str) -> Result<()> {
+            let status = Command::new("gsettings")
+                .args(["set", SCHEMA, key, value])
+                .status()
+                .map_err(Error::Io)?;
+            if !status.success() {
+                return Err(Error::Other(format!("gsettings set {SCHEMA} {key} failed")));
+            }
+            Ok(())
+        }
+
+        pub(super) fn read() -> Result<SystemProxyConfig> {
+            let enabled = get("mode")
+                .map(|raw| parse_gsettings_mode(&raw))
+                .unwrap_or(false);
+            let host = get("http host")
+                .map(|raw| parse_gsettings_string(&raw))
+                .unwrap_or_default();
+            let port = get("http port").unwrap_or_default();
+            let address = if host.is_empty() {
+                String::new()
+            } else {
+                format!("{host}:{port}")
+            };
+            Ok(SystemProxyConfig {
+                enabled,
+                address,
+                bypass_list: Vec::new(),
+                auto_config_url: None,
+            })
+        }
+
+        pub(super) fn disable() -> Result<()> {
+            set("mode", "none")
+        }
+
+        pub(super) fn restore(snapshot: &SystemProxyConfig) -> Result<()> {
+            if snapshot.enabled && !snapshot.address.is_empty() {
+                let (host, port) = snapshot
+                    .address
+                    .rsplit_once(':')
+                    .map(|(h, p)| (h.to_string(), p.to_string()))
+                    .unwrap_or((snapshot.address.clone(), String::new()));
+                if !port.is_empty() {
+                    for key in ["http port", "https port"] {
+                        set(key, &port)?;
+                    }
+                }
+                for key in ["http host", "https host"] {
+                    set(key, &format!("'{host}'"))?;
+                }
+                set("mode", "manual")
+            } else {
+                set("mode", "none")
+            }
+        }
+    }
+
+    pub(super) fn read() -> Result<SystemProxyConfig> {
+        imp::read()
+    }
+    pub(super) fn disable() -> Result<()> {
+        imp::disable()
+    }
+    pub(super) fn restore(snapshot: &SystemProxyConfig) -> Result<()> {
+        imp::restore(snapshot)
+    }
+}
 
 #[cfg(not(windows))]
 pub fn get_system_proxy() -> Result<SystemProxyConfig> {
-    Ok(disabled_proxy_config())
+    platform_proxy::read()
 }
 
 #[cfg(not(windows))]
 pub fn disable_system_proxy() -> Result<()> {
-    Ok(())
+    platform_proxy::disable()
 }
 
 #[cfg(not(windows))]
-pub fn restore_system_proxy(_snapshot: &SystemProxyConfig) -> Result<()> {
-    Ok(())
+pub fn restore_system_proxy(snapshot: &SystemProxyConfig) -> Result<()> {
+    platform_proxy::restore(snapshot)
+}
+
+#[cfg(test)]
+mod cross_platform_tests {
+    use super::*;
+
+    #[test]
+    fn scutil_parser_reads_http_proxy_and_exceptions() {
+        let text = "<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 7890\n  HTTPProxy : 127.0.0.1\n  ExceptionsList : <array> {\n    0 : localhost\n    1 : *.local\n  }\n}\n";
+        let config = parse_scutil_proxy(text);
+        assert!(config.enabled);
+        assert_eq!(config.address, "127.0.0.1:7890");
+        assert_eq!(config.bypass_list, vec!["localhost", "*.local"]);
+    }
+
+    #[test]
+    fn scutil_parser_handles_disabled() {
+        let config = parse_scutil_proxy("HTTPEnable : 0\nHTTPProxy : 127.0.0.1\n");
+        assert!(!config.enabled);
+    }
+
+    #[test]
+    fn gsettings_parsers() {
+        assert!(parse_gsettings_mode("'manual'\n"));
+        assert!(!parse_gsettings_mode("'none'\n"));
+        assert_eq!(parse_gsettings_string("'127.0.0.1'"), "127.0.0.1");
+    }
+
+    #[test]
+    fn macos_service_mapping() {
+        let order = "(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n\n(2) USB 10/100/1000 LAN\n(Hardware Port: Ethernet, Device: en5)\n";
+        assert_eq!(
+            macos_service_for_device(order, "en0").as_deref(),
+            Some("Wi-Fi")
+        );
+        assert_eq!(
+            macos_service_for_device(order, "en5").as_deref(),
+            Some("USB 10/100/1000 LAN")
+        );
+        assert_eq!(macos_service_for_device(order, "en9"), None);
+    }
 }

@@ -21,6 +21,7 @@
 use tauri::{AppHandle, Emitter, Manager};
 use tracing::{error, info, warn};
 
+#[cfg(desktop)]
 use crate::tray::builder::{ProxyGroupInfo, ProxySubgroupInfo};
 use crate::util::error::{Error, Result};
 use crate::util::paths::sanitize_profile_name;
@@ -538,6 +539,7 @@ pub(crate) async fn activate_profile_locked(app: &AppHandle, name: &str) -> Resu
 
 /// 刷新托盘菜单：勾选状态来自当前共享配置 + 核心状态（真实状态，而非旧值）。
 /// 代理组子菜单在核心运行且可达时填充真实组/节点。
+#[cfg(desktop)]
 pub(crate) async fn refresh_tray(app: &AppHandle) -> Result<()> {
     let state = app.state::<crate::AppState>();
 
@@ -574,8 +576,14 @@ pub(crate) async fn refresh_tray(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
+/// Mobile: there is no tray; refreshing is a no-op.
+#[cfg(mobile)]
+pub(crate) async fn refresh_tray(_app: &AppHandle) -> Result<()> {
+    Ok(())
+}
 /// 把核心返回的代理组 JSON（{name,type,now,all}）转成托盘子菜单结构：
 /// 每个组成为一项，其 `all` 节点作为子项，当前选中（now）勾选。
+#[cfg(desktop)]
 fn core_groups_to_tray(groups: &[serde_json::Value]) -> Vec<ProxyGroupInfo> {
     groups
         .iter()

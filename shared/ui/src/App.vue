@@ -254,6 +254,12 @@ function onNarrowChange(e: MediaQueryListEvent) {
 <style scoped>
 .frame {
   height: 100vh;
+  box-sizing: border-box;
+  /* 移动端安全区（iOS 刘海 / 底部指示条）：桌面 env() 为 0，无影响。 */
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
   display: flex;
   flex-direction: column;
   background-color: var(--ce-bg-page);
