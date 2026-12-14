@@ -314,9 +314,9 @@ jobs:
       - name: Initialize the Tauri Android project
         working-directory: apps/windows
         run: pnpm exec tauri android init --ci
-      - name: Build the Tauri Android debug APK and AAB
+      - name: Build the Tauri Android release APK and AAB (per ABI)
         working-directory: apps/windows
-        run: pnpm exec tauri android build --apk --aab --debug
+        run: pnpm exec tauri android build --apk --aab --split-per-abi
       # The generated Android project is gitignored but is exactly what the
       # Compose -> shared Vue UI migration needs; keep it even when the build fails.
       # Source project only: the raw tree is ~1 GB because it includes Gradle
