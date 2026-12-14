@@ -2,6 +2,9 @@
      工具栏（新建配置 / 导入·导出▾ / 添加订阅[唯一 primary]）+ 订阅卡片网格。
      本文件只做编排：哪个对话框打开、对哪个配置操作；表单与提交逻辑在 components/profiles/*。 -->
 <script setup lang="ts">
+import CeDropdown from "@/components/ui/CeDropdown.vue";
+import CeButton from "@/components/ui/CeButton.vue";
+import CeEmpty from "@/components/ui/CeEmpty.vue";
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ChevronDown, Plus } from "@lucide/vue";
@@ -105,25 +108,23 @@ async function onDelete(name: string) {
   <div class="page">
 
     <div class="toolbar">
-      <el-button @click="newOpen = true">{{ $t("profiles.new") }}</el-button>
-      <el-dropdown trigger="click">
-        <el-button aria-haspopup="menu">
+      <CeButton @click="newOpen = true">{{ $t("profiles.new") }}</CeButton>
+      <CeDropdown>
+        <CeButton aria-haspopup="menu">
           {{ $t("profiles.import_export") }}
           <ChevronDown :size="16" :stroke-width="1.75" class="toolbar-caret" aria-hidden="true" />
-        </el-button>
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item @click="importOpen = true">{{ $t("profiles.import") }}</el-dropdown-item>
-            <el-dropdown-item @click="onExport(null)">{{ $t("profiles.export") }}</el-dropdown-item>
-          </el-dropdown-menu>
+        </CeButton>
+        <template #menu>
+          <button type="button" role="menuitem" class="ce-menu-item" @click="importOpen = true">{{ $t("profiles.import") }}</button>
+            <button type="button" role="menuitem" class="ce-menu-item" @click="onExport(null)">{{ $t("profiles.export") }}</button>
         </template>
-      </el-dropdown>
-      <el-button type="primary" @click="subscribeOpen = true">
+      </CeDropdown>
+      <CeButton type="primary" @click="subscribeOpen = true">
         <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />{{ $t("profiles.add_subscription") }}
-      </el-button>
+      </CeButton>
     </div>
 
-    <el-empty
+    <CeEmpty
       v-if="profiles.profiles.length === 0"
       :description="profiles.loading ? $t('common.loading') : $t('profiles.empty')"
     />

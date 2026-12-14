@@ -141,11 +141,12 @@ jobs:
             throw "Tag ${{ needs.prepare.outputs.tag }} is not on main - refusing to release."
           }
 
+      - run: corepack enable
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/windows/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       # Toolchain version comes from apps/windows/src-tauri/rust-toolchain.toml.
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
@@ -257,19 +258,20 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
 
+      - run: corepack enable
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/windows/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install frontend dependencies
         working-directory: apps/windows
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Build frontend
         working-directory: apps/windows
-        run: npm run build:check
+        run: pnpm run build:check
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -323,15 +325,16 @@ jobs:
             throw "CLASHEDGE_UPDATE_PUBKEY is not set 闂?client cannot verify manifests without the embedded public key"
           }
 
+      - run: corepack enable
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/windows/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install frontend dependencies
         working-directory: apps/windows
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Tauri release build (--no-bundle)
         working-directory: apps/windows
@@ -625,11 +628,12 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
 
+      - run: corepack enable
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/windows/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -645,7 +649,7 @@ jobs:
       # lifecycle script may run here. The Tauri CLI signer needs none.
       - name: Install signer (no lifecycle scripts)
         working-directory: apps/windows
-        run: npm ci --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       # Authenticode-sign the binaries inside the ZIP built by the unprivileged job.
       # Skipped (with a warning) when no certificate is configured.

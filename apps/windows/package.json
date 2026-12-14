@@ -14,7 +14,7 @@
     "tokens": "node ../../scripts/tokens/build.mjs",
     "i18n": "node ../../scripts/i18n/build.mjs",
     "product": "node ../../scripts/product/build.mjs",
-    "prebuild": "npm run tokens && npm run i18n && npm run product"
+    "prebuild": "pnpm run tokens && pnpm run i18n && pnpm run product"
   },
   "dependencies": {},
   "devDependencies": {

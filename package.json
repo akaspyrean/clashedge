@@ -2,22 +2,21 @@
   "name": "clashedge",
   "private": true,
   "type": "module",
-  "workspaces": [
-    "apps/windows",
-    "shared/ui"
-  ],
+  "packageManager": "pnpm@10.34.9",
   "scripts": {
-    "typecheck": "npm run typecheck -w clash-edge",
-    "test": "npm run test -w clash-edge"
+    "typecheck": "pnpm --filter clash-edge typecheck",
+    "test": "pnpm --filter clash-edge test"
   },
-  "overrides": {
-    "esbuild": "^0.25.0",
-    "glob": "^14.0.6",
-    "minimatch": "^11.0.1",
-    "js-beautify": "^1.15.0",
-    "editorconfig": "^2.0.0"
-  },
-  "allowScripts": {
-    "esbuild": true
+  "pnpm": {
+    "overrides": {
+      "esbuild": "^0.25.0",
+      "glob": "^14.0.6",
+      "minimatch": "^11.0.1",
+      "js-beautify": "^1.15.0",
+      "editorconfig": "^2.0.0"
+    },
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
   }
 }

@@ -1,5 +1,6 @@
 <!-- 设置 · 高级：低频技术项集中在此（日志 / 地理数据 / 进程查找 / URL 覆写）。 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -82,53 +83,48 @@ onUnmounted(() => unlisten?.());
   <PrefList>
     <PrefRow :title="t('general.log_level')">
       <template #default="{ label }">
-        <el-select v-model="cfg['log-level']" :aria-label="label" style="width: 160px">
-          <el-option v-for="lv in logLevels" :key="lv" :label="lv" :value="lv" />
-        </el-select>
+        <select v-model="cfg['log-level']" class="ce-select" :aria-label="label" style="width: 160px"><option v-for="lv in logLevels" :key="lv" :value="lv">{{ lv }}</option></select>
       </template>
     </PrefRow>
     <PrefRow :title="t('general.find_process_mode')">
       <template #default="{ label }">
-        <el-select v-model="cfg['find-process-mode']" :aria-label="label" style="width: 160px">
-          <el-option v-for="m in findProcessModes" :key="m" :label="t('general.fpm_' + m)" :value="m" />
-        </el-select>
+        <select v-model="cfg['find-process-mode']" class="ce-select" :aria-label="label" style="width: 160px"><option v-for="m in findProcessModes" :key="m" :value="m">{{ t("general.fpm_" + m) }}</option></select>
       </template>
     </PrefRow>
     <PrefRow :title="t('general.geodata_mode')">
       <template #default="{ label }">
-        <el-select v-model="cfg['geodata-mode']" :aria-label="label" style="width: 160px">
-          <el-option v-for="m in geodataModes" :key="m" :label="t('general.gdm_' + m)" :value="m" />
-        </el-select>
+        <select v-model="cfg['geodata-mode']" class="ce-select" :aria-label="label" style="width: 160px"><option v-for="m in geodataModes" :key="m" :value="m">{{ t("general.gdm_" + m) }}</option></select>
       </template>
     </PrefRow>
     <PrefRow :title="t('advanced.geoip_url')" :hint="t('advanced.geo_url_hint')" wide>
       <template #default="{ label }">
-        <el-input v-model="cfg.advanced['geoip-url']" :aria-label="label" clearable />
+        <input v-model="cfg.advanced['geoip-url']" class="ce-input" :aria-label="label" />
       </template>
     </PrefRow>
     <PrefRow :title="t('advanced.geosite_url')" :hint="t('advanced.geo_url_hint')" wide>
       <template #default="{ label }">
-        <el-input v-model="cfg.advanced['geosite-url']" :aria-label="label" clearable />
+        <input v-model="cfg.advanced['geosite-url']" class="ce-input" :aria-label="label" />
       </template>
     </PrefRow>
     <PrefRow :title="t('advanced.tcp_concurrent')" :hint="t('advanced.tcp_concurrent_hint')">
-      <el-switch v-model="cfg.advanced['tcp-concurrent']" :aria-label="t('advanced.tcp_concurrent')" />
+      <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.advanced['tcp-concurrent']" :aria-label="t('advanced.tcp_concurrent')" />
     </PrefRow>
     <PrefRow :title="t('advanced.unified_delay')" :hint="t('advanced.unified_delay_hint')">
-      <el-switch v-model="cfg.advanced['unified-delay']" :aria-label="t('advanced.unified_delay')" />
+      <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.advanced['unified-delay']" :aria-label="t('advanced.unified_delay')" />
     </PrefRow>
     <PrefRow :title="t('profile_failover.title')" :hint="failoverHint" wide>
       <template #default="{ label }">
-        <el-select
-          v-model="backupSelection"
-          :aria-label="label"
-          :disabled="profilesStore.failover?.active != null"
-          style="width: min(100%, 300px)"
-          @change="onBackupChange"
-        >
-          <el-option :label="t('profile_failover.none')" value="" />
-          <el-option v-for="profile in backupProfiles" :key="profile.name" :label="profile.name" :value="profile.name" />
-        </el-select>
+        <select
+        v-model="backupSelection"
+        class="ce-select"
+        :aria-label="label"
+        :disabled="profilesStore.failover?.active != null"
+        style="width: min(100%, 300px)"
+        @change="onBackupChange(($event.target as HTMLSelectElement).value)"
+      >
+        <option value="">{{ t("profile_failover.none") }}</option>
+        <option v-for="profile in backupProfiles" :key="profile.name" :value="profile.name">{{ profile.name }}</option>
+      </select>
       </template>
     </PrefRow>
     <PrefRow :title="t('geodata.title')">
@@ -136,14 +132,11 @@ onUnmounted(() => unlisten?.());
         <span v-if="geoStore.status" class="geo-status" role="status">
           GeoIP: {{ geoSize(geoStore.status.geoip) }} · GeoSite: {{ geoSize(geoStore.status.geosite) }}
         </span>
-        <el-switch
-          v-model="cfg['geo-auto-update']"
-          :aria-label="t('general.geo_auto_update')"
-        />
+        <input type="checkbox" role="switch" class="ce-switch" v-model="cfg['geo-auto-update']" :aria-label="t('general.geo_auto_update')" />
         <span class="geo-ctl-label">{{ t("geodata.auto_switch") }}</span>
-        <el-button :loading="geoStore.updating" @click="onUpdateGeo">
+        <CeButton :loading="geoStore.updating" @click="onUpdateGeo">
           {{ t("geodata.update_btn") }}
-        </el-button>
+        </CeButton>
       </div>
     </PrefRow>
   </PrefList>

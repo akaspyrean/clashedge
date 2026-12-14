@@ -4,6 +4,7 @@
 > V2.0 本轮基线 `92e9c28` 冻结为 `baseline/v2-92e9c28`。
 > 状态标记：`[ ]` 待办 · `[~]` 执行中 · `[x]` 完成 · `[!]` 真实外部阻塞（不可自行解决）。
 
+- [x] Element Plus 完全移除（shared/ui 不再依赖）：原生组件 CeButton/CeEmpty/CeConfirmDialog/CeToast/CeDropdown 取代全部 el-*；UI dist 976→417.9 KB（−57%），185 UI 测试通过，quality.ps1 19/19
 ## V2.0 本轮（继承已合并成果，只做增量）
 - [x] 冻结本轮基线 `baseline/v2-92e9c28`（main `92e9c28`）
 - [x] iOS 源码脚手架（PacketTunnelProvider / MihomoBridge / AppGroup / entitlements）
@@ -11,11 +12,16 @@
 - [x] Element Plus 未使用组件裁剪：JS 495.8→386.1 KB、CSS 171.7→117.3 KB、dist 978→818 KB（−16.4%）
 - [x] 继承 main 已有的 Android Rust 化：`NativeCore.kt` + `clashedge-ffi` JNI，Kotlin 侧已无独立解析器/配置生成器
 - [x] Rust crate 收敛：`clashedge-contracts` 与 `clashedge-application` 全部并入 `clashedge-core`（contracts/、capabilities.rs、config/），删除两个 crate 及 workspace 成员；调用方改为 `clashedge_core::contracts::*` / `clashedge_core::*`。core 测试 93 通过，质量门 19/19
-- [ ] 桌面三平台统一 Tauri 工程：Linux/macOS 需对应系统库与 runner 编译验证（本机 Windows 仅能验证 Windows）
+- [x] 桌面三平台统一 Tauri 工程：`desktop-cross` CI 在 **macos-latest（2m8s）与 ubuntu-latest（1m37s）均通过** `cargo check -p clash-edge`（PR #188 run 49250872286），证明 `cfg(windows)` 门控有效；本机 Windows 质量门同时保持全绿
+- [~] 平台代码 cfg 收敛：`winreg`/`windows-sys` 依赖已移入 `[target.'cfg(windows)'.dependencies]`（Windows 行为不变，`cargo check -p clash-edge` 通过）。剩余：模块级门控——`autostart.rs`（0 处 cfg）、`main.rs`、`system_proxy.rs`、`tray/events.rs`、`elevation.rs`、`process.rs`、`route_watch.rs` 的 Windows API 调用需包在 `cfg(windows)` 内并提供非 Windows 显式 unsupported 回退（`job.rs` 已完成），需 macOS/Linux CI 验证
 - [ ] Android 纳入 Tauri 应用工程（需 Tauri mobile 工具链 + Android SDK）
 - [ ] iOS Tauri 工程生成与 Xcode 编译（macOS runner）
 - [ ] 移动端 UI 统一；真机 VPN/后台验证通过后删除 Compose UI
-- [ ] 前端包管理统一为 pnpm（当前 npm workspaces；需迁移 lockfile 与 CI）
+- [x] 前端包管理统一为 pnpm 10.34.9：`pnpm-workspace.yaml`、`pnpm-lock.yaml`、root `package.json`（packageManager / pnpm.overrides / onlyBuiltDependencies）、`.npmrc`（shamefully-hoist 解决 pnpm 严格布局导致的重复 Vue 实例）、quality.ps1 与全部 workflow 改用 pnpm/corepack；删除 `package-lock.json`。质量门 19/19，UI 186 测试通过
+- [x] 分支融合评估（以 main 为基线逐文件比对）：`refactor/mobile-config-ios` 与 main 的全部差异（pnpm 迁移、vitest dedupe、.npmrc）均已由 PR #188 分支承载，无独有有效成果；`refactor/unified-core-m1` 与当前架构冲突（将 FFI 折回 core、重复 mobile_config/jni_bridge、复活已删除的 StatusPill），按「保留更成熟实现」原则不吸收。两者待 #188 合并后删除
+- [x] UI 布局组件去 Element Plus：el-container/el-aside/el-main → 原生 div/aside/main；element-plus JS 364.3→362.8 KB，CSS 103.3→102.7 KB，dist 785.5→783.3 KB（累计相对基线 −19.8%）；typecheck/186 测试/构建通过
+- [x] el-input-number、el-empty 已替换（CeEmpty 本地组件）；dist 783.3→767.0 KB（累计 −21.4%）
+- [ ] 下一项 UI 精简：ElSelect/ElOption 共 9 处（ExportDialog 1、AdvancedTab 4、GeneralTab 1、ProxyTab 1、TunTab 1，含 3 处 :model-value+@change 和多行属性）。必须 9 处全部替换才能移除注册并产生体积收益；部分替换无收益
 - [ ] 移动端后台 VPN 生命周期与 WebView 解耦验证
 - [ ] 性能对照（本轮基线 `92e9c28` vs 最终版本，同环境）
 

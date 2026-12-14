@@ -7,7 +7,6 @@
  * 窗口原生底色由 tauri.conf.json 的 backgroundColor 固定（深色），不再由前端同步。 */
 
 /* 顺序：EP dark css-vars -> tokens -> 字体 -> 其余规则 */
-@import "element-plus/theme-chalk/dark/css-vars.css";
 @import "./styles/tokens.css";
 @import "./styles/fonts.css";
 
@@ -252,24 +251,31 @@ body {
 
 /* ---- 布局骨架 ---- */
 .app-shell {
+  display: flex;
+  width: 100%;
   height: 100vh;
 }
 
 .app-aside {
+  flex-shrink: 0;
+  overflow-x: hidden;
   background-color: var(--ce-bg-sidebar);
   border-right: 1px solid var(--ce-border);
   display: flex;
   flex-direction: column;
 }
 
-.app-menu {
+.app-main {
   flex: 1;
-  border-right: none;
-  background: transparent;
-  --el-menu-bg-color: transparent;
-  --el-menu-hover-bg-color: var(--ce-fill-hover);
-  --el-menu-active-color: var(--ce-accent-fg);
-  --el-menu-text-color: var(--ce-text-secondary);
+  min-width: 0;
+}
+
+.app-menu {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow-y: auto;
+  color: var(--ce-text-secondary);
 }
 
 .app-main {
@@ -315,7 +321,7 @@ html[data-theme="dark"] {
 
 /* 侧边栏：选中项仅用淡底色 + 强调色文字（单一强调，不做双重指示），
  * 圆角胶囊比整块高亮更轻盈。 */
-.app-menu .el-menu-item {
+.app-menu .menu-item {
   position: relative;
   border-radius: var(--ce-radius-md);
   margin: 2px 8px;
@@ -326,13 +332,13 @@ html[data-theme="dark"] {
     color var(--ce-dur-fast) ease;
 }
 
-.app-menu .el-menu-item.is-active {
+.app-menu .menu-item.is-active {
   background: var(--ce-accent-soft);
   color: var(--ce-accent-fg);
   font-weight: 500;
 }
 
-.app-menu .el-menu-item:hover {
+.app-menu .menu-item:hover {
   background: var(--ce-fill-hover);
   color: var(--ce-text-primary);
 }
@@ -477,4 +483,153 @@ html[data-theme="dark"] {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* 原生下拉：替代 Element Plus Select（样式与表单控件一致）。 */
+.ce-select {
+  height: 32px;
+  padding: 0 var(--ce-space-2);
+  border: 1px solid var(--ce-border);
+  border-radius: var(--ce-radius-md);
+  background-color: var(--ce-bg-surface);
+  color: var(--ce-text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.ce-select:focus-visible {
+  outline: 2px solid var(--ce-accent-fg);
+  outline-offset: 1px;
+}
+
+.ce-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* 原生开关：checkbox[role=switch]，替代 Element Plus Switch。 */
+.ce-switch {
+  appearance: none;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border-radius: var(--ce-radius-full);
+  background: var(--ce-border);
+  position: relative;
+  cursor: pointer;
+  transition: background-color var(--ce-dur-fast) ease;
+}
+
+.ce-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ce-on-accent, #fff);
+  transition: transform var(--ce-dur-fast) ease;
+}
+
+.ce-switch:checked {
+  background: var(--ce-accent-fg);
+}
+
+.ce-switch:checked::after {
+  transform: translateX(16px);
+}
+
+.ce-switch:focus-visible {
+  outline: 2px solid var(--ce-accent-fg);
+  outline-offset: 2px;
+}
+
+.ce-switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* 原生输入框 / 文本域：替代 Element Plus Input。 */
+.ce-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--ce-space-2);
+  border: 1px solid var(--ce-border);
+  border-radius: var(--ce-radius-md);
+  background: var(--ce-bg-surface);
+  color: var(--ce-text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+textarea.ce-input {
+  height: auto;
+  padding: var(--ce-space-2);
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.ce-input:focus-visible {
+  outline: 2px solid var(--ce-accent-fg);
+  outline-offset: 1px;
+}
+
+.ce-input:disabled,
+.ce-input[readonly] {
+  opacity: 0.7;
+}
+
+/* 原生表单字段：替代 Element Plus Form/FormItem。 */
+.ce-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ce-space-3);
+}
+
+.ce-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ce-space-1);
+}
+
+.ce-field__label {
+  font-size: 12px;
+  color: var(--ce-text-secondary);
+}
+
+.ce-field__error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ce-danger-fg);
+}
+
+/* 下拉菜单项：替代 Element Plus DropdownItem。 */
+.ce-menu-item {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--ce-radius-sm);
+  background: transparent;
+  color: var(--ce-text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ce-menu-item:hover {
+  background: var(--ce-fill-hover);
+}
+
+.ce-menu-item--danger {
+  color: var(--ce-danger-fg);
+}
+
+.ce-menu-item--divided {
+  margin-top: 4px;
+  border-top: 1px solid var(--ce-border);
+  border-radius: 0 0 var(--ce-radius-sm) var(--ce-radius-sm);
 }

@@ -52,13 +52,13 @@ if ($BuildOnly -and $Fast) {
   throw '-BuildOnly and -Fast are mutually exclusive.'
 }
 
-# T09: npm workspaces live at repo root (apps/windows + shared/ui). Install from
-# root so bare imports inside shared/ui/src resolve to the hoisted root
-# node_modules; previously `npm ci` ran only in apps/windows, which left
-# shared/ui sources unable to resolve vue/pinia/etc in CI.
-Invoke-Step 'npm ci' {
+# pnpm workspaces live at repo root (apps/windows + shared/ui, see
+# pnpm-workspace.yaml). Install from root so shared/ui sources resolve
+# vue/pinia/etc from the workspace store; --frozen-lockfile makes CI fail on
+# any lockfile drift instead of silently resolving new versions.
+Invoke-Step 'pnpm install (frozen lockfile)' {
   Set-Location $repoRoot
-  npm ci
+  pnpm install --frozen-lockfile
   Set-Location $repoRoot
 }
 
@@ -67,9 +67,9 @@ Invoke-Step 'npm ci' {
 # runs the same fmt/clippy/test/typecheck suite twice on every push.
 if (-not $BuildOnly) {
 
-Invoke-Step 'npm run typecheck (Vue/TS type check)' {
+Invoke-Step 'pnpm run typecheck (Vue/TS type check)' {
   Set-Location $scaff
-  npm run typecheck
+  pnpm run typecheck
   Set-Location $repoRoot
 }
 
@@ -153,21 +153,21 @@ Invoke-Step 'clashedge-ffi cross-compiles for Android (aarch64)' {
   Set-Location $repoRoot
 }
 
-Invoke-Step 'npm audit (critical only — temporary until picomatch 4.0.8)' {
+Invoke-Step 'pnpm audit (critical only — temporary until picomatch 4.0.8)' {
   Set-Location $repoRoot
-  npm audit --audit-level=critical
+  pnpm audit --audit-level critical
   Set-Location $repoRoot
 }
 
 # Design tokens: design/tokens.json is the single source. Regenerating must not change the
 # generated files, otherwise someone edited a generated file by hand or forgot to run the generator.
-Invoke-Step 'design tokens are up to date (npm run tokens)' {
+Invoke-Step 'design tokens are up to date (pnpm run tokens)' {
   $generated = @(
     (Join-Path $repoRoot 'shared\ui\src\styles\tokens.css'),
     (Join-Path $repoRoot 'apps\android\app\src\main\java\com\clashedge\android\ui\theme\Tokens.kt')
   )
   Set-Location $scaff
-  npm run tokens
+  pnpm run tokens
   Set-Location $repoRoot
   if ($LASTEXITCODE -ne 0) { return }
   # T10 卡规格：git diff --exit-code。不要用文件哈希前后比对——CI 的 Windows runner
@@ -175,7 +175,7 @@ Invoke-Step 'design tokens are up to date (npm run tokens)' {
   # 内容比较，只抓真实改动。
   git diff --exit-code -- $generated
   if ($LASTEXITCODE -ne 0) {
-    Write-Host "Generated token files changed after npm run tokens. Commit the regenerated output (do not edit tokens.css / Tokens.kt by hand)." -ForegroundColor Red
+    Write-Host "Generated token files changed after pnpm run tokens. Commit the regenerated output (do not edit tokens.css / Tokens.kt by hand)." -ForegroundColor Red
     $global:LASTEXITCODE = 1
   }
 }
@@ -183,18 +183,18 @@ Invoke-Step 'design tokens are up to date (npm run tokens)' {
 # Android strings share the same single-source contract: resources/i18n/*.yaml
 # (android: section) is the only editable source; values{,-zh}/strings.xml are
 # generated output and hand edits must be rejected by this drift check.
-Invoke-Step 'android strings are up to date (npm run i18n)' {
+Invoke-Step 'android strings are up to date (pnpm run i18n)' {
   $generated = @(
     (Join-Path $repoRoot 'apps\android\app\src\main\res\values\strings.xml'),
     (Join-Path $repoRoot 'apps\android\app\src\main\res\values-zh\strings.xml')
   )
   Set-Location $scaff
-  npm run i18n
+  pnpm run i18n
   Set-Location $repoRoot
   if ($LASTEXITCODE -ne 0) { return }
   git diff --exit-code -- $generated
   if ($LASTEXITCODE -ne 0) {
-    Write-Host "Generated strings.xml changed after npm run i18n. Commit the regenerated output (do not edit values*/strings.xml by hand)." -ForegroundColor Red
+    Write-Host "Generated strings.xml changed after pnpm run i18n. Commit the regenerated output (do not edit values*/strings.xml by hand)." -ForegroundColor Red
     $global:LASTEXITCODE = 1
   }
 }
@@ -202,17 +202,17 @@ Invoke-Step 'android strings are up to date (npm run i18n)' {
 # Product groups: shared/product.json is the single source. Regenerating must not change
 # the generated file, otherwise someone edited product-groups.ts by hand or forgot to run
 # the generator after changing product.json.
-Invoke-Step 'product groups are up to date (npm run product)' {
+Invoke-Step 'product groups are up to date (pnpm run product)' {
   $generated = @(
     (Join-Path $repoRoot 'shared\ui\src\constants\product-groups.ts')
   )
   Set-Location $scaff
-  npm run product
+  pnpm run product
   Set-Location $repoRoot
   if ($LASTEXITCODE -ne 0) { return }
   git diff --exit-code -- $generated
   if ($LASTEXITCODE -ne 0) {
-    Write-Host "Generated product-groups.ts changed after npm run product. Commit the regenerated output (do not edit product-groups.ts by hand)." -ForegroundColor Red
+    Write-Host "Generated product-groups.ts changed after pnpm run product. Commit the regenerated output (do not edit product-groups.ts by hand)." -ForegroundColor Red
     $global:LASTEXITCODE = 1
   }
 }
@@ -229,9 +229,9 @@ Invoke-Step 'no colour literals in views / components' {
   }
 }
 
-Invoke-Step 'npm test (Vitest unit + component tests)' {
+Invoke-Step 'pnpm test (Vitest unit + component tests)' {
   Set-Location $scaff
-  npm test
+  pnpm test
   Set-Location $repoRoot
 }
 
@@ -268,10 +268,10 @@ if (-not $SkipCargoAudit -and -not $Fast) {
 }
 
 if (-not $Fast) {
-  Invoke-Step 'npm run build' {
+  Invoke-Step 'pnpm run build' {
     Set-Location $scaff
-  npm run build
-  Set-Location $repoRoot
+    pnpm run build
+    Set-Location $repoRoot
   }
 }
 

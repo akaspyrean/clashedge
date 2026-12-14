@@ -61,8 +61,8 @@ describe("SettingsView accessibility", () => {
       expect(s.attributes("aria-label"), s.html()).toBeTruthy();
     }
 
-    // el-select / el-input-number 的可聚焦元素：input 必须有 aria-label
-    const named = w.findAll(".el-select input, .el-input-number input");
+    // 原生 select 的可聚焦元素同样必须有可访问名称
+    const named = w.findAll("select.ce-select");
     expect(named.length).toBeGreaterThan(4);
     for (const i of named) {
       expect(i.attributes("aria-label"), i.html()).toBeTruthy();

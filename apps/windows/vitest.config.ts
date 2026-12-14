@@ -12,6 +12,10 @@ export default defineConfig({
     alias: {
       "@": fileURLToPath(new URL("../../shared/ui/src", import.meta.url)),
     },
+    // pnpm keeps one physical copy per store entry, but a workspace package can
+    // still resolve a second instance through its own symlink. Vue must exist
+    // exactly once or render helpers (resolveComponent / inject) break.
+    dedupe: ["vue", "pinia", "vue-router", "vue-i18n"],
   },
   test: {
     environment: "jsdom",

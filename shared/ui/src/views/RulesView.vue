@@ -4,6 +4,8 @@
      - 策略颜色：DIRECT 次要、REJECT 危险、其余 accent；命中数接口不提供，故不显示该列
      - 规则集视图暂无数据来源，分段控件隐藏 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
+import CeEmpty from "@/components/ui/CeEmpty.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Search } from "@lucide/vue";
@@ -87,20 +89,20 @@ function policyClass(proxy: string): string {
       </label>
     </div>
 
-    <el-empty
+    <CeEmpty
       v-if="!core.status.running"
       class="rules-empty"
       :description="$t('rules.core_not_running')"
     >
       <p class="hint">{{ $t("rules.core_not_running_hint") }}</p>
-    </el-empty>
-    <el-empty v-else-if="failed" class="rules-empty" :description="$t('rules.load_failed')" />
-    <el-empty
+    </CeEmpty>
+    <CeEmpty v-else-if="failed" class="rules-empty" :description="$t('rules.load_failed')" />
+    <CeEmpty
       v-else-if="!loading && rules.length === 0"
       class="rules-empty"
       :description="$t('rules.empty')"
     />
-    <el-empty v-else-if="filtered.length === 0 && !loading" class="rules-empty" :description="$t('rules.no_match')" />
+    <CeEmpty v-else-if="filtered.length === 0 && !loading" class="rules-empty" :description="$t('rules.no_match')" />
 
     <section v-else class="ce-card rules-card" :aria-label="$t('rules.list_label')" :aria-busy="loading">
       <div class="row head" role="row">
@@ -120,9 +122,9 @@ function policyClass(proxy: string): string {
       <div v-if="pageCount > 1" class="pager">
         <span class="range">{{ $t("rules.page_range", range) }}</span>
         <span class="pager-actions">
-          <el-button size="small" :disabled="page <= 1" @click="page--">{{ $t("rules.page_prev") }}</el-button>
+          <CeButton size="small" :disabled="page <= 1" @click="page--">{{ $t("rules.page_prev") }}</CeButton>
           <span class="page-no">{{ page }} / {{ pageCount }}</span>
-          <el-button size="small" :disabled="page >= pageCount" @click="page++">{{ $t("rules.page_next") }}</el-button>
+          <CeButton size="small" :disabled="page >= pageCount" @click="page++">{{ $t("rules.page_next") }}</CeButton>
         </span>
       </div>
     </section>

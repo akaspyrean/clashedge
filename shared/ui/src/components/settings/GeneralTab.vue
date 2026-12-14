@@ -1,6 +1,7 @@
 <!-- 设置 · 常规：应用本身的高频偏好（语言 / 主题 / 自启动 / 自动更新订阅 / 数据目录）。
      网络与代理行为在「代理」，应用更新在「关于」，低频技术项在「高级」。 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { ClashConfig } from "@/api/config";
@@ -45,15 +46,16 @@ const onOpenDataDir = () => dataDir.run(() => appStore.openDataDir());
   <PrefList>
     <PrefRow :title="t('settings.language')">
       <template #default="{ label }">
-        <el-select
-          :model-value="cfg.locale"
-          :aria-label="label"
-          :disabled="locale.busy.value"
-          style="width: 160px"
-          @change="onLocale"
-        >
-          <el-option v-for="loc in appStore.locales" :key="loc" :label="localeLabel(loc)" :value="loc" />
-        </el-select>
+        <select
+        :value="cfg.locale"
+        class="ce-select"
+        :aria-label="label"
+        :disabled="locale.busy.value"
+        style="width: 160px"
+        @change="onLocale(($event.target as HTMLSelectElement).value)"
+      >
+        <option v-for="loc in appStore.locales" :key="loc" :value="loc">{{ localeLabel(loc) }}</option>
+      </select>
       </template>
     </PrefRow>
 
@@ -65,23 +67,18 @@ const onOpenDataDir = () => dataDir.run(() => appStore.openDataDir());
 
     <PrefRow :title="t('settings.autostart')" :hint="t('settings.silent_autostart')">
       <template #default="{ label }">
-        <el-switch
-          :model-value="appStore.autostart"
-          :aria-label="label"
-          :loading="autostart.busy.value"
-          @change="onAutostart"
-        />
+        <input type="checkbox" role="switch" class="ce-switch" :checked="appStore.autostart" :aria-label="label" :disabled="autostart.busy.value" @change="onAutostart(($event.target as HTMLInputElement).checked)" />
       </template>
     </PrefRow>
 
     <PrefRow :title="t('general.auto_update_subscription')" :hint="t('general.auto_update_subscription_hint')">
       <template #default="{ label }">
-        <el-switch v-model="cfg['auto-update-subscription']" :aria-label="label" />
+        <input type="checkbox" role="switch" class="ce-switch" v-model="cfg['auto-update-subscription']" :aria-label="label" />
       </template>
     </PrefRow>
 
     <PrefRow :title="t('settings.data_dir')">
-      <el-button @click="onOpenDataDir">{{ t("settings.open_data_dir") }}</el-button>
+      <CeButton @click="onOpenDataDir">{{ t("settings.open_data_dir") }}</CeButton>
     </PrefRow>
   </PrefList>
 </template>

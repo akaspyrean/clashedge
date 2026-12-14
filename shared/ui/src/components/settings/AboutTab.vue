@@ -1,5 +1,6 @@
 <!-- 设置 · 关于：版本信息、应用更新（签名清单 → 下载校验暂存 → 启动器安装，仅内置公钥的构建显示）。 -->
 <script setup lang="ts">
+import CeButton from "@/components/ui/CeButton.vue";
 import { onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -107,22 +108,22 @@ onUnmounted(() => unlisten?.());
           · {{ t("about.update_staged", { version: update.staged.version }) }}
         </div>
       </template>
-      <el-button :loading="update.checking" @click="onCheck(false)">
+      <CeButton :loading="update.checking" @click="onCheck(false)">
         {{ update.checking ? t("about.checking") : t("about.check_now") }}
-      </el-button>
-      <el-button
+      </CeButton>
+      <CeButton
         v-if="update.availableVersion && !update.staged"
         :loading="update.downloading"
         @click="onDownload"
       >
         {{ update.downloading ? t("about.downloading") : t("about.download_btn") }}
-      </el-button>
-      <el-button v-if="update.staged" @click="onRestartApply">
+      </CeButton>
+      <CeButton v-if="update.staged" @click="onRestartApply">
         {{ t("about.restart_apply") }}
-      </el-button>
-      <el-button v-if="update.staged" plain :loading="discarding.busy.value" @click="onDiscard">
+      </CeButton>
+      <CeButton v-if="update.staged" plain :loading="discarding.busy.value" @click="onDiscard">
         {{ t("about.discard_staged") }}
-      </el-button>
+      </CeButton>
     </PrefRow>
     <!-- Core updates use the same signed trust root, but a separate release channel. -->
     <PrefRow
@@ -142,16 +143,16 @@ onUnmounted(() => unlisten?.());
           · {{ t("about.core_update_restart_hint") }}
         </div>
       </template>
-      <el-button :loading="coreUpdate.checking" @click="onCheckCore">
+      <CeButton :loading="coreUpdate.checking" @click="onCheckCore">
         {{ coreUpdate.checking ? t("about.checking") : t("about.check_now") }}
-      </el-button>
-      <el-button
+      </CeButton>
+      <CeButton
         v-if="coreUpdate.availableVersion && !coreUpdate.staged"
         :loading="coreUpdate.downloading"
         @click="onDownloadCore"
       >
         {{ coreUpdate.downloading ? t("about.downloading") : t("about.download_btn") }}
-      </el-button>
+      </CeButton>
     </PrefRow>
   </PrefList>
 </template>

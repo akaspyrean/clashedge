@@ -19,15 +19,15 @@ import {
   Copy,
   X,
 } from "@lucide/vue";
-import { ElMessage } from "element-plus";
-import zhCn from "element-plus/es/locale/lang/zh-cn";
-import en from "element-plus/es/locale/lang/en";
+import { toast } from "@/composables/useToast";
 import { useAppStore } from "@/stores/app";
 import { useConfigStore } from "@/stores/config";
 import { useCoreStore } from "@/stores/core";
 import { utilApi } from "@/api/util";
 import DegradedBanner from "@/components/DegradedBanner.vue";
 import StatusBanner from "@/components/StatusBanner.vue";
+import CeConfirmDialog from "@/components/ui/CeConfirmDialog.vue";
+import CeToast from "@/components/ui/CeToast.vue";
 import { getTheme, setTheme } from "./theme";
 
 const appStore = useAppStore();
@@ -85,9 +85,6 @@ onUnmounted(() => {
   narrowMql.removeEventListener("change", onNarrowChange);
 });
 
-const elLocale = computed(() =>
-  (configStore.locale ?? "zh-CN").startsWith("zh") ? zhCn : en
-);
 
 // 核心错误状态（如端口被占用导致代理监听失败）：顶部横幅展示真实原因，
 // 避免「界面看似运行、实际代理端口已死」的假象。
@@ -169,7 +166,7 @@ async function onClose() {
   // 首次点击提示用户应用仍在托盘运行，避免误以为已退出。
   if (!closeHintShown) {
     closeHintShown = true;
-    ElMessage.info(t("titlebar.minimized_to_tray"));
+    toast.info(t("titlebar.minimized_to_tray"));
   }
   try {
     await win.close();
@@ -188,7 +185,7 @@ function onNarrowChange(e: MediaQueryListEvent) {
 </script>
 
 <template>
-  <el-config-provider :locale="elLocale">
+
     <div class="frame">
       <button type="button" class="skip-link" @click="focusMain">{{ $t("a11y.skip_to_content") }}</button>
       <header class="titlebar">
@@ -227,30 +224,31 @@ function onNarrowChange(e: MediaQueryListEvent) {
         </div>
       </header>
 
-      <el-container class="app-shell">
-        <el-aside :width="isNarrow ? '64px' : '184px'" class="app-aside" :class="{ narrow: isNarrow }">
-          <nav :aria-label="$t('a11y.main_navigation')">
-          <el-menu :default-active="route.path" router class="app-menu">
-            <el-menu-item
+      <div class="app-shell">
+        <aside class="app-aside" :class="{ narrow: isNarrow }" :style="{ width: isNarrow ? '64px' : '184px' }">
+          <nav class="app-menu" :aria-label="$t('a11y.main_navigation')">
+            <router-link
               v-for="item in menuItems"
               :key="item.path"
-              :index="item.path"
+              :to="item.path"
+              class="menu-item"
+              :class="{ 'is-active': route.path === item.path }"
               :title="$t(item.key)"
             >
-              <el-icon><component :is="item.icon" :size="20" :stroke-width="1.75" /></el-icon>
+              <component :is="item.icon" :size="20" :stroke-width="1.75" />
               <span class="menu-label">{{ $t(item.key) }}</span>
-            </el-menu-item>
-          </el-menu>
+            </router-link>
           </nav>
-        </el-aside>
-        <el-main id="main-content" ref="mainEl" class="app-main" tabindex="-1">
+        </aside>
+        <main id="main-content" ref="mainEl" class="app-main" tabindex="-1">
           <DegradedBanner />
           <StatusBanner v-if="coreError" :title="coreError" type="error" />
           <router-view />
-        </el-main>
-      </el-container>
+        </main>
+      </div>
     </div>
-  </el-config-provider>
+    <CeConfirmDialog />
+    <CeToast />
 </template>
 
 <style scoped>
@@ -330,13 +328,11 @@ function onNarrowChange(e: MediaQueryListEvent) {
   outline-offset: -2px;
 }
 
-/* 响应式：窗口 < 750px（matchMedia）时侧栏收为 icon-only，
-   文字语义保留在 el-menu-item 的 title 提示上。 */
-.app-aside.narrow :deep(.menu-label) {
+.app-aside.narrow .menu-label {
   display: none;
 }
 
-.app-aside.narrow :deep(.app-menu .el-menu-item) {
+.app-aside.narrow .app-menu .menu-item {
   justify-content: center;
   padding: 0 !important;
 }

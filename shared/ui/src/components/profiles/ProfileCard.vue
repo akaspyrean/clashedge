@@ -4,6 +4,8 @@
      订阅地址经 maskUrl 脱敏（只露 host），单行省略随卡片宽度自适应。
      只发事件，不碰 store——业务由 ProfilesView 编排。 -->
 <script setup lang="ts">
+import CeDropdown from "@/components/ui/CeDropdown.vue";
+import CeButton from "@/components/ui/CeButton.vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { MoreHorizontal } from "@lucide/vue";
@@ -84,16 +86,16 @@ function onPrimary() {
       <h3 class="name" :title="profile.name">{{ profile.name }}</h3>
       <span v-for="tag in tags" :key="tag.text" class="tag" :class="`tag-${tag.tone}`" :title="tag.tone === 'danger' && errorMessage ? errorMessage : undefined">{{ tag.text }}</span>
       <div class="actions">
-        <el-button
+        <CeButton
           size="small"
           :loading="primary.kind === 'refresh' && busy"
           :aria-label="`${primary.label}: ${profile.name}`"
           @click="onPrimary"
         >
           {{ primary.label }}
-        </el-button>
-        <el-dropdown trigger="click">
-          <el-button
+        </CeButton>
+        <CeDropdown>
+          <CeButton
             size="small"
             class="card-more-btn"
             :title="t('profiles.more')"
@@ -101,22 +103,20 @@ function onPrimary() {
             aria-haspopup="menu"
           >
             <MoreHorizontal :size="16" :stroke-width="1.75" aria-hidden="true" />
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-if="profile.url && primary.kind !== 'refresh'" @click="emit('refresh')">
+          </CeButton>
+          <template #menu>
+            <button type="button" role="menuitem" class="ce-menu-item" v-if="profile.url && primary.kind !== 'refresh'" @click="emit('refresh')">
                 {{ t("profiles.update") }}
-              </el-dropdown-item>
-              <el-dropdown-item @click="emit('rename')">{{ t("profiles.rename") }}</el-dropdown-item>
-              <el-dropdown-item v-if="primary.kind !== 'edit'" @click="emit('edit')">{{ t("profiles.raw_edit") }}</el-dropdown-item>
-              <el-dropdown-item v-if="profile.url" @click="emit('ua')">{{ t("profiles.subscribe_ua") }}</el-dropdown-item>
-              <el-dropdown-item @click="emit('export')">{{ t("profiles.export") }}</el-dropdown-item>
-              <el-dropdown-item divided class="danger-item" @click="emit('delete')">
+              </button>
+              <button type="button" role="menuitem" class="ce-menu-item" @click="emit('rename')">{{ t("profiles.rename") }}</button>
+              <button type="button" role="menuitem" class="ce-menu-item" v-if="primary.kind !== 'edit'" @click="emit('edit')">{{ t("profiles.raw_edit") }}</button>
+              <button type="button" role="menuitem" class="ce-menu-item" v-if="profile.url" @click="emit('ua')">{{ t("profiles.subscribe_ua") }}</button>
+              <button type="button" role="menuitem" class="ce-menu-item" @click="emit('export')">{{ t("profiles.export") }}</button>
+              <button type="button" role="menuitem" class="ce-menu-item ce-menu-item--divided ce-menu-item--danger" @click="emit('delete')">
                 {{ t("profiles.delete") }}
-              </el-dropdown-item>
-            </el-dropdown-menu>
+              </button>
           </template>
-        </el-dropdown>
+        </CeDropdown>
       </div>
     </header>
 

@@ -23,7 +23,7 @@ const systemProxy = useAction();
 // mihomo 官方模板仅这三值；script 是 Clash Premium 遗留，后端会拒绝。
 const proxyModes = ["rule", "global", "direct"];
 
-const lanAdvancedOpen = ref<string[]>([]);
+const lanAdvancedOpen = ref(false);
 
 /** 局域网 CIDR 白名单：输入框逗号/换行分隔文本 <-> string[]。 */
 const lanAllowedIpsText = computed({
@@ -60,76 +60,80 @@ async function onAllowLan(val: boolean | string | number) {
   <PrefList>
     <PrefRow :title="t('general.proxy_mode')" :hint="t('general.proxy_mode_hint')">
       <template #default="{ label }">
-        <el-select
-          :model-value="cfg.mode"
-          :aria-label="label"
-          :disabled="mode.busy.value"
-          style="width: 160px"
-          @change="onMode"
-        >
-          <el-option v-for="m in proxyModes" :key="m" :label="t('tray.mode_' + m)" :value="m" />
-        </el-select>
+        <select
+        :value="cfg.mode"
+        class="ce-select"
+        :aria-label="label"
+        :disabled="mode.busy.value"
+        style="width: 160px"
+        @change="onMode(($event.target as HTMLSelectElement).value)"
+      >
+        <option v-for="m in proxyModes" :key="m" :value="m">{{ t("tray.mode_" + m) }}</option>
+      </select>
       </template>
     </PrefRow>
 
     <PrefRow :title="t('general.system_proxy')" :hint="t('dashboard.system_proxy_hint')">
       <template #default="{ label }">
-        <el-switch
-          :model-value="cfg['system-proxy']"
-          :aria-label="label"
-          :loading="systemProxy.busy.value"
-          @change="onSystemProxy"
-        />
+        <input type="checkbox" role="switch" class="ce-switch" :checked="cfg['system-proxy']" :aria-label="label" :disabled="systemProxy.busy.value" @change="onSystemProxy(($event.target as HTMLInputElement).checked)" />
       </template>
     </PrefRow>
 
     <PrefRow :title="t('general.mixed_port')">
       <template #default="{ label }">
-        <el-input-number v-model="cfg['mixed-port']" :aria-label="label" :min="1" :max="65535" />
+        <input
+          class="ce-input"
+          :value="String(cfg['mixed-port'])"
+          type="number"
+          min="1"
+          max="65535"
+          :aria-label="label"
+          @input="cfg['mixed-port'] = Number(($event.target as HTMLInputElement).value) || 1"
+        />
       </template>
     </PrefRow>
 
     <PrefRow :title="t('general.allow_lan')">
       <template #default="{ label }">
-        <el-switch :model-value="cfg['allow-lan']" :aria-label="label" @change="onAllowLan" />
+        <input type="checkbox" role="switch" class="ce-switch" :checked="cfg['allow-lan']" :aria-label="label" @change="onAllowLan(($event.target as HTMLInputElement).checked)" />
       </template>
     </PrefRow>
 
     <!-- 高级限制：仅局域网连接开启时才显示 / 可设置 -->
-    <el-collapse v-if="cfg['allow-lan']" v-model="lanAdvancedOpen" class="lan-advanced">
-      <el-collapse-item :title="t('general.lan_advanced')" name="lan">
+    <details v-if="cfg['allow-lan']" class="lan-advanced" :open="lanAdvancedOpen" @toggle="lanAdvancedOpen = ($event.target as HTMLDetailsElement).open">
+      <summary>{{ t("general.lan_advanced") }}</summary>
         <div class="sub-row">
           <label class="sub-label" for="lan-bind-address">{{ t("general.bind_address") }}</label>
-          <el-input
+          <input
             id="lan-bind-address"
             v-model="cfg['bind-address']"
+            class="ce-input"
             :placeholder="t('general.bind_address_placeholder')"
-            clearable
           />
         </div>
         <div class="sub-row">
           <label class="sub-label" for="lan-allowed-ips">{{ t("general.lan_allowed_ips") }}</label>
-          <el-input
+          <textarea
             id="lan-allowed-ips"
             v-model="lanAllowedIpsText"
-            type="textarea"
-            :rows="2"
+            rows="2"
+            class="ce-input"
             :aria-invalid="lanAllowedIpsWarning ? 'true' : undefined"
             :placeholder="t('general.lan_allowed_ips_placeholder')"
-          />
+          ></textarea>
           <span v-if="lanAllowedIpsWarning" class="lan-ips-warning" role="alert">
             {{ lanAllowedIpsWarning }}
           </span>
         </div>
-      </el-collapse-item>
-    </el-collapse>
+      </details>
+    
 
     <PrefRow :title="t('general.ipv6')">
-      <template #default="{ label }"><el-switch v-model="cfg.ipv6" :aria-label="label" /></template>
+      <template #default="{ label }"><input type="checkbox" role="switch" class="ce-switch" v-model="cfg.ipv6" :aria-label="label" /></template>
     </PrefRow>
 
     <PrefRow :title="t('general.sniffer')" :hint="t('general.sniffer_hint')">
-      <template #default="{ label }"><el-switch v-model="cfg.sniffer" :aria-label="label" /></template>
+      <template #default="{ label }"><input type="checkbox" role="switch" class="ce-switch" v-model="cfg.sniffer" :aria-label="label" /></template>
     </PrefRow>
   </PrefList>
 </template>

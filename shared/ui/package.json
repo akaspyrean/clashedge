@@ -4,7 +4,6 @@
   "type": "module",
   "dependencies": {
     "@tauri-apps/api": "^2",
-    "element-plus": "^2.14.9",
     "@lucide/vue": "^1.91.0",
     "pinia": "^4.1.0",
     "vue": "^3.5.46",

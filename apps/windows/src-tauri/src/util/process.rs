@@ -184,19 +184,28 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+/// Non-Windows fallbacks: process inspection uses platform APIs that are not
+/// implemented for macOS/Linux yet. Reads report "unknown" honestly; killing
+/// refuses with an explicit error instead of pretending success.
+#[cfg(not(windows))]
 mod imp {
     use super::*;
-    pub fn image_path(_pid: u32) -> Option<PathBuf> {
+
+    pub(super) fn image_path(_pid: u32) -> Option<std::path::PathBuf> {
         None
     }
-    pub fn identity(_pid: u32) -> Option<ProcessIdentity> {
+
+    pub(super) fn identity(_pid: u32) -> Option<ProcessIdentity> {
         None
     }
-    pub fn terminate_owned(_pid: u32, _expected: &Path, _wait_ms: u32) -> Result<bool> {
-        Ok(false)
+
+    pub(super) fn terminate_owned(_pid: u32, _expected: &Path, _wait_ms: u32) -> Result<bool> {
+        Err(crate::util::error::Error::Other(
+            "process termination is not implemented on this platform".to_string(),
+        ))
     }
-    pub fn port_owner_pid(_port: u16) -> Option<u32> {
+
+    pub(super) fn port_owner_pid(_port: u16) -> Option<u32> {
         None
     }
 }
@@ -297,10 +306,7 @@ mod tests {
     fn terminate_refuses_foreign_image() {
         // 对自身 PID 声称另一个映像路径：必须拒绝（Err），且当前进程仍存活。
         let r = terminate_owned(std::process::id(), Path::new(r"C:\not\me.exe"), 10);
-        #[cfg(target_os = "windows")]
         assert!(r.is_err());
-        #[cfg(not(target_os = "windows"))]
-        assert!(matches!(r, Ok(false)));
     }
 
     #[test]

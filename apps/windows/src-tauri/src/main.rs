@@ -680,6 +680,7 @@ const WEBVIEW_DESTROY_DELAY: std::time::Duration = std::time::Duration::from_sec
 /// Windows 系统主题探测：读取 AppsUseLightTheme（HKCU\...\Themes\Personalize）。
 /// 键不存在（旧版 Windows）或读取失败按浅色处理。
 /// 仅用于选定窗口初始原生底色：浅色系统下若固定深色底，首帧会有一瞬深色闪屏。
+#[cfg(windows)]
 fn system_prefers_light_theme() -> bool {
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
@@ -688,6 +689,13 @@ fn system_prefers_light_theme() -> bool {
         .and_then(|k| k.get_value::<u32, _>("AppsUseLightTheme"))
         .map(|v| v != 0)
         .unwrap_or(true)
+}
+
+/// Non-Windows: Tauri lets the platform report the native theme, so assume the
+/// light default here (same as a missing registry key on Windows).
+#[cfg(not(windows))]
+fn system_prefers_light_theme() -> bool {
+    true
 }
 
 /// Tauri 2 仅在 WebviewWindowBuilder 上提供 on_navigation，因此主窗口通过 Builder

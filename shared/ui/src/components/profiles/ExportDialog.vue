@@ -38,16 +38,14 @@ async function submit() {
     :submit-disabled="!target"
     @submit="submit"
   >
-    <el-form label-position="top" @submit.prevent>
-      <el-form-item :label="t('profiles.name')">
-        <el-select v-model="target" style="width: 100%">
-          <el-option v-for="p in profiles.profiles" :key="p.name" :label="p.name" :value="p.name" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('profiles.content')">
-        <el-input v-model="content" type="textarea" :rows="10" readonly class="mono" />
-      </el-form-item>
-    </el-form>
+    <form class="ce-form" @submit.prevent>
+      <label class="ce-field"><span class="ce-field__label">{{ t('profiles.name') }}</span>
+        <select v-model="target" class="ce-select" style="width: 100%"><option v-for="p in profiles.profiles" :key="p.name" :value="p.name">{{ p.name }}</option></select>
+      </label>
+      <label class="ce-field"><span class="ce-field__label">{{ t('profiles.content') }}</span>
+        <textarea v-model="content" rows="10" readonly class="mono ce-input"></textarea>
+      </label>
+    </form>
   </FormDialog>
 </template>
 

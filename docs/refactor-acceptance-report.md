@@ -46,7 +46,7 @@
 | Windows | ✅ | ✅ `cargo test -p clash-edge` 全绿 | ✅ 单元/集成测试真实执行 |
 | Android | ✅ 核心迁移完成 | ⚠️ Rust 侧 `aarch64-linux-android` check 通过；Kotlin/Gradle 未在本机编译（无 JDK/SDK），由 CI 执行 | ❌ 未验证 |
 | iOS | ✅ 脚手架 | ✅ Rust 核心 `cargo check --target aarch64-apple-ios` 通过（本机交叉检查，CI 另有 macOS job）；Swift/Xcode 工程未编译 | ❌ 未验证 |
-| macOS / Linux | 未实现 | — | — |
+| macOS / Linux | ✅ 同一 Tauri 工程 | ✅ CI `desktop-cross`：macos-latest 2m8s、ubuntu-latest 1m37s 通过（PR #188） | ❌ 未在真实设备运行 |
 
 ## 构建及发布结果
 
