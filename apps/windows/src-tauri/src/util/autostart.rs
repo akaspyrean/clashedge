@@ -15,19 +15,26 @@
 //! 里禁用后再由本程序启用会失效。
 
 use crate::util::error::{Error, Result};
+#[cfg(windows)]
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(windows)]
+use std::path::Path;
 use winreg::enums::*;
 use winreg::RegKey;
 
 /// Run 键路径：开机自启列表
+#[cfg(windows)]
 const RUN_KEY_PATH: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// StartupApproved 键路径：任务管理器「启用」开关实际存储处
+#[cfg(windows)]
 const APPROVED_KEY_PATH: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 /// 自启注册表值名
+#[cfg(windows)]
 const VALUE_NAME: &str = "ClashEdge";
 /// 自启命令行参数（根启动器转发给内层 exe，内层据此静默驻托盘）
+#[cfg(windows)]
 const AUTOSTART_ARG: &str = "--clash-edge-autostart";
 
 /// 解析注册表 Run 键的自启值，提取可执行文件路径。
@@ -62,6 +69,7 @@ pub fn parse_launcher_path(value: &std::ffi::OsStr) -> Option<PathBuf> {
 
 /// 判断两个路径是否指向同一文件（大小写不敏感比较，Windows 下 canonicalize 可能
 /// 失败，因此先比较字符串上，若相同再尝试 canonicalize）。
+#[cfg(windows)]
 fn paths_equal(a: &Path, b: &Path) -> bool {
     if a.to_string_lossy()
         .eq_ignore_ascii_case(&b.to_string_lossy())
@@ -81,6 +89,7 @@ fn paths_equal(a: &Path, b: &Path) -> bool {
 /// 不一致（大小写不敏感），则重写为当前 exe 路径，保证开机自启指向正确。
 ///
 /// 非便携模式下本函数不执行任何操作（返回 Ok(())）。
+#[cfg(windows)]
 pub fn repair_autostart() -> Result<()> {
     use crate::util::paths;
     if !paths::is_portable_mode() {
@@ -138,6 +147,7 @@ pub fn repair_autostart() -> Result<()> {
 ///   会误判数据目录。
 /// - 原生便携布局（`App/portable.dat`，exe 自身就是应用本体）：返回 exe 自身。
 /// - 非便携模式：返回 exe 自身。
+#[cfg(windows)]
 fn root_launcher_path() -> PathBuf {
     use crate::util::paths;
     if let Some(root) = paths::portable_root() {
@@ -152,6 +162,7 @@ fn root_launcher_path() -> PathBuf {
 /// 读取启动批准状态。
 /// 返回 `None` 表示没有 StartupApproved 记录（视为未受覆盖）。
 /// 返回 `Some(true)` = 已批准（首字节 0x02）；`Some(false)` = 被用户禁用（0x03）。
+#[cfg(windows)]
 fn approved_state() -> Option<bool> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let approved = hkcu
@@ -168,6 +179,7 @@ fn approved_state() -> Option<bool> {
 /// 1. Run 键下存在 `ClashEdge` 值；
 /// 2. 该值包含自启参数 `--clash-edge-autostart`（指向根启动器，而不是裸内层 exe）；
 /// 3. 未被 StartupApproved 标记为禁用。
+#[cfg(windows)]
 pub fn get_autostart() -> Result<bool> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let run = match hkcu.open_subkey_with_flags(RUN_KEY_PATH, KEY_READ) {
@@ -193,6 +205,7 @@ pub fn get_autostart() -> Result<bool> {
 }
 
 /// 写入 StartupApproved 状态（12 字节 REG_BINARY，首字节 0x02 启用 / 0x03 禁用）。
+#[cfg(windows)]
 fn set_approved_state(enable: bool) -> Result<()> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     // StartupApproved\Run 键由 Windows 创建；可能不存在，需先确保
@@ -212,6 +225,7 @@ fn set_approved_state(enable: bool) -> Result<()> {
 /// 启用：写 Run 键 `"<root>\ClashEdge.exe" --clash-edge-autostart`，并写
 /// StartupApproved=启用，避免任务管理器的旧禁用状态覆盖。
 /// 禁用：删除 Run 值，并把 StartupApproved 置为禁用。
+#[cfg(windows)]
 pub fn set_autostart(enable: bool) -> Result<()> {
     let launcher = root_launcher_path();
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
@@ -239,6 +253,7 @@ pub fn set_autostart(enable: bool) -> Result<()> {
 /// 读 `HKCU\...\Themes\Personalize\AppsUseLightTheme` DWORD：1=浅色，0=深色。
 /// 读不到时返回 `false`（深色任务栏上深色图标反而看不清，这里返回浅色/深色的
 /// 配对由调用方决定；缺省视为深色，最稳妥）。实际语义：返回 true 表示「任务栏是浅色」。
+#[cfg(windows)]
 pub fn is_light_taskbar() -> bool {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let key = hkcu
@@ -325,4 +340,31 @@ mod tests {
         assert_eq!(launcher_path(""), None);
         assert_eq!(launcher_path("   "), None);
     }
+}
+// ── Non-Windows fallbacks ──────────────────────────────────────────────────
+// Autostart is a Windows registry feature. Other platforms use their own
+// launch agents (macOS) or desktop entries (Linux); until those adapters are
+// implemented the capability reports an explicit error instead of a fake
+// success. Reads return the honest "not enabled" value.
+
+#[cfg(not(windows))]
+pub fn repair_autostart() -> Result<()> {
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn get_autostart() -> Result<bool> {
+    Ok(false)
+}
+
+#[cfg(not(windows))]
+pub fn set_autostart(_enable: bool) -> Result<()> {
+    Err(Error::Other(
+        "autostart is not implemented on this platform".to_string(),
+    ))
+}
+
+#[cfg(not(windows))]
+pub fn is_light_taskbar() -> bool {
+    false
 }
