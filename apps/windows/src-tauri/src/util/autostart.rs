@@ -17,10 +17,12 @@
 use crate::util::error::{Error, Result};
 #[cfg(windows)]
 use std::ffi::OsString;
-use std::path::PathBuf;
 #[cfg(windows)]
 use std::path::Path;
+use std::path::PathBuf;
+#[cfg(windows)]
 use winreg::enums::*;
+#[cfg(windows)]
 use winreg::RegKey;
 
 /// Run 键路径：开机自启列表
@@ -321,6 +323,7 @@ mod tests {
     }
 
     /// 回归：Run 键下不存在的值读取必须是 NotFound（get_autostart 据此返回 Ok(false)）。
+    #[cfg(windows)]
     #[test]
     fn missing_run_value_reports_not_found() {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);

@@ -23,12 +23,9 @@ import {
   ElEmpty,
   ElForm,
   ElFormItem,
-  ElIcon,
   ElInput,
   ElInputNumber,
   ElMain,
-  ElMenu,
-  ElMenuItem,
   ElOption,
   ElSelect,
   ElSwitch,
@@ -49,12 +46,9 @@ import "element-plus/es/components/dropdown-menu/style/css";
 import "element-plus/es/components/empty/style/css";
 import "element-plus/es/components/form/style/css";
 import "element-plus/es/components/form-item/style/css";
-import "element-plus/es/components/icon/style/css";
 import "element-plus/es/components/input/style/css";
 import "element-plus/es/components/input-number/style/css";
 import "element-plus/es/components/main/style/css";
-import "element-plus/es/components/menu/style/css";
-import "element-plus/es/components/menu-item/style/css";
 import "element-plus/es/components/option/style/css";
 import "element-plus/es/components/select/style/css";
 import "element-plus/es/components/switch/style/css";
@@ -78,12 +72,9 @@ const COMPONENTS: Plugin[] = [
   ElEmpty,
   ElForm,
   ElFormItem,
-  ElIcon,
   ElInput,
   ElInputNumber,
   ElMain,
-  ElMenu,
-  ElMenuItem,
   ElOption,
   ElSelect,
   ElSwitch,

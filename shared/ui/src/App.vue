@@ -229,18 +229,18 @@ function onNarrowChange(e: MediaQueryListEvent) {
 
       <el-container class="app-shell">
         <el-aside :width="isNarrow ? '64px' : '184px'" class="app-aside" :class="{ narrow: isNarrow }">
-          <nav :aria-label="$t('a11y.main_navigation')">
-          <el-menu :default-active="route.path" router class="app-menu">
-            <el-menu-item
+          <nav class="app-menu" :aria-label="$t('a11y.main_navigation')">
+            <router-link
               v-for="item in menuItems"
               :key="item.path"
-              :index="item.path"
+              :to="item.path"
+              class="menu-item"
+              :class="{ 'is-active': route.path === item.path }"
               :title="$t(item.key)"
             >
-              <el-icon><component :is="item.icon" :size="20" :stroke-width="1.75" /></el-icon>
+              <component :is="item.icon" :size="20" :stroke-width="1.75" />
               <span class="menu-label">{{ $t(item.key) }}</span>
-            </el-menu-item>
-          </el-menu>
+            </router-link>
           </nav>
         </el-aside>
         <el-main id="main-content" ref="mainEl" class="app-main" tabindex="-1">
@@ -330,13 +330,11 @@ function onNarrowChange(e: MediaQueryListEvent) {
   outline-offset: -2px;
 }
 
-/* 响应式：窗口 < 750px（matchMedia）时侧栏收为 icon-only，
-   文字语义保留在 el-menu-item 的 title 提示上。 */
-.app-aside.narrow :deep(.menu-label) {
+.app-aside.narrow .menu-label {
   display: none;
 }
 
-.app-aside.narrow :deep(.app-menu .el-menu-item) {
+.app-aside.narrow .app-menu .menu-item {
   justify-content: center;
   padding: 0 !important;
 }

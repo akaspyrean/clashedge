@@ -263,13 +263,11 @@ body {
 }
 
 .app-menu {
+  display: flex;
+  flex-direction: column;
   flex: 1;
-  border-right: none;
-  background: transparent;
-  --el-menu-bg-color: transparent;
-  --el-menu-hover-bg-color: var(--ce-fill-hover);
-  --el-menu-active-color: var(--ce-accent-fg);
-  --el-menu-text-color: var(--ce-text-secondary);
+  overflow-y: auto;
+  color: var(--ce-text-secondary);
 }
 
 .app-main {
@@ -315,7 +313,7 @@ html[data-theme="dark"] {
 
 /* 侧边栏：选中项仅用淡底色 + 强调色文字（单一强调，不做双重指示），
  * 圆角胶囊比整块高亮更轻盈。 */
-.app-menu .el-menu-item {
+.app-menu .menu-item {
   position: relative;
   border-radius: var(--ce-radius-md);
   margin: 2px 8px;
@@ -326,13 +324,13 @@ html[data-theme="dark"] {
     color var(--ce-dur-fast) ease;
 }
 
-.app-menu .el-menu-item.is-active {
+.app-menu .menu-item.is-active {
   background: var(--ce-accent-soft);
   color: var(--ce-accent-fg);
   font-weight: 500;
 }
 
-.app-menu .el-menu-item:hover {
+.app-menu .menu-item:hover {
   background: var(--ce-fill-hover);
   color: var(--ce-text-primary);
 }
