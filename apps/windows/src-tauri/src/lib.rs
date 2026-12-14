@@ -34,6 +34,12 @@ use tracing::{error, info, warn};
 // Network route fingerprint in util/route_watch.rs
 use crate::util::route_watch::network_fingerprint;
 
+/// Tray handle type: real on desktop, never constructed on mobile.
+#[cfg(desktop)]
+pub type TrayHandle = tauri::tray::TrayIcon;
+#[cfg(mobile)]
+pub type TrayHandle = ();
+
 /// 应用状态 - 需要公开以便 commands 访问
 ///
 /// 注意锁类型：
@@ -61,7 +67,7 @@ pub struct AppState {
     pub controller: crate::core::app_controller::AppController,
     pub profile_failover:
         std::sync::OnceLock<crate::core::profile_failover::ProfileFailoverManager>,
-    pub tray: std::sync::Mutex<Option<tauri::tray::TrayIcon>>,
+    pub tray: std::sync::Mutex<Option<TrayHandle>>,
     /// 日志流任务句柄（前端日志页启用/停止；std Mutex，abort 为同步调用）
     pub log_stream: std::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// 最近一次 mihomo 子进程 PID 缓存（CoreSupervisor 在每次成功 spawn
@@ -211,9 +217,11 @@ pub fn run() {
             });
 
             // 创建系统托盘（内部会把 TrayIcon 存入 AppState.tray）
+            #[cfg(desktop)]
             build_tray(app.handle())?;
 
             // 主窗口：见 create_main_window（导航锁定 / 图标 / 关闭到托盘 / 延迟销毁）。
+            #[cfg(desktop)]
             create_main_window(app.handle())?;
             // 自启动静默驻留托盘：窗口从未显示，同样按"隐藏超时"回收 WebView 内存。
             if std::env::args().any(|a| a == "--clash-edge-autostart") {
