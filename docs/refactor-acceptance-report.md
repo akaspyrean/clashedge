@@ -80,3 +80,30 @@
   性能对照；安全边界（SSRF、控制器密钥脱敏、代理所有权 journal）。
 - **未达成（外部阻塞）**：真机运行、签名发布、24 小时资源基线、
   GPL 合规结论。以上不得以 CI 构建成功替代，故本报告不宣称最终验收完成。
+
+## 最终收敛轮次（2026-12-16，基线 `a0eee88`）
+
+本轮在最新 main 上做发行收尾与残留清理，不重复已验收工作。
+
+| 领域 | 本轮实际结果 |
+| --- | --- |
+| 签名解耦 | Authenticode / Developer ID / 公证 / Apple 签名全部可选；更新签名密钥与 Android Keystore 缺失时不失败，分别退化为“无更新清单 + 手动下载”和明确标记 `-unsigned`（不宣称覆盖升级）。tag/草稿仅在全部验证通过后创建 |
+| 五平台发行 | 单一 `publish` 作业发布 Windows ZIP、Android APK/AAB、macOS DMG、Linux AppImage/DEB、iOS 未签名模拟器 app + 工程产物；iOS 构建为 best-effort，不阻塞其他平台；未签名 iOS 产物不冒充 IPA |
+| 统一校验 | 单一 `SHA256SUMS` 覆盖全部最终产物，在所有构建/签名后生成；`release-helper` 3 项新增单测通过；attestation 由硬编码清单改为 glob + 条件清单 |
+| 残留清理 | 删除 2 处 Element Plus 死 CSS 规则、2 处构建配置、4 处历史注释；剩余 `el-*` 仅为“无 Element Plus”回归断言 |
+| 文档 | 修复 1 行残缺的 `build-release.md`，更新校验与平台状态口径 |
+
+### 本轮本地实测（基线 `a0eee88` → 工作树）
+
+| 指标 | 实测 |
+| --- | --- |
+| 测试 | core 125、shell 281（+1 ignored）、tools 3（新增）、UI 195 全通过 |
+| 静态门 | typecheck / fmt / clippy(-D warnings) / tokens+product `--check` / check-ui-colors / UI build 全绿 |
+| 工作流 | YAML 解析通过；59 个 `run` 块 `bash -n` 通过 |
+| UI dist | 412 KB（与基线同量级，死规则删除无可测体积变化） |
+
+### 本轮未验证（不得宣称通过）
+
+- GitHub Actions 实跑与 GitHub Release 产物：本机无 runner 与凭据，五平台发行覆盖为“工作流已接线”，非“实测发行”。
+- 冷启动/空闲内存/空闲 CPU/后台唤醒/节点恢复耗时/连接成功率/吞吐量/发行包体积/CI 耗时：无 24h 持续运行环境，未做前后实测。
+- 真机运行、Apple 签名、长期 Android Keystore 与更新密钥配置、GPL 静态链接合规结论：真实外部阻塞，状态不变。

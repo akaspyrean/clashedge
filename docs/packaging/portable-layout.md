@@ -297,9 +297,10 @@ ClashEdge-portable-win64.zip
 ```
 
 **校验文件** (同目录)：
-- `ClashEdge-portable-win64.zip.sha256` - SHA256 哈希
-- `portable-manifest.json` - 更新清单 (含版本、文件列表、SHA256)
-- `portable-manifest.json.minisig` - minisign 签名
+- `SHA256SUMS` - 本次发行全部产物的统一 SHA256 校验清单（生成于所有构建/签名步骤之后）
+- `portable-manifest.json` / `portable-manifest.json.minisig` - 仅在配置了可信更新密钥时发布；无密钥时不提供自动更新，用户手动下载
+
+SHA256 仅用于完整性校验，不代表数字签名或发布者身份验证。
 
 ---
 

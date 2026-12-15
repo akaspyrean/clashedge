@@ -264,3 +264,20 @@
 | R10.05 | 发布 | [~] | 工作流就绪；签名/发布 [!] 缺凭据 |
 | R11.01 | 对标技术吸收 | [~] | 贯穿进行，无独立终点 |
 | R12.01-04 | 量化/基线对比/验收报告/产品验收 | [x] | `docs/benchmarks/V2_COMPARISON.md`、`docs/refactor-acceptance-report.md`；产品实机验收 [!] |
+
+---
+
+### 最终收敛轮次（2026-12-16，基线 `a0eee88`，分支 `feat/final-convergence`）
+
+> 状态口径同上；本轮只记录真实变更与本地实测，发行实跑/真机项不冒充通过。
+
+- [x] 基线核实：`origin/main` = `a0eee88`；本地旧分支 `fix/ios-cgo-directives` 的 4 个提交与其最终树完全相同（PR #235 已合入），无独有成果，已从最新 main 重新起支，不重复开发。
+- [x] P0.1 签名与发行解耦：更新公钥/签名密钥/Android Keystore 均为可选；无更新密钥时不发布清单，客户端以空公钥拒绝未验签清单并手动下载；Android 无长期 Keystore 时发布 `-unsigned` APK 且不宣称覆盖升级；tag 与草稿移至全部构建/签名/验证通过之后（修复“先建不可变 tag”的不一致）。
+- [x] P0.2 五平台发行闭环：`publish` 现统一发布 Windows ZIP、Android APK/AAB、macOS DMG、Linux AppImage/DEB、iOS 未签名模拟器 app + 工程产物；新增 `ios-build-unsigned`（best-effort，失败不阻塞其他平台）；未签名 iOS 产物不冒充 IPA。
+- [x] P2.3 统一校验：`release-helper` 新增 `sha256sums`/`verify-sha256sums` 与 3 项单测；`validate-release` 改为校验单一 `SHA256SUMS`（覆盖全部产物、拒绝不安全文件名）；移除逐产物 `.sha256` 上传；attestation 改为 glob + 条件清单。
+- [x] P1.3 Element Plus 残留清理：删除 PrefRow `.el-input`、ProfileCard `.el-dropdown-menu__item` 两处死规则，Vite element-plus 分包、Vitest element-plus inline 配置及 4 处历史注释。剩余 `el-*` 仅用于断言“无 Element Plus”的回归测试（有实际用途，保留）。
+- [x] P2.2 文档收敛：重写原本仅 1 行的 `docs/build-release.md`；`SECURITY.md` / `docs/packaging/portable-layout.md` 改为统一 SHA256SUMS 口径；`docs/index.md` 修复失效链接与过时版本表。
+- [x] 本地实测：core 125、shell 281（+1 ignored）、tools 3（新增）、UI 195 通过；typecheck / fmt / clippy / tokens/product `--check` / check-ui-colors / UI build 全绿；工作流 YAML 解析通过、59 个 run 块 `bash -n` 通过；UI dist 412 KB。
+- [~] 发行实跑：工作流变更未在 GitHub Actions 实际执行（本机无 Actions runner 与发布凭据），需一次手动 dispatch 验证五平台产物矩阵与 SHA256SUMS。
+- [ ] 真实发行版本、Release 地址与产物 SHA256：本轮未产生，不冒充实测。
+- WAITING_EXTERNAL 不变：物理设备、Apple 签名与 provisioning、长期 Android Keystore/更新密钥配置、24h 资源基线、GPL 静态链接合规法律判断。

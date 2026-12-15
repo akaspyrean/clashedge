@@ -371,8 +371,6 @@ function onNarrowChange(e: MediaQueryListEvent) {
   margin: 0;
 }
 
-/* 次级导航（连接/日志）已并入主导航 menuItems，统一 el-menu 样式。 */
-
 /* 跳转到主内容：平时移出视口，键盘聚焦时出现。 */
 .skip-link {
   position: absolute;

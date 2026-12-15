@@ -31,17 +31,26 @@ Or email: security@clashedge.local (replace with your actual address)
 
 ## Build provenance
 
-Every release artifact includes:
+Every release publishes one `SHA256SUMS` covering **all** final artifacts. It is
+generated after every build and optional signing step, so its hashes describe
+the exact files uploaded. SHA256 is an integrity checksum: it is **not** a
+digital signature and does not prove publisher identity.
 
-- SHA256 checksums (`.sha256` files)
-- Minisign signature (`.minisig` file)
-- Build provenance attestation (GitHub `attest-build-provenance`)
-- Authenticode signature (Windows binaries)
+Optional, configured independently of release maturity:
+
+- Minisign signature (`portable-manifest.json.minisig`) — only when a trusted
+  update key exists. Without it no update manifest is published; clients refuse
+  unverified manifests and users update by manual download.
+- Authenticode signature (Windows binaries) — skipped without a certificate.
+- macOS Ad-hoc signing — applied as required by the platform toolchain.
+- Android signing — only with a persistent release keystore; unsigned APKs keep
+  the `-unsigned` name and claim no overwrite-upgrade capability.
+- Build provenance attestation (GitHub `attest-build-provenance`).
 
 Verify a downloaded release:
 
 ```powershell
-# Check SHA256
+# Compute the hash and compare with the matching line in SHA256SUMS
 Get-FileHash ClashEdge-portable-win64.zip -Algorithm SHA256
-# Compare with ClashEdge-portable-win64.zip.sha256
+Get-Content SHA256SUMS
 ```

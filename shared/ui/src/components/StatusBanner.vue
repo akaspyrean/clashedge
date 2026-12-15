@@ -1,6 +1,5 @@
 <!-- src/components/StatusBanner.vue - 页面顶部横幅（核心错误 / 配置降级等）统一外观。
-     role="alert"：读屏器会立即朗读。
-     原生实现替代 el-alert：同样的语义与外观，不引入整个组件库依赖。 -->
+     role="alert"：读屏器会立即朗读。 -->
 <script setup lang="ts">
 defineProps<{
   title: string;

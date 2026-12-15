@@ -89,7 +89,7 @@ function onKeydown(e: KeyboardEvent, i: number) {
 }
 
 .ce-segmented__item {
-  /* 26 + 上下 padding 3×2 = 32 = --ce-control-h：与同排 el-button 等高对齐 */
+  /* 26 + 上下 padding 3×2 = 32 = --ce-control-h：与同排控件等高对齐 */
   height: 26px;
   padding: 0 var(--ce-space-3);
   border: 0;

@@ -290,10 +290,6 @@ function onPrimary() {
   margin-left: auto;
 }
 
-.actions .el-button + .el-button {
-  margin-left: 0;
-}
-
 .card-more-btn {
   padding: 0 var(--ce-space-2);
 }
@@ -323,10 +319,5 @@ function onPrimary() {
   margin-left: var(--ce-space-1);
   opacity: 0.8;
   cursor: help;
-}
-
-/* 下拉菜单被 teleport 到 body，scoped 选择器够不到：删除项语义红但不使用实心底。 */
-.el-dropdown-menu__item.danger-item {
-  color: var(--ce-danger-fg);
 }
 </style>
