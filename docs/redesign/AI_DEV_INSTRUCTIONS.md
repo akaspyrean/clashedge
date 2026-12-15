@@ -1,5 +1,10 @@
-# ClashEdge UI 重构 · AI 开发指令（Clear Edge v2）
+# ClashEdge UI 重构 · AI 开发指令（历史简报）
 
+> 状态说明：本文件是 Clear Edge v2 时期的任务简报，其中关于 Element Plus、
+> Compose UI、`Tokens.kt` 与旧目录结构的内容已经过时。当前设计系统与 Token
+> 工作流以 [`docs/design-system.md`](../design-system.md) 为准；共享组件位于
+> `shared/ui/src`。
+>
 > 给 AI 编码代理（Claude Code / Codex / Cursor 等）执行的开发说明。
 > 一次只执行**一张任务卡**，每张卡对应一个独立 PR。
 > 设计画布（人类评审用，代理不需要访问）：https://claude.ai/artifact/DfCrSvmWdyqQGC4q8TnHKS

@@ -16,6 +16,7 @@
 mod commands;
 mod config;
 mod core;
+mod design_tokens;
 mod geodata;
 mod i18n;
 #[cfg(mobile)]
@@ -588,6 +589,7 @@ pub fn run() {
             crate::commands::util::get_autostart,
             crate::commands::util::set_autostart,
             crate::commands::util::get_supported_locales,
+            crate::commands::util::set_window_background,
             crate::commands::util::set_locale,
             crate::commands::util::get_i18n_messages,
             // Portable Updater commands
@@ -787,16 +789,23 @@ fn system_prefers_light_theme() -> bool {
 /// 创建。窗口被"隐藏超时销毁"后可由 [`show_main_window`] 重新调用本函数重建。
 #[cfg(desktop)]
 pub(crate) fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
-    // 窗口初始底色跟随系统主题（设计 token --ce-bg-page）：
-    // 浅色 = #F5F6F8，深色 = #0F1115。窗口以 visible(false) 创建、内容就绪后才
-    // 显示，这里在 build 前按系统主题选定原生底色，避免启动闪屏与首屏主题不符。
-    let page_bg = if system_prefers_light_theme() {
-        tauri::window::Color(0xF5, 0xF6, 0xF8, 0xff)
+    // 窗口初始底色跟随系统主题（生成自 design/tokens.json 的 bg-page）：
+    // 窗口以 visible(false) 创建、内容就绪后才显示，这里在 build 前按系统主题
+    // 选定原生底色，避免启动闪屏与首屏主题不符。
+    let (r, g, b, a) = if system_prefers_light_theme() {
+        design_tokens::WINDOW_BG_LIGHT
     } else {
-        tauri::window::Color(0x0F, 0x11, 0x15, 0xff)
+        design_tokens::WINDOW_BG_DARK
+    };
+    let page_bg = tauri::window::Color(r, g, b, a);
+    let native_theme = if system_prefers_light_theme() {
+        tauri::Theme::Light
+    } else {
+        tauri::Theme::Dark
     };
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("ClashEdge")
+        .theme(Some(native_theme))
         // 默认尺寸 832×554（紧凑基准 756×504 上浮 10%）；
         // 高于前端窄窗阈值 749，侧栏文字正常展示。
         .inner_size(832.0, 554.0)

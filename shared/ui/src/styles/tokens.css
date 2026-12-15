@@ -1,5 +1,5 @@
 /* AUTO-GENERATED - do not edit.
- * Source: design/tokens.json  ·  Generator: scripts/tokens/build.ts  ·  Run: npm run tokens */
+ * Source: design/tokens.json  ·  Generator: scripts/tokens/build.ts  ·  Run: pnpm tokens */
 
 :root {
   color-scheme: light;
@@ -60,11 +60,11 @@
   --ce-text-tertiary: #666E7B;
   --ce-text-disabled: #A3AAB6;
   --ce-fill-disabled: #E2E5EA;
-  --ce-accent-bg: #2465F0;
-  --ce-accent-bg-hover: #1C55D4;
-  --ce-accent-bg-press: #1746B0;
-  --ce-accent-fg: #1C55D4;
-  --ce-accent-soft: #EBF1FE;
+  --ce-accent-bg: #3568D4;
+  --ce-accent-bg-hover: #2C59BC;
+  --ce-accent-bg-press: #244BA3;
+  --ce-accent-fg: #3568D4;
+  --ce-accent-soft: #EDF2FC;
   --ce-on-accent: #FFFFFF;
   --ce-success-solid: #1E9E5A;
   --ce-success-fg: #157A46;
@@ -80,7 +80,7 @@
   --ce-pending-fg: #6542E6;
   --ce-pending-soft: #F1EDFE;
   --ce-idle: #4A515C;
-  --ce-chart-down: #2465F0;
+  --ce-chart-down: #3568D4;
   --ce-chart-up: #0891B2;
   --ce-chart-grid: #EDEFF2;
   --ce-switch-off: #7D8592;
@@ -90,6 +90,10 @@
   --ce-shadow-e1: 0 1px 2px rgb(21 23 27 / 0.06), 0 0 0 1px rgb(21 23 27 / 0.06);
   --ce-shadow-e2: 0 8px 24px rgb(21 23 27 / 0.08), 0 0 0 1px rgb(21 23 27 / 0.06);
   --ce-shadow-e3: 0 24px 64px rgb(21 23 27 / 0.16), 0 0 0 1px rgb(21 23 27 / 0.06);
+  --ce-switch-w: 36px;
+  --ce-switch-h: 20px;
+  --ce-switch-knob: 16px;
+  --ce-sidebar-item-h: 38px;
 }
 
 html[data-theme="dark"] {
@@ -107,11 +111,11 @@ html[data-theme="dark"] {
   --ce-text-tertiary: #8B93A0;
   --ce-text-disabled: #5A616C;
   --ce-fill-disabled: #2A2F36;
-  --ce-accent-bg: #2465F0;
-  --ce-accent-bg-hover: #1C55D4;
-  --ce-accent-bg-press: #1746B0;
-  --ce-accent-fg: #5B92FF;
-  --ce-accent-soft: #16243F;
+  --ce-accent-bg: #3568D4;
+  --ce-accent-bg-hover: #2C59BC;
+  --ce-accent-bg-press: #244BA3;
+  --ce-accent-fg: #7099F5;
+  --ce-accent-soft: #1A2945;
   --ce-on-accent: #FFFFFF;
   --ce-success-solid: #3FCB7E;
   --ce-success-fg: #3FCB7E;
@@ -127,7 +131,7 @@ html[data-theme="dark"] {
   --ce-pending-fg: #A08CFF;
   --ce-pending-soft: #231D3D;
   --ce-idle: #A9B0BB;
-  --ce-chart-down: #4A80F5;
+  --ce-chart-down: #7099F5;
   --ce-chart-up: #19A6B5;
   --ce-chart-grid: #2A2F36;
   --ce-switch-off: #3A4049;
@@ -137,4 +141,5 @@ html[data-theme="dark"] {
   --ce-shadow-e1: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px #2A2F36;
   --ce-shadow-e2: 0 8px 24px rgb(0 0 0 / 0.5), 0 0 0 1px #2A2F36;
   --ce-shadow-e3: 0 24px 64px rgb(0 0 0 / 0.6), 0 0 0 1px #2A2F36;
+
 }
