@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.VpnService
@@ -50,7 +51,16 @@ class ClashVpnService : VpnService() {
         val requestedHome = intent?.getStringExtra(EXTRA_HOME_DIR)?.takeIf { it.isNotBlank() }
         if (requestedHome != null) persistHomeDir(this, requestedHome)
         homeDir = requestedHome ?: persistedHomeDir(this) ?: filesDir.absolutePath
-        startForeground(NOTIFICATION_ID, buildNotification())
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
 
         // A second start with a new profile must not leave the old core running.
         if (coreStarted) {
