@@ -120,6 +120,12 @@ class ClashVpnService : VpnService() {
                 Log.w(TAG, "Both per-app lists set; using the allow list")
             }
             for (pkg in allowedApps) {
+                // Allowing our own package would route ClashEdge's subscription
+                // and controller traffic into its own tunnel.
+                if (pkg == packageName) {
+                    Log.w(TAG, "Ignoring the VPN app itself in the allow list: $pkg")
+                    continue
+                }
                 try {
                     builder.addAllowedApplication(pkg)
                 } catch (e: PackageManager.NameNotFoundException) {

@@ -131,6 +131,28 @@ pub fn is_valid_package_name(raw: &str) -> bool {
         })
 }
 
+/// Android VPN app filter derived from [`PerAppConfig`].
+///
+/// `VpnService.Builder` accepts either an allow list or a deny list, never
+/// both; an empty allow list would mean "all apps", so empty always maps to
+/// [`AppRoute::All`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppRoute {
+    All,
+    Allow(Vec<String>),
+    Disallow(Vec<String>),
+}
+
+impl PerAppConfig {
+    pub fn route(&self) -> AppRoute {
+        match self.mode.as_str() {
+            "allow" if !self.packages.is_empty() => AppRoute::Allow(self.packages.clone()),
+            "disallow" if !self.packages.is_empty() => AppRoute::Disallow(self.packages.clone()),
+            _ => AppRoute::All,
+        }
+    }
+}
+
 /// Normalize the stored per-app settings: known mode, de-duplicated valid
 /// package ids in input order, bounded count. Empty package set disables it.
 pub fn normalize_per_app(mode: &str, packages: &[String]) -> PerAppConfig {
@@ -1205,12 +1227,26 @@ advanced:
         assert!(empty.packages.is_empty());
 
         // Roundtrips through the persisted config shape without leaking to mihomo.
-        let mut config = ApplicationConfig::default();
-        config.per_app = normalize_per_app("disallow", &["com.example.app".to_string()]);
+        let config = ApplicationConfig {
+            per_app: normalize_per_app("disallow", &["com.example.app".to_string()]),
+            ..ApplicationConfig::default()
+        };
         let yaml = serde_norway::to_string(&config).unwrap();
         let again: ApplicationConfig = serde_norway::from_str(&yaml).unwrap();
         assert_eq!(again.per_app.mode, "disallow");
         assert_eq!(again.per_app.packages, vec!["com.example.app".to_string()]);
+
+        // The Android builder gets exactly one list, and never an empty allow list.
+        assert_eq!(
+            normalize_per_app("allow", &["com.example.app".to_string()]).route(),
+            AppRoute::Allow(vec!["com.example.app".to_string()])
+        );
+        assert_eq!(
+            normalize_per_app("disallow", &["com.example.app".to_string()]).route(),
+            AppRoute::Disallow(vec!["com.example.app".to_string()])
+        );
+        assert_eq!(normalize_per_app("allow", &[]).route(), AppRoute::All);
+        assert_eq!(PerAppConfig::default().route(), AppRoute::All);
     }
 
     #[test]

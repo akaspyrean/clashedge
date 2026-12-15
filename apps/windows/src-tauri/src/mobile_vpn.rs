@@ -60,10 +60,14 @@ pub async fn start(app: &AppHandle) -> Result<()> {
     // Android per-app routing is a VpnService concern, not a mihomo one.
     // `allow` and `disallow` are mutually exclusive in the Android builder, so
     // only one list is ever sent (normalized by the shared core).
-    let (allowed_apps, disallowed_apps) = match config.per_app.mode.as_str() {
-        "allow" => (config.per_app.packages.clone(), Vec::new()),
-        "disallow" => (Vec::new(), config.per_app.packages.clone()),
-        _ => (Vec::new(), Vec::new()),
+    let (allowed_apps, disallowed_apps) = match config.per_app.route() {
+        clashedge_core::contracts::configuration::AppRoute::Allow(packages) => {
+            (packages, Vec::new())
+        }
+        clashedge_core::contracts::configuration::AppRoute::Disallow(packages) => {
+            (Vec::new(), packages)
+        }
+        clashedge_core::contracts::configuration::AppRoute::All => (Vec::new(), Vec::new()),
     };
 
     tauri_plugin_vpn::start_with_apps(
