@@ -81,6 +81,15 @@ fn ipv6_route_source() -> Option<String> {
     Some(addr.ip().to_string())
 }
 
+/// Whether the host currently has an IPv6 source address / route.
+///
+/// A UDP connect sends no packets; it only asks the route table, so this is
+/// safe to call while building the runtime config. Offline hosts report false,
+/// which only disables IPv6 for the config generated in that moment.
+pub fn ipv6_available() -> bool {
+    ipv6_route_source().is_some()
+}
+
 /// Cheap route-only identity: no DNS lookup, no external traffic.
 fn route_identity() -> (Option<String>, Option<String>, Option<String>) {
     #[cfg(windows)]

@@ -485,6 +485,76 @@ pub fn build_runtime_config_with_proxies(
     Ok(Value::Mapping(map))
 }
 
+/// Host IPv6 capability detected by the platform shell.
+///
+/// A Wi-Fi router often advertises IPv6 router advertisements while the
+/// upstream IPv6 is broken; blindly handing mihomo IPv6 DNS servers and AAAA
+/// resolution then produces timeouts and black-holed connections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ipv6Support {
+    pub available: bool,
+}
+
+impl Ipv6Support {
+    /// No evidence about the host: keep every user setting untouched.
+    pub fn unknown() -> Self {
+        Self { available: true }
+    }
+}
+
+/// Whether a DNS server entry points at an IPv6 address.
+///
+/// Accepts the shapes mihomo accepts: bare literals (`2606:...`), bracketed
+/// host:port (`[2606:...]:53`) and URLs (`tls://[2606:...]:853`,
+/// `https://[2606:...]/dns-query`). Domain names and IPv4 stay.
+pub fn is_ipv6_dns_server(entry: &str) -> bool {
+    let entry = entry.trim();
+    let rest = entry
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(entry);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    if let Some(inner) = authority
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']').map(|(host, _)| host))
+    {
+        return inner.parse::<std::net::Ipv6Addr>().is_ok();
+    }
+    // A bare IPv6 literal, optionally followed by a port - the two are
+    // indistinguishable without brackets, and both mean "IPv6 endpoint".
+    authority.parse::<std::net::Ipv6Addr>().is_ok()
+}
+
+/// Adapt IPv6 switches and DNS servers to the host's IPv6 capability.
+///
+/// Without an IPv6 route both mihomo IPv6 switches are forced off and
+/// IPv6-only nameservers are dropped; with IPv6 available the user's settings
+/// are left untouched. Returns whether anything changed (for logging).
+pub fn adapt_ipv6(app: &mut ApplicationConfig, support: Ipv6Support) -> bool {
+    if support.available {
+        return false;
+    }
+    let mut changed = false;
+    if app.general.ipv6 {
+        app.general.ipv6 = false;
+        changed = true;
+    }
+    if app.dns.ipv6 {
+        app.dns.ipv6 = false;
+        changed = true;
+    }
+    for list in [
+        &mut app.dns.default_nameserver,
+        &mut app.dns.nameserver,
+        &mut app.dns.proxy_server_nameserver,
+    ] {
+        let before = list.len();
+        list.retain(|entry| !is_ipv6_dns_server(entry));
+        changed |= list.len() != before;
+    }
+    changed
+}
+
 /// 运行时语义校验与归一（配置加载/保存路径共用）。
 ///
 /// - proxy_mode / find_process_mode / tun.stack / log_level 非法值归一为默认；
@@ -847,6 +917,60 @@ mod tests {
         let map = runtime.as_mapping().unwrap();
         assert_eq!(map.get("tcp-concurrent").unwrap().as_bool(), Some(false));
         assert_eq!(map.get("unified-delay").unwrap().as_bool(), Some(false));
+    }
+
+    #[test]
+    fn ipv6_dns_entries_are_recognized_in_every_supported_shape() {
+        for entry in [
+            "2606:4700:4700::1111",
+            "[2606:4700:4700::1111]:53",
+            "tls://[2606:4700:4700::1111]:853",
+            "https://[2606:4700:4700::1111]/dns-query",
+            "[::1]:1053",
+        ] {
+            assert!(is_ipv6_dns_server(entry), "{entry}");
+        }
+        for entry in [
+            "1.1.1.1",
+            "1.1.1.1:53",
+            "https://dns.alidns.com/dns-query",
+            "dns.example.com:53",
+            "tls://1.1.1.1:853",
+            "",
+        ] {
+            assert!(!is_ipv6_dns_server(entry), "{entry}");
+        }
+    }
+
+    #[test]
+    fn ipv6_config_adapts_to_the_host_capability() {
+        let mut app = test_app();
+        app.general.ipv6 = true;
+        app.dns.ipv6 = true;
+        app.dns.default_nameserver = vec!["2606:4700:4700::1111".into(), "223.5.5.5".into()];
+        app.dns.nameserver = vec![
+            "https://[2606:4700:4700::1111]/dns-query".into(),
+            "https://dns.alidns.com/dns-query".into(),
+        ];
+        app.dns.proxy_server_nameserver =
+            vec!["[2606:4700:4700::1111]:53".into(), "119.29.29.29".into()];
+
+        // With IPv6 available nothing changes.
+        let untouched = app.clone();
+        assert!(!adapt_ipv6(&mut app, Ipv6Support { available: true }));
+        assert_eq!(app.general.ipv6, untouched.general.ipv6);
+        assert_eq!(app.dns.nameserver, untouched.dns.nameserver);
+
+        // Without IPv6 both switches and every IPv6-only server go.
+        assert!(adapt_ipv6(&mut app, Ipv6Support { available: false }));
+        assert!(!app.general.ipv6);
+        assert!(!app.dns.ipv6);
+        assert_eq!(app.dns.default_nameserver, vec!["223.5.5.5"]);
+        assert_eq!(app.dns.nameserver, vec!["https://dns.alidns.com/dns-query"]);
+        assert_eq!(app.dns.proxy_server_nameserver, vec!["119.29.29.29"]);
+
+        // Idempotent (reloads must not keep rewriting the config).
+        assert!(!adapt_ipv6(&mut app, Ipv6Support { available: false }));
     }
 
     #[test]

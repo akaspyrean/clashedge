@@ -25,7 +25,7 @@
 - [x] el-input-number、el-empty 已替换（CeEmpty 本地组件）；dist 783.3→767.0 KB（累计 −21.4%）
 - [ ] 下一项 UI 精简：ElSelect/ElOption 共 9 处（ExportDialog 1、AdvancedTab 4、GeneralTab 1、ProxyTab 1、TunTab 1，含 3 处 :model-value+@change 和多行属性）。必须 9 处全部替换才能移除注册并产生体积收益；部分替换无收益
 - [ ] 移动端后台 VPN 生命周期与 WebView 解耦验证
-- [ ] 性能对照（本轮基线 `92e9c28` vs 最终版本，同环境）
+- [x] 性能对照（本轮基线 `92e9c28` vs 最终版本，同环境）：同机同输入 15 次采样，中位 3041→3217µs、P95 4588→4447µs（噪声区间内，无退化）；见 `docs/benchmarks/V2_COMPARISON.md`
 
 ## M0 全面审计与基线冻结
 - [x] 读取仓库规则、源码、依赖、构建配置与工作流
@@ -142,10 +142,14 @@
 ### TODO（核心能力）
 - 场景分流接入 UI 自动探测/切换入口（运行时已按场景生成独立 url-test 组）。
 - 订阅流量实时再平衡（已按 userinfo 权重排序节点来源；逐连接分配需控制器流量计数）。
-- DNS / IPv4 / IPv6 自适应完善。
 - 配置备份恢复的端到端 UI 验收（命令与界面已接好，待真实环境点验）。
-- 局域网代理共享：`allow-lan` + bind 地址已有 UI 与运行时支持，需实测验收。
+- 局域网代理共享：`allow-lan` + bind 地址已有 UI 与运行时支持，需实测验收（第二台设备）。
 - 旧单订阅独占/主备切换逻辑在 #218 后仍未删除。
+
+### 进行中（`feat/ipv6-adaptation`，未合并）
+- [x] DNS / IPv4 / IPv6 自适应：`Ipv6Support` 探测（无包 UDP 路由查询，零探测流量）；无 IPv6 路由时关闭运行时 IPv6 开关并剔除 IPv6 字面量 DNS（含 URL/带端口形态），有 IPv6 时完全尊重用户设置；core 3 项 IPv6 测试通过。
+- [x] 性能对照（同机同输入，见 `docs/benchmarks/V2_COMPARISON.md`）。
+- [ ] 本分支 CI 结果。
 
 ### 本轮已完成（`feat/ios-mihomo-core` / PR #224，CI run 49500553454 全绿）
 - iOS（模拟器级验证完成）：Go C ABI 包装复用 Android 同一 Mihomo 实现；XCFramework（device + arm64 模拟器）在 macOS runner 真实构建；PacketTunnel app-extension 注入生成工程并在模拟器编译链接成功；`nm`/`otool` 校验 appex 导出 `clashedge_mihomo_start` 且链接 `NetworkExtension`。`ios-tauri` 11m20s。
