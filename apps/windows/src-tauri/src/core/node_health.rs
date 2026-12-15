@@ -16,7 +16,10 @@ use clashedge_core::now_ms;
 use crate::util::error::{Error, Result};
 
 const HISTORY_FILE: &str = "node-health.json";
-const HISTORY_VERSION: u32 = 2;
+// Version 3 keys history by the unified pool's effective node name instead
+// of `profile:node`: a logical node merged from several subscriptions has one
+// identity, so its probe history is shared instead of fragmented per source.
+const HISTORY_VERSION: u32 = 3;
 const MAX_SESSIONS_PER_NODE: usize = 50;
 const MAX_TRACKED_NODES: usize = 500;
 const MAX_NODE_NAME_BYTES: usize = 256;
@@ -122,8 +125,8 @@ impl NodeHealthHistory {
             }
         };
         if file.version != HISTORY_VERSION {
-            // Version 2 scopes records by profile; older node-only keys cannot be
-            // attributed safely, so discard them instead of mixing subscriptions.
+            // Older layouts (profile-scoped or bare node keys) cannot be mapped
+            // onto the unified pool safely; rebuild the short rolling history.
             file = HistoryFile::default();
         }
         for sessions in file.nodes.values_mut() {
@@ -157,18 +160,15 @@ impl NodeHealthHistory {
         }
     }
 
-    pub fn record(
-        &self,
-        profile: &str,
-        node: &str,
-        points: Vec<NodeProbePoint>,
-    ) -> Result<NodeHealthSummary> {
+    pub fn record(&self, node: &str, points: Vec<NodeProbePoint>) -> Result<NodeHealthSummary> {
         if node.trim().is_empty() || node.len() > MAX_NODE_NAME_BYTES {
             return Err(Error::Other(
                 "invalid node name for health history".to_string(),
             ));
         }
-        let history_key = history_key(profile, node);
+        // The unified pool guarantees one unique effective name per logical
+        // node, so the name is the shared identity across subscriptions.
+        let history_key = node.to_string();
         let mut file = self
             .file
             .lock()
@@ -210,20 +210,14 @@ impl NodeHealthHistory {
 
     /// T13: 智能切换建议 - 判断是否应该切换到更优节点。
     /// 返回建议切换的目标节点名（如果有明显更优的候选）。
-    pub fn suggest_better_node(
-        &self,
-        profile: &str,
-        current: &str,
-        candidates: &[String],
-    ) -> Option<String> {
+    pub fn suggest_better_node(&self, current: &str, candidates: &[String]) -> Option<String> {
         let file = self
             .file
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let current_key = history_key(profile, current);
         let current_summary = file
             .nodes
-            .get(&current_key)
+            .get(current)
             .map(|sessions| summarize(current, sessions));
 
         let current_score = current_summary.as_ref().map(|s| s.score).unwrap_or(0.0);
@@ -244,8 +238,7 @@ impl NodeHealthHistory {
             if candidate == current {
                 continue;
             }
-            let key = history_key(profile, candidate);
-            let Some(sessions) = file.nodes.get(&key) else {
+            let Some(sessions) = file.nodes.get(candidate) else {
                 continue;
             };
             let summary = summarize(candidate, sessions);
@@ -267,13 +260,12 @@ impl NodeHealthHistory {
 
     /// T13: 自适应检测频率 - 稳定节点降低检测频率，异常节点增加检测频率。
     /// 返回建议的检测间隔（秒）。
-    pub fn recommended_probe_interval(&self, profile: &str, node: &str) -> u64 {
+    pub fn recommended_probe_interval(&self, node: &str) -> u64 {
         let file = self
             .file
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let key = history_key(profile, node);
-        let Some(sessions) = file.nodes.get(&key) else {
+        let Some(sessions) = file.nodes.get(node) else {
             return 60; // 新节点：每 60s 检测一次（快速建立基线）
         };
         summarize(node, sessions)
@@ -282,24 +274,22 @@ impl NodeHealthHistory {
     }
 
     /// 合并自适应检测频率与切换建议，供 UI / 调度器单次查询。
-    pub fn advice(&self, profile: &str, node: &str, candidates: &[String]) -> ProbeAdvice {
+    pub fn advice(&self, node: &str, candidates: &[String]) -> ProbeAdvice {
         ProbeAdvice {
-            recommended_interval_sec: self.recommended_probe_interval(profile, node),
-            suggested_better_node: self.suggest_better_node(profile, node, candidates),
+            recommended_interval_sec: self.recommended_probe_interval(node),
+            suggested_better_node: self.suggest_better_node(node, candidates),
         }
     }
 
-    pub fn summaries(&self, profile: &str, names: Option<&[String]>) -> Vec<NodeHealthSummary> {
+    pub fn summaries(&self, names: Option<&[String]>) -> Vec<NodeHealthSummary> {
         let file = self
             .file
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let prefix = history_prefix(profile);
         let mut summaries: Vec<_> = file
             .nodes
             .iter()
-            .filter_map(|(key, sessions)| {
-                let node = key.strip_prefix(&prefix)?;
+            .filter_map(|(node, sessions)| {
                 if names.is_some_and(|names| !names.iter().any(|name| name == node)) {
                     return None;
                 }
@@ -309,14 +299,6 @@ impl NodeHealthHistory {
         summaries.sort_by(|a, b| b.score.total_cmp(&a.score));
         summaries
     }
-}
-
-fn history_prefix(profile: &str) -> String {
-    format!("{}:{}", profile.len(), profile)
-}
-
-fn history_key(profile: &str, node: &str) -> String {
-    format!("{}{}", history_prefix(profile), node)
 }
 
 fn summarize(node: &str, sessions: &VecDeque<ProbeSession>) -> NodeHealthSummary {
@@ -469,16 +451,16 @@ mod tests {
         let dir = temp_data_dir();
         let history = NodeHealthHistory::load(&dir);
         for _ in 0..10 {
-            history.record("sub", "good", points(Some(50))).unwrap();
-            history.record("sub", "bad", points(None)).unwrap();
+            history.record("good", points(Some(50))).unwrap();
+            history.record("bad", points(None)).unwrap();
         }
-        assert_eq!(history.recommended_probe_interval("sub", "good"), 300);
-        assert_eq!(history.recommended_probe_interval("sub", "bad"), 30);
-        assert_eq!(history.recommended_probe_interval("sub", "unknown"), 60);
+        assert_eq!(history.recommended_probe_interval("good"), 300);
+        assert_eq!(history.recommended_probe_interval("bad"), 30);
+        assert_eq!(history.recommended_probe_interval("unknown"), 60);
         // UI 契约：摘要本身必须携带调度建议，否则前端只能拿到永远为 undefined 的字段。
-        let good = history.summaries("sub", Some(&["good".to_string()]));
+        let good = history.summaries(Some(&["good".to_string()]));
         assert_eq!(good[0].recommended_probe_interval, Some(300));
-        let bad = history.summaries("sub", Some(&["bad".to_string()]));
+        let bad = history.summaries(Some(&["bad".to_string()]));
         assert_eq!(bad[0].recommended_probe_interval, Some(30));
         std::fs::remove_dir_all(dir).ok();
     }
@@ -488,20 +470,15 @@ mod tests {
         let dir = temp_data_dir();
         let history = NodeHealthHistory::load(&dir);
         for _ in 0..10 {
-            history.record("sub", "good", points(Some(50))).unwrap();
-            history.record("sub", "bad", points(None)).unwrap();
+            history.record("good", points(Some(50))).unwrap();
+            history.record("bad", points(None)).unwrap();
         }
         let candidates = vec!["good".to_string(), "bad".to_string()];
         assert_eq!(
-            history
-                .suggest_better_node("sub", "bad", &candidates)
-                .as_deref(),
+            history.suggest_better_node("bad", &candidates).as_deref(),
             Some("good")
         );
-        assert_eq!(
-            history.suggest_better_node("sub", "good", &candidates),
-            None
-        );
+        assert_eq!(history.suggest_better_node("good", &candidates), None);
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -510,10 +487,10 @@ mod tests {
         let dir = temp_data_dir();
         let history = NodeHealthHistory::load(&dir);
         for _ in 0..10 {
-            history.record("sub", "good", points(Some(50))).unwrap();
-            history.record("sub", "bad", points(None)).unwrap();
+            history.record("good", points(Some(50))).unwrap();
+            history.record("bad", points(None)).unwrap();
         }
-        let advice = history.advice("sub", "bad", &["good".to_string()]);
+        let advice = history.advice("bad", &["good".to_string()]);
         assert_eq!(advice.recommended_interval_sec, 30);
         assert_eq!(advice.suggested_better_node.as_deref(), Some("good"));
         std::fs::remove_dir_all(dir).ok();
