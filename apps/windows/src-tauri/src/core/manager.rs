@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tokio::process::Child;
 use tracing::{error, info};
 
@@ -273,19 +273,30 @@ impl CoreManager {
         Ok(first.unwrap_or("unknown").to_string())
     }
 
-    /// 当前状态 JSON（供前端）
+    /// 当前状态 JSON（供前端）。
+    ///
+    /// `running` 表示内核**已就绪并对外服务**（`Running`），不是"子进程存在"：
+    /// Starting 阶段子进程已 spawn 但 mixed-port 可能还没监听，UI 不得据此
+    /// 显示已连接。`link` 是节点池巡检缓存的代理链路健康（零额外探测流量）。
     pub async fn get_status(&self) -> serde_json::Value {
-        let status = self.status().to_string();
-        let running = self.is_running();
+        let status = self.status();
+        let running = matches!(status, CoreStatus::Running);
         let version = if running {
             self.version().await.ok()
         } else {
             None
         };
+        let link = self
+            .app_handle
+            .state::<crate::AppState>()
+            .link_health
+            .get()
+            .as_str();
         serde_json::json!({
             "running": running,
-            "status": status,
+            "status": status.to_string(),
             "version": version,
+            "link": link,
         })
     }
 
