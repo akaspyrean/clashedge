@@ -2,12 +2,10 @@ import Foundation
 
 /// C ABI of the embedded Mihomo core.
 ///
-/// The Go core is shared with Android (`packaging/android/mihomo-wrapper`), but
-/// Android consumes gomobile's generated Java class while iOS needs a
-/// `c-archive` build of the same wrapper. The C symbols below are the intended
-/// contract: they do NOT exist yet, so this file will not link until the
-/// wrapper exports them and the archive is built on macOS. iOS forbids
-/// spawning external processes, so the core must be linked into the extension.
+/// The Go core is shared with Android (`packaging/android/mihomo-wrapper`); the
+/// iOS wrapper (`packaging/ios/mihomo-wrapper`) exports these symbols from a
+/// `c-archive` built on macOS. iOS forbids spawning external processes, so the
+/// core is linked into the extension instead.
 @_silgen_name("clashedge_mihomo_start")
 func clashedge_mihomo_start(
     _ configYaml: UnsafePointer<CChar>?,
@@ -18,6 +16,12 @@ func clashedge_mihomo_start(
 @_silgen_name("clashedge_mihomo_stop")
 func clashedge_mihomo_stop() -> UnsafeMutablePointer<CChar>?
 
+@_silgen_name("clashedge_mihomo_version")
+func clashedge_mihomo_version() -> UnsafeMutablePointer<CChar>?
+
+@_silgen_name("clashedge_mihomo_is_running")
+func clashedge_mihomo_is_running() -> Int32
+
 @_silgen_name("clashedge_mihomo_free_string")
 func clashedge_mihomo_free_string(_ value: UnsafeMutablePointer<CChar>?)
 
@@ -25,6 +29,17 @@ func clashedge_mihomo_free_string(_ value: UnsafeMutablePointer<CChar>?)
 /// message produced by the core.
 final class MihomoBridge {
     private var running = false
+
+    var isRunning: Bool {
+        running || clashedge_mihomo_is_running() != 0
+    }
+
+    /// Version of the embedded core, for logs and the status page.
+    var version: String {
+        guard let result = clashedge_mihomo_version() else { return "unknown" }
+        defer { clashedge_mihomo_free_string(result) }
+        return String(cString: result)
+    }
 
     func start(configYaml: String, tunFd: Int32, homeDir: String) -> String? {
         guard !running else { return "mihomo already running" }
