@@ -84,6 +84,9 @@ pub struct NodeHealthSummary {
     pub latency_jitter_ms: Option<u64>,
     /// 延迟波动系数（jitter / median）：用于智能切换的稳定性评估。
     pub jitter_ratio: Option<f64>,
+    /// 自适应检测间隔建议（秒）：稳定 300 / 正常 120 / 异常 30 / 新节点 60。
+    /// 随摘要一起返回，UI 不需要再发一次 IPC 才能拿到调度建议。
+    pub recommended_probe_interval: Option<u64>,
 }
 
 /// 智能调度建议：检测频率 + 更优候选节点。
@@ -273,27 +276,9 @@ impl NodeHealthHistory {
         let Some(sessions) = file.nodes.get(&key) else {
             return 60; // 新节点：每 60s 检测一次（快速建立基线）
         };
-        let summary = summarize(node, sessions);
-        // 稳定节点（可用率 ≥ 90% 且波动 ≤ 0.2）：每 300s 检测一次
-        if summary.availability >= 0.9 && summary.jitter_ratio.map(|r| r <= 0.2).unwrap_or(true) {
-            300
-        }
-        // 异常节点（可用率 ≤ 50% 或连续失败 ≥ 2 次）：每 30s 检测一次
-        else if summary.availability <= 0.5
-            || sessions
-                .iter()
-                .rev()
-                .take(2)
-                .filter(|s| !s.available())
-                .count()
-                >= 2
-        {
-            30
-        }
-        // 正常节点：每 120s 检测一次
-        else {
-            120
-        }
+        summarize(node, sessions)
+            .recommended_probe_interval
+            .unwrap_or(60)
     }
 
     /// 合并自适应检测频率与切换建议，供 UI / 调度器单次查询。
@@ -389,6 +374,41 @@ fn summarize(node: &str, sessions: &VecDeque<ProbeSession>) -> NodeHealthSummary
         last_tested_at_ms: last.map(|session| session.tested_at_ms).unwrap_or(0),
         latency_jitter_ms,
         jitter_ratio,
+        recommended_probe_interval: Some(recommended_interval(
+            availability,
+            jitter_ratio,
+            sessions,
+        )),
+    }
+}
+
+/// 自适应检测间隔（秒）：
+/// - 稳定（可用率 ≥ 90% 且波动 ≤ 0.2）→ 300s，减少后台探测；
+/// - 异常（可用率 ≤ 50% 或最近两次都失败）→ 30s，快速确认恢复；
+/// - 其余 → 120s；
+/// - 无历史 → 60s，先建立基线。
+fn recommended_interval(
+    availability: f64,
+    jitter_ratio: Option<f64>,
+    sessions: &VecDeque<ProbeSession>,
+) -> u64 {
+    if sessions.is_empty() {
+        return 60;
+    }
+    if availability >= 0.9 && jitter_ratio.map(|r| r <= 0.2).unwrap_or(true) {
+        300
+    } else if availability <= 0.5
+        || sessions
+            .iter()
+            .rev()
+            .take(2)
+            .filter(|session| !session.available())
+            .count()
+            >= 2
+    {
+        30
+    } else {
+        120
     }
 }
 
@@ -455,6 +475,11 @@ mod tests {
         assert_eq!(history.recommended_probe_interval("sub", "good"), 300);
         assert_eq!(history.recommended_probe_interval("sub", "bad"), 30);
         assert_eq!(history.recommended_probe_interval("sub", "unknown"), 60);
+        // UI 契约：摘要本身必须携带调度建议，否则前端只能拿到永远为 undefined 的字段。
+        let good = history.summaries("sub", Some(&["good".to_string()]));
+        assert_eq!(good[0].recommended_probe_interval, Some(300));
+        let bad = history.summaries("sub", Some(&["bad".to_string()]));
+        assert_eq!(bad[0].recommended_probe_interval, Some(30));
         std::fs::remove_dir_all(dir).ok();
     }
 
