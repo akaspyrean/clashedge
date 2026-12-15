@@ -278,6 +278,7 @@
 - [x] P1.3 Element Plus 残留清理：删除 PrefRow `.el-input`、ProfileCard `.el-dropdown-menu__item` 两处死规则，Vite element-plus 分包、Vitest element-plus inline 配置及 4 处历史注释。剩余 `el-*` 仅用于断言“无 Element Plus”的回归测试（有实际用途，保留）。
 - [x] P2.2 文档收敛：重写原本仅 1 行的 `docs/build-release.md`；`SECURITY.md` / `docs/packaging/portable-layout.md` 改为统一 SHA256SUMS 口径；`docs/index.md` 修复失效链接与过时版本表。
 - [x] 本地实测：core 125、shell 281（+1 ignored）、tools 3（新增）、UI 195 通过；typecheck / fmt / clippy / tokens/product `--check` / check-ui-colors / UI build 全绿；工作流 YAML 解析通过、59 个 run 块 `bash -n` 通过；UI dist 412 KB。
-- [~] 发行实跑：工作流变更未在 GitHub Actions 实际执行（本机无 Actions runner 与发布凭据），需一次手动 dispatch 验证五平台产物矩阵与 SHA256SUMS。
+- [x] CI 实测（PR #236，run 49586481357）：`changes` / `lint-test`(3m29s) / `ios-core`(28s) / `desktop-cross` macOS(5m1s) 与 Linux(4m21s) / `build`(2m39s) / `android-tauri`(14m19s) / `ios-tauri`(9m31s) 全部通过；Mihomo 相关作业按路径过滤跳过。PR 已 squash 合入 main，最终 main SHA `7101c8b6482f57b6086603732c019caf4f319d6a`。
+- [~] 发行实跑：发布工作流需一次手动 dispatch 验证五平台产物矩阵与 SHA256SUMS。当前阻塞：本机 PAT 缺 `actions:write`（HTTP 403），浏览器未登录 GitHub，无法触发 `workflow_dispatch`。需用户一次性授权后继续。
 - [ ] 真实发行版本、Release 地址与产物 SHA256：本轮未产生，不冒充实测。
 - WAITING_EXTERNAL 不变：物理设备、Apple 签名与 provisioning、长期 Android Keystore/更新密钥配置、24h 资源基线、GPL 静态链接合规法律判断。
