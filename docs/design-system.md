@@ -1,11 +1,25 @@
-# ClashEdge Design System · Clear Edge v2
+# ClashEdge Design System · Clear Edge v3
 
-> **版本 2.0** · 适用 ClashEdge Windows 客户端（Tauri 2 + Vue 3 + Element Plus）
-> **v1.0（Hybrid / Quiet Power）已被本版本取代。** v1.0 中「圆角 ≤ 12」「只用 ease 曲线」「禁止缩放动画」等规则不再适用。
+> **版本 3.0** · 适用 ClashEdge 五平台共享 UI（Tauri 2 + Vue 3；Windows / macOS / Linux / Android / iOS）
+> **v1.0（Hybrid / Quiet Power）与 v2.0 已被本版本取代。**
 >
 > 单一事实来源：[`design/tokens.json`](../design/tokens.json)。
-> 运行 `npm run tokens`（在 `apps/windows` 下）生成 `src/styles/tokens.css` 与 Android 的 `Tokens.kt`，**不要手改生成文件**。
+> 在 `apps/windows` 下运行 `pnpm tokens` 生成 `shared/ui/src/styles/tokens.css`、
+> `shared/ui/src/styles/tokens.generated.ts` 与 `apps/windows/src-tauri/src/design_tokens.rs`，
+> **不要手改生成文件**；`pnpm tokens -- --check` 在 CI 中校验。
 > 开发任务拆分与验收见 [`docs/redesign/AI_DEV_INSTRUCTIONS.md`](redesign/AI_DEV_INSTRUCTIONS.md)。
+
+## Token 架构（三层）
+
+| 层级 | 位置 | 职责 |
+| --- | --- | --- |
+| Primitive | `primitive` | 原始数值：品牌/中性/状态色、字体、间距、圆角、时长、缓动、控件尺寸 |
+| Semantic | `semantic.global` / `semantic.light` / `semantic.dark` / `semantic.native` | 产品语义：`--ce-bg-page`、`--ce-accent-bg`…；`native` 只供 Rust 原生窗口/托盘 |
+| Component | `component` | 组件属性：开关尺寸、侧栏行高等 |
+
+引用写作 `{primitive.color.brand.500}`；语义引用可省略主题段
+（`{semantic.bg-page}` 在浅色下解析为 `semantic.light.bg-page`）。
+生成器负责引用完整性校验、循环引用检测、浅/深色键一致性检查与确定性输出。
 
 ---
 
@@ -86,12 +100,12 @@
 | `CeTrafficChart` | 60 秒流量图，手写 SVG，单 Y 轴，十字线 + Tooltip，「查看数据表」 |
 | `CeSparkline` | 首页迷你曲线 |
 
-Element Plus 通过 `styles.css` 桥接：彩色**文字**位置取 `*-fg`；**填充**位置（主 / 危险按钮、开关、选中单选与复选）指回 `accent-bg` / `danger-bg` 并配白字。按钮按下 `scale(.98)`；焦点环统一 `2px solid var(--ce-accent-bg)`、偏移 2px。
+自有原生组件（`shared/ui/src/components/ui`）直接消费 `--ce-*`：彩色**文字**位置取 `*-fg`；**填充**位置（主 / 危险按钮、开关、选中单选与复选）指回 `accent-bg` / `danger-bg` 并配白字。按钮按下 `scale(.98)`；焦点环统一 `2px solid var(--ce-accent-bg)`、偏移 2px。
 
 - **卡片**：surface 底 + 1px border + lg 圆角 + 内边距 20–24（全局 `.ce-card`）。**卡片里不再嵌套卡片**，内部分组用 `divider`。
 - **危险操作**走 `useConfirm(..., { danger: true })`：确认按钮写明具体动作（如「删除订阅」），默认焦点在「取消」，按钮顺序 [取消][删除…]。
-- **Toast**（ElMessage）：高 44，`toast-bg`，e2；普通 3s，带操作 5s，错误 6s。
-- **图标**：`lucide-vue-next`，尺寸 20，`stroke-width` 1.75，只用线性图标。不使用 emoji、毛玻璃（`backdrop-filter`）、渐变、装饰性大阴影。
+- **Toast**（`CeToast`）：高 44，`toast-bg`，e2；普通 3s，带操作 5s，错误 6s。
+- **图标**：`@lucide/vue`，尺寸 20，`stroke-width` 1.75，只用线性图标。不使用 emoji、毛玻璃（`backdrop-filter`）、渐变、装饰性大阴影。
 
 ## 7. 信息架构
 
@@ -111,11 +125,11 @@ Element Plus 通过 `styles.css` 桥接：彩色**文字**位置取 `*-fg`；**�
 
 1. 视图和组件的样式里**只能引用 `--ce-*` Token 和布局属性**，禁止 HEX、`rgb()`、字号字面量、圆角字面量（`0`、`50%`、`999px` 除外）。CI 会检查（见 §9）。
 2. 新文案同时加进 `src-tauri/resources/i18n/zh-CN.yaml` 和 `en-US.yaml`（托盘与前端共用）。
-3. 所有可交互元素用原生 `<button>` / `<a>` / `<input>` 或 EP 组件；纯图标按钮必须有 `aria-label`。
-4. 改视觉只改 `design/tokens.json` 再运行 `npm run tokens`，不要在视图里临时调色。
+3. 所有可交互元素用原生 `<button>` / `<a>` / `<input>` 或自有 `Ce*` 组件；纯图标按钮必须有 `aria-label`。
+4. 改视觉只改 `design/tokens.json` 再运行 `pnpm tokens`，不要在视图里临时调色。
 5. 行为变化时同步更新 `*.spec.ts`，不要删测试来让 CI 变绿。
 
 ## 9. 守护（CI 质量检查）
 
-- **token 产物一致**：运行 `npm run tokens` 后，`tokens.css` 与 `Tokens.kt` 必须与运行前完全相同。
-- **无颜色字面量**：`apps/windows/src` 下的 `views/`、`components/`、`App.vue`（不含 `*.spec.ts`）出现 HEX 或 `rgb()` / `rgba()` 即失败。
+- **token 产物一致**：运行 `pnpm tokens` 后，`tokens.css`、`tokens.generated.ts` 与 `design_tokens.rs` 必须与运行前完全相同。
+- **无颜色字面量**：`shared/ui/src` 下的 `views/`、`components/`、`App.vue`（不含 `*.spec.ts`）出现 HEX 或 `rgb()` / `rgba()` 即失败。

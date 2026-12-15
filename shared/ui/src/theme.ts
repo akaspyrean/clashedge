@@ -2,9 +2,9 @@
 // 三态：system（跟随系统）/ light / dark。
 // 持久化存原始三态值；实际渲染解析为 light/dark：
 // - data-theme 属性驱动设计系统变量；
-// - dark class 供 Element Plus 深色 css-vars 使用。
-// 原生窗口底色由 main.rs 在窗口创建时按系统主题设置（浅色 #F5F6F8 / 深色
-// #0F1115，即 --ce-bg-page），前端不调用窗口原生 API，capability 面保持最小。
+// - 同步原生窗口底色与 <meta name="theme-color">（值来自生成的 design tokens）。
+import { invoke } from "@tauri-apps/api/core";
+import { themeColors } from "@/styles/tokens.generated";
 export type Theme = "system" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
 export const THEME_KEY = "cfw-theme";
@@ -20,12 +20,28 @@ function resolveTheme(theme: Theme): ResolvedTheme {
   return prefersDark.matches ? "dark" : "light";
 }
 
-/** 只应用主题 class/属性到 <html>，不写 localStorage。 */
+/** 只应用主题属性到 <html>，不写 localStorage。 */
 function applyTheme(theme: Theme): void {
   const el = document.documentElement;
   const resolved = resolveTheme(theme);
-  el.classList.toggle("dark", resolved === "dark");
   el.setAttribute("data-theme", resolved);
+  syncNative(resolved);
+}
+
+/** Keep native surfaces (window background, status-bar meta color) in step. */
+function syncNative(resolved: ResolvedTheme): void {
+  const color = themeColors[resolved].pageBackground;
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "theme-color";
+    document.head.appendChild(meta);
+  }
+  meta.content = color;
+  // The desktop window owns a native background; mobile windows do not.
+  if ("__TAURI_INTERNALS__" in window) {
+    void invoke("set_window_background", { dark: resolved === "dark" }).catch(() => {});
+  }
 }
 
 export function getTheme(): Theme {
