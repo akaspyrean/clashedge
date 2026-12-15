@@ -12,6 +12,7 @@ import type { ProxyGroup } from "@/api/proxy";
 import CeNodeTile from "@/components/ui/CeNodeTile.vue";
 import CeSegmented from "@/components/ui/CeSegmented.vue";
 import { useAction } from "@/composables/useAction";
+import { useAdaptiveProbe } from "@/composables/useAdaptiveProbe";
 import { useNodeRetest } from "@/composables/useNodeRetest";
 import { resolveGroupId, sortRuleGroups } from "@/constants/groups";
 import { getRegionFlag } from "@/utils/format";
@@ -51,6 +52,32 @@ const current = computed(
 const isAuto = (g: ProxyGroup) => resolveGroupId(g.name) === "auto" || g.type === "URLTest";
 const isLeaf = (g: ProxyGroup) => ["manual", "auto"].includes(resolveGroupId(g.name));
 const readonlyGroup = computed(() => (current.value ? isAuto(current.value) : false));
+
+// ---- 自适应探测 ----
+// 页面可见且内核运行时，按后端健康摘要给出的间隔探测当前生效节点：
+// 稳定节点 300s、正常 120s、异常 30s。自动优选组由 Mihomo 自己测速，不重复探测。
+const pageVisible = ref(document.visibilityState === "visible");
+const proxyReady = ref(false);
+const probeTarget = computed(() => {
+  const g = current.value;
+  if (!g || isAuto(g)) return null;
+  return g.now || null;
+});
+useAdaptiveProbe({
+  node: () => probeTarget.value,
+  enabled: () => coreStore.status.running && pageVisible.value && proxyReady.value,
+  intervalSec: (node) => proxyStore.getRecommendedInterval(node) ?? 120,
+  ageMs: (node) => {
+    const tested = proxyStore.nodeHealth[node]?.last_tested_at_ms;
+    return tested ? Math.max(0, Date.now() - tested) : Infinity;
+  },
+  probe: async (node) => {
+    await proxyStore.testNode(node);
+  },
+});
+function onVisibilityChange() {
+  pageVisible.value = document.visibilityState === "visible";
+}
 
 function nodesOf(g: ProxyGroup): string[] {
   return isLeaf(g) ? g.all.filter((p) => p !== "DIRECT") : g.all;
@@ -243,16 +270,25 @@ watch(
   () => proxyStore.invalidateLatencies(),
 );
 
+function afterGroupsLoaded() {
+  proxyReady.value = true;
+  void initManualDefault();
+}
+
 onMounted(() => {
-  void proxyStore.loadGroups().then(() => initManualDefault());
+  void proxyStore.loadGroups().then(afterGroupsLoaded);
   window.addEventListener("keydown", onKeydown);
+  document.addEventListener("visibilitychange", onVisibilityChange);
 });
-onUnmounted(() => window.removeEventListener("keydown", onKeydown));
+onUnmounted(() => {
+  window.removeEventListener("keydown", onKeydown);
+  document.removeEventListener("visibilitychange", onVisibilityChange);
+});
 
 watch(
   () => coreStore.status.running,
   (running) => {
-    if (running) void proxyStore.loadGroups().then(() => initManualDefault());
+    if (running) void proxyStore.loadGroups().then(afterGroupsLoaded);
   },
 );
 </script>
