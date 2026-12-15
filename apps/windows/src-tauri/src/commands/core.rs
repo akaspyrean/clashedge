@@ -14,12 +14,12 @@ pub async fn get_status(
     app: AppHandle,
     state: State<'_, crate::AppState>,
 ) -> Result<serde_json::Value> {
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     {
         let _ = &state;
         return crate::mobile_vpn::status_json(&app);
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     {
         let _ = &app;
         let core_guard = state.core_manager.get();
@@ -33,12 +33,12 @@ pub async fn get_status(
 
 #[command]
 pub async fn start_core(app: AppHandle, state: State<'_, crate::AppState>) -> Result<()> {
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     {
         let _ = &state;
         return crate::mobile_vpn::start(&app).await;
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     {
         state.controller.core_op(&app, CoreOp::Start).await
     }
@@ -46,11 +46,11 @@ pub async fn start_core(app: AppHandle, state: State<'_, crate::AppState>) -> Re
 
 #[command]
 pub async fn stop_core(app: AppHandle) -> Result<()> {
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     {
         return crate::mobile_vpn::stop(&app).await;
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     {
         // 统一编排：停核心 + 关闭系统代理（config/registry/journal/事件/托盘）
         // 全部走 AppController::stop_core_and_sync_proxy，不绕过配置事务。
@@ -61,12 +61,12 @@ pub async fn stop_core(app: AppHandle) -> Result<()> {
 
 #[command]
 pub async fn restart_core(app: AppHandle, state: State<'_, crate::AppState>) -> Result<()> {
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     {
         let _ = &state;
         return crate::mobile_vpn::restart(&app).await;
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     {
         state.controller.core_op(&app, CoreOp::Restart).await
     }
@@ -74,13 +74,13 @@ pub async fn restart_core(app: AppHandle, state: State<'_, crate::AppState>) -> 
 
 #[command]
 pub async fn reload_config(app: AppHandle, state: State<'_, crate::AppState>) -> Result<()> {
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     {
         let _ = &state;
         // Android 的配置只在启动 VPN 时注入内核；重载 = 重启隧道。
         return crate::mobile_vpn::restart(&app).await;
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     {
         state.controller.core_op(&app, CoreOp::Reload).await
     }
