@@ -158,7 +158,7 @@
 - [x] 托盘图标浅/深任务栏配色纳入 native Token。
 - [x] Element Plus 兼容 CSS 全部删除（`styles.css` 652→325 行，0 处 `--el-*`/`.el-*`）；`theme.ts` 不再维护 EP dark class。
 - [x] 共享 UI 组件继续只消费 `--ce-*`；UI dist 425.6 → 412.1 KB（基线 976 KB，−57.8%）。
-- [x] 文档：`docs/design-system.md` 升级 v3；历史 `AI_DEV_INSTRUCTIONS.md` 标注过时。
+- [x] 文档：`docs/design-system.md` 升级 v3；已删除过时的 `AI_DEV_INSTRUCTIONS.md` 及其在 `docs/index.md`、`docs/design-system.md` 中的引用。
 - [x] 本分支 CI：PR #228 全部检查通过。
 
 ### 进行中（`feat/mobile-design-tokens`，未合并）
