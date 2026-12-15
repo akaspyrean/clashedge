@@ -156,13 +156,6 @@ pub enum ApplicationCommand {
     ExportProfile {
         name: String,
     },
-    /// ← `get_profile_failover`。
-    GetProfileFailover,
-    /// ← `set_backup_profile`。
-    SetBackupProfile {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-    },
     /// ← `get_tray_menu_state` / `update_tray_menu`。
     UpdateTrayMenu,
     /// ← `open_data_dir`。
@@ -247,8 +240,6 @@ impl ApplicationCommand {
             ApplicationCommand::UpdateProfileContent { .. } => "update_profile_content",
             ApplicationCommand::SetProfileUserAgent { .. } => "set_profile_user_agent",
             ApplicationCommand::ExportProfile { .. } => "export_profile",
-            ApplicationCommand::GetProfileFailover => "get_profile_failover",
-            ApplicationCommand::SetBackupProfile { .. } => "set_backup_profile",
             ApplicationCommand::UpdateTrayMenu => "update_tray_menu",
             ApplicationCommand::OpenDataDirectory => "open_data_directory",
             ApplicationCommand::OpenLogsDirectory => "open_logs_directory",

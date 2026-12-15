@@ -364,28 +364,16 @@ const TRAY_PROFILE_TOOLTIP_MAX_CHARS: usize = 72;
 
 /// Windows may show an empty tooltip surface when the tray icon has no text.
 /// Always provide the app name; append the active profile when one is selected.
-fn tray_tooltip(app: &AppHandle, config: &Config, i18n: &I18n) -> String {
+fn tray_tooltip(config: &Config) -> String {
     let profile = config.general.profile.trim();
     if profile.is_empty() || profile.eq_ignore_ascii_case("DIRECT") {
         return TRAY_APP_NAME.to_string();
     }
-    let is_backup = app
-        .state::<crate::AppState>()
-        .profile_failover
-        .get()
-        .and_then(|manager| manager.active())
-        .is_some_and(|active| active.backup_profile.as_str() == profile);
-    let label = elide_middle(profile, TRAY_PROFILE_TOOLTIP_MAX_CHARS);
-    if is_backup {
-        format!(
-            "{} · {} · {}",
-            TRAY_APP_NAME,
-            i18n.t("tray.backup_active"),
-            label
-        )
-    } else {
-        format!("{} · {}", TRAY_APP_NAME, label)
-    }
+    format!(
+        "{} · {}",
+        TRAY_APP_NAME,
+        elide_middle(profile, TRAY_PROFILE_TOOLTIP_MAX_CHARS)
+    )
 }
 
 /// Create the tray icon, set the initial menu, install the on_menu_event handler,
@@ -408,7 +396,7 @@ pub fn build_tray(app: &AppHandle) -> crate::util::error::Result<()> {
 
     let mut builder = TrayIconBuilder::with_id("main")
         .menu(&menu)
-        .tooltip(tray_tooltip(app, &config, &i18n))
+        .tooltip(tray_tooltip(&config))
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| {
             let app = app.clone();
@@ -455,7 +443,7 @@ pub fn update_tray_menu(
     // 图标随系统代理状态着色（refresh_tray 每次调用都会刷新）。
     tray.set_icon(Some(build_tray_icon(config)?))
         .map_err(crate::util::error::Error::from)?;
-    let tooltip = tray_tooltip(app, config, i18n);
+    let tooltip = tray_tooltip(config);
     tray.set_tooltip(Some(&tooltip))
         .map_err(crate::util::error::Error::from)
 }
