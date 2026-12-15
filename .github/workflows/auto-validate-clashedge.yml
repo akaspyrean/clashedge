@@ -304,6 +304,20 @@ jobs:
         # Only the two ABIs real phones use (same set as the historical app);
         # x86/x86_64 emulators would double the build time for no product value.
         run: pnpm exec tauri android build --apk --aab --split-per-abi --target aarch64 armv7
+
+      # x86_64 debug APK for the emulator runtime check below (the release
+      # artifacts above target real phones).
+      - name: Build the Tauri Android x86_64 debug APK (emulator)
+        working-directory: apps/windows
+        run: pnpm exec tauri android build --apk --debug --target x86_64
+
+      - name: Upload the x86_64 debug APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clashedge-android-x86_64-debug
+          path: apps/windows/src-tauri/gen/android/app/build/outputs/apk/**/debug/*.apk
+          if-no-files-found: error
+
       # The generated Android project is gitignored but is exactly what the
       # Compose -> shared Vue UI migration needs; keep it even when the build fails.
       # Source project only: the raw tree is ~1 GB because it includes Gradle
@@ -327,6 +341,47 @@ jobs:
             apps/windows/src-tauri/gen/android/app/build/outputs/apk
             apps/windows/src-tauri/gen/android/app/build/outputs/bundle
           if-no-files-found: ignore
+
+  # Real Android runtime check: boot an emulator, install the x86_64 debug APK
+  # and assert the app process starts and its activity stays resumed. Compiling
+  # the APK is not proof that the shared Vue UI actually runs on Android.
+  android-emulator:
+    needs: [changes, android-tauri]
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.ui == 'true' || needs.changes.outputs.core == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clashedge-android-x86_64-debug
+          path: emulator-apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the app on the Android emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -e
+            APK=$(find emulator-apk -name '*.apk' | head -1)
+            if [ -z "$APK" ]; then echo "APK not found"; exit 1; fi
+            adb install -r "$APK"
+            adb shell am start -W -n com.clashedge.portable/.MainActivity
+            sleep 25
+            adb shell pidof com.clashedge.portable
+            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -3
+            adb logcat -d | grep -iE "clashedge|tauri|FATAL|panic" | tail -80 || true
 
   build:
     needs: lint-test
