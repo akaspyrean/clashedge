@@ -91,7 +91,6 @@ dashboard:
   proxy_mode: "代理模式"
 
 tray:
-  backup_active: "备用中"
   control_panel: "控制面板"
   system_proxy: "系统代理"
   tun_mode: "TUN 模式"
@@ -245,13 +244,6 @@ advanced:
   tcp_concurrent_hint: "mihomo tcp-concurrent：同时向全部解析 IP 发起连接取最快者，降低多出口 / 跨境链路建连时间"
   unified_delay: "统一延迟计量"
   unified_delay_hint: "mihomo unified-delay：url-test 延迟去掉握手差异，不同协议间横向可比"
-
-profile_failover:
-  title: "故障切换备用订阅"
-  hint: "可选：节点池失活后巡检切到此订阅；恢复时会临时探测主订阅。留空则不切换。"
-  none: "不启用"
-  active: "当前使用备用订阅“{backup}”；巡检正在探测主订阅。"
-  saved: "备用订阅已保存"
 
 backup:
   title: "备份与恢复"

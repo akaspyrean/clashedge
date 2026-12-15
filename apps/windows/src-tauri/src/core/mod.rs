@@ -13,7 +13,6 @@ pub mod manager;
 pub mod node_health;
 pub mod patrol;
 mod pipe_http;
-pub mod profile_failover;
 pub mod runtime;
 pub mod spawn;
 pub mod supervisor;

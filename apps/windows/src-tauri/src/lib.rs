@@ -74,8 +74,6 @@ pub struct AppState {
     /// 应用事务控制器：私有持有配置/运行态事务串行锁，串行所有改
     /// Config + Mihomo + Windows 的入口。见上文结构注释。
     pub controller: crate::core::app_controller::AppController,
-    pub profile_failover:
-        std::sync::OnceLock<crate::core::profile_failover::ProfileFailoverManager>,
     pub tray: std::sync::Mutex<Option<TrayHandle>>,
     /// 日志流任务句柄（前端日志页启用/停止；std Mutex，abort 为同步调用）
     pub log_stream: std::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
@@ -104,7 +102,6 @@ impl AppState {
             core_manager: std::sync::OnceLock::new(),
             config_manager: std::sync::Mutex::new(ConfigManager::new()),
             controller: crate::core::app_controller::AppController::new(),
-            profile_failover: std::sync::OnceLock::new(),
             tray: std::sync::Mutex::new(None),
             log_stream: std::sync::Mutex::new(None),
             core_pid_cache: std::sync::atomic::AtomicU32::new(0),
@@ -150,10 +147,6 @@ pub fn run() {
             let app_handle = app.handle().clone();
             let data_dir = get_app_data_dir(&app_handle)?;
             info!("Data directory: {:?}", data_dir);
-            app.state::<AppState>()
-                .profile_failover
-                .set(crate::core::profile_failover::ProfileFailoverManager::load(&data_dir))
-                .ok();
 
             // 便携包复制/移动/改名后，修复开机自启注册表里可能指向旧位置的路径
             // 非关键路径：异步执行，不阻塞启动关键路径。
@@ -584,8 +577,6 @@ pub fn run() {
             crate::commands::profiles::update_profile_subscription,
             crate::commands::profiles::set_profile_user_agent,
             crate::commands::profiles::export_profile,
-            crate::commands::profile_failover::get_profile_failover,
-            crate::commands::profile_failover::set_backup_profile,
             // Tray commands
             crate::commands::tray::get_tray_menu_state,
             crate::commands::tray::update_tray_menu,

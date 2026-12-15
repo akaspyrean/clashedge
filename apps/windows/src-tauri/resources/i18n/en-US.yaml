@@ -91,7 +91,6 @@ dashboard:
   proxy_mode: "Proxy Mode"
 
 tray:
-  backup_active: "Backup"
   control_panel: "Control Panel"
   system_proxy: "System Proxy"
   tun_mode: "TUN Mode"
@@ -245,13 +244,6 @@ advanced:
   tcp_concurrent_hint: "mihomo tcp-concurrent: connect to all resolved IPs simultaneously and pick the fastest, reducing connection time for multi-egress / cross-border links"
   unified_delay: "Unified Delay"
   unified_delay_hint: "mihomo unified-delay: url-test latency excludes handshake differences, making protocols comparable across the board"
-
-profile_failover:
-  title: "Backup subscription for failover"
-  hint: "Optional: patrol switches here when the node pool is unavailable and probes the primary subscription during recovery. Leave empty to disable failover."
-  none: "Disabled"
-  active: "Using backup subscription “{backup}”; patrol is probing the primary."
-  saved: "Backup subscription saved"
 
 backup:
   title: "Backup & Restore"

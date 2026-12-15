@@ -144,12 +144,14 @@
 - 订阅流量实时再平衡（已按 userinfo 权重排序节点来源；逐连接分配需控制器流量计数）。
 - 配置备份恢复的端到端 UI 验收（命令与界面已接好，待真实环境点验）。
 - 局域网代理共享：`allow-lan` + bind 地址已有 UI 与运行时支持，需实测验收（第二台设备）。
-- 旧单订阅独占/主备切换逻辑在 #218 后仍未删除。
 
-### 进行中（`feat/ipv6-adaptation`，未合并）
+### 已完成（`feat/ipv6-adaptation` / PR #225，CI 全绿）
 - [x] DNS / IPv4 / IPv6 自适应：`Ipv6Support` 探测（无包 UDP 路由查询，零探测流量）；无 IPv6 路由时关闭运行时 IPv6 开关并剔除 IPv6 字面量 DNS（含 URL/带端口形态），有 IPv6 时完全尊重用户设置；core 3 项 IPv6 测试通过。
 - [x] 性能对照（同机同输入，见 `docs/benchmarks/V2_COMPARISON.md`）。
-- [ ] 本分支 CI 结果。
+- [x] 本分支 CI：PR #225 全部检查通过（lint-test、ios-tauri、android-tauri、desktop-cross、build）。
+
+### 已完成（`refactor/remove-profile-failover`，未合并）
+- [x] 移除 #218 后失效的旧单订阅主备切换：统一节点池后切换 active profile 不再改变节点池，故删除 failover 状态机、命令、巡检分支、托盘标记与 UI 入口（净减约 1150 行）。`cargo test -p clash-edge` 273 通过，`cargo test -p clashedge-core` 117 通过，UI typecheck + 192 测试通过，fmt/clippy 干净。
 
 ### 本轮已完成（`feat/ios-mihomo-core` / PR #224，CI run 49500553454 全绿）
 - iOS（模拟器级验证完成）：Go C ABI 包装复用 Android 同一 Mihomo 实现；XCFramework（device + arm64 模拟器）在 macOS runner 真实构建；PacketTunnel app-extension 注入生成工程并在模拟器编译链接成功；`nm`/`otool` 校验 appex 导出 `clashedge_mihomo_start` 且链接 `NetworkExtension`。`ios-tauri` 11m20s。

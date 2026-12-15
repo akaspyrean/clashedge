@@ -1,7 +1,7 @@
 <!-- 设置 · 高级：低频技术项集中在此（日志 / 地理数据 / 进程查找 / URL 覆写）。 -->
 <script setup lang="ts">
 import CeButton from "@/components/ui/CeButton.vue";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ClashConfig } from "@/api/config";
@@ -21,21 +21,6 @@ const configStore = useConfigStore();
 const geoStore = useGeodataStore();
 const profilesStore = useProfilesStore();
 const notify = useNotify();
-const backupSelection = ref("");
-const backupProfiles = computed(() =>
-  profilesStore.profiles.filter((profile) => !profile.active),
-);
-const failoverHint = computed(() => {
-  const active = profilesStore.failover?.active;
-  return active
-    ? t("profile_failover.active", { backup: active.backup_profile })
-    : t("profile_failover.hint");
-});
-watch(
-  () => profilesStore.failover?.backup_profile,
-  (name) => (backupSelection.value = name ?? ""),
-  { immediate: true },
-);
 
 const cfg = computed(() => configStore.config as ClashConfig);
 const coreStore = useCoreStore();
@@ -71,16 +56,6 @@ async function onUpdateGeo() {
     await geoStore.update();
     notify.ok(t("geodata.done"));
   } catch (e) {
-    notify.fail(e);
-  }
-}
-
-async function onBackupChange(value: string) {
-  try {
-    await profilesStore.setBackupProfile(value || null);
-    notify.ok(t("profile_failover.saved"));
-  } catch (e) {
-    backupSelection.value = profilesStore.failover?.backup_profile ?? "";
     notify.fail(e);
   }
 }
@@ -126,7 +101,7 @@ onMounted(async () => {
   void geoStore.refresh();
   unlisten = await listen("geodata-updated", () => void geoStore.refresh());
   try {
-    await Promise.all([profilesStore.list(), profilesStore.loadFailover()]);
+    await profilesStore.list();
   } catch (e) {
     notify.fail(e);
   }
@@ -166,21 +141,6 @@ onUnmounted(() => unlisten?.());
     </PrefRow>
     <PrefRow :title="t('advanced.unified_delay')" :hint="t('advanced.unified_delay_hint')">
       <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.advanced['unified-delay']" :aria-label="t('advanced.unified_delay')" />
-    </PrefRow>
-    <PrefRow :title="t('profile_failover.title')" :hint="failoverHint" wide>
-      <template #default="{ label }">
-        <select
-        v-model="backupSelection"
-        class="ce-select"
-        :aria-label="label"
-        :disabled="profilesStore.failover?.active != null"
-        style="width: min(100%, 300px)"
-        @change="onBackupChange(($event.target as HTMLSelectElement).value)"
-      >
-        <option value="">{{ t("profile_failover.none") }}</option>
-        <option v-for="profile in backupProfiles" :key="profile.name" :value="profile.name">{{ profile.name }}</option>
-      </select>
-      </template>
     </PrefRow>
     <PrefRow
       v-if="coreStore.status?.vpn_supported"

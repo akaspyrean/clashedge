@@ -111,20 +111,6 @@ fn should_restart_hung_core(
 /// 单轮巡检：内核在跑 → 取 /proxies → 失活判定 → 必要时触发自动恢复。
 async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
     let state = app.state::<crate::AppState>();
-    let Some(failover) = state.profile_failover.get() else {
-        return Ok(PatrolOutcome::Ok);
-    };
-    // Reconcile persisted profile state even when Mihomo failed to start.
-    state.controller.reconcile_profile_failover(app).await?;
-    // Capture the profile before reading its proxy report. If a user changes
-    // profiles while the report is collected, backup activation must be skipped.
-    let report_profile = state
-        .config_manager
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get_config()
-        .general
-        .profile;
     let mut latest = {
         let Some(core) = state.core_manager.get() else {
             state.link_health.set(LinkHealth::Unknown);
@@ -199,89 +185,6 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
     // 只缓存"有证据"的结论：刚导入/未测速的节点池保持 Unknown。
     state.link_health.set(report.link_health());
 
-    if let Some(active) = failover.active() {
-        let current_profile = state
-            .config_manager
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get_config()
-            .general
-            .profile;
-        let interrupted_probe =
-            current_profile == active.primary_profile && failover.probe_in_progress();
-        if current_profile != active.backup_profile && !interrupted_probe {
-            // 用户手动切换了 Profile；持久化抑制标记，避免下一轮重新切回备份。
-            state.controller.reconcile_profile_failover(app).await?;
-        } else if profile_file_exists(app, &active.primary_profile) {
-            match state
-                .controller
-                .probe_primary_for_failback(app, &active.primary_profile, &active.backup_profile)
-                .await
-            {
-                Ok(true) => {
-                    failover.clear_active()?;
-                    // Profile 正在切换，旧链路结论立即失效。
-                    state.link_health.set(LinkHealth::Unknown);
-                    info!(
-                        "Primary profile '{}' recovered; automatic failback completed",
-                        active.primary_profile
-                    );
-                }
-                Ok(false) => {
-                    info!(
-                        "Primary profile '{}' is still unhealthy; backup '{}' restored",
-                        active.primary_profile, active.backup_profile
-                    );
-                }
-                Err(error) => warn!(
-                    "Primary recovery probe failed; backup restore was attempted: {}",
-                    error
-                ),
-            }
-        }
-    } else {
-        let primary = state
-            .config_manager
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get_config()
-            .general
-            .profile;
-        let manually_overridden = failover.is_manually_overridden(&primary)?;
-        // Only use a report captured for the still-active profile, and only an
-        // explicitly selected, still-existing backup can be activated.
-        if report_profile == primary && report.should_recover() && !manually_overridden {
-            if let Some(backup) = failover.backup_profile() {
-                if !primary.trim().is_empty()
-                    && primary != backup
-                    && profile_file_exists(app, &primary)
-                    && profile_file_exists(app, &backup)
-                {
-                    match state
-                        .controller
-                        .activate_backup_for_failover(app, &primary, &backup)
-                        .await
-                    {
-                        Ok(true) => {
-                            // Profile 正在切换，旧链路结论立即失效。
-                            state.link_health.set(LinkHealth::Unknown);
-                            info!(
-                                "Node pool degraded; switched from '{}' to configured backup '{}'",
-                                primary, backup
-                            )
-                        }
-                        Ok(false) => debug!(
-                            "Primary profile changed during patrol; backup activation skipped"
-                        ),
-                        Err(error) => {
-                            warn!("Unable to activate configured backup profile: {}", error)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     // 复用第一次获取的 report，避免重复调用 get_proxies_raw()。
     // 若恢复期间核心已停止，report 仍为有效分析结果。
     if report.should_recover() {
@@ -298,16 +201,6 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
         info!("Auto recovery outcome: {}", outcome);
     }
     Ok(PatrolOutcome::Ok)
-}
-
-fn profile_file_exists(app: &tauri::AppHandle, name: &str) -> bool {
-    let Ok(safe_name) = crate::util::paths::sanitize_profile_name(name) else {
-        return false;
-    };
-    let Ok(profiles_dir) = crate::util::paths::get_profiles_dir(app) else {
-        return false;
-    };
-    profiles_dir.join(format!("{}.yaml", safe_name)).is_file()
 }
 
 /// 一次巡检的节点池体检结果（全部为可观测计数，便于断言）。

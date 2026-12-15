@@ -30,7 +30,7 @@ pub use config::{
 /// Current Unix time in milliseconds, clamped to `u64`.
 ///
 /// Single authoritative implementation shared by platform shells (node health
-/// timestamps, profile-failover state). Shells must not reimplement it.
+/// timestamps, update status). Shells must not reimplement it.
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
