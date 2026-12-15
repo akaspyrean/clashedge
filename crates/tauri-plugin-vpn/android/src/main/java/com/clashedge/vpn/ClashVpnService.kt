@@ -38,7 +38,8 @@ class ClashVpnService : VpnService() {
 
         tun = descriptor
         isRunning = true
-        val failure = MihomoBridge.start(config, descriptor.fd)
+        // App-private, writable home for the core's geodata/cache.
+        val failure = MihomoBridge.start(config, descriptor.fd, filesDir.absolutePath)
         if (failure != null) {
             MihomoBridge.stop()
             descriptor.close()

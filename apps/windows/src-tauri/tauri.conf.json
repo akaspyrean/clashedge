@@ -24,6 +24,11 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    // Mihomo's gomobile AAR requires API 26, the same floor as the historical
+    // Android app. The default (24) fails the manifest merger.
+    "android": {
+      "minSdkVersion": 26
+    },
     "icon": [
       "icons/cat-32x32.png",
       "icons/cat-128x128.png",
