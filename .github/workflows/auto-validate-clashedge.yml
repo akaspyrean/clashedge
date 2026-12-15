@@ -420,9 +420,20 @@ jobs:
           path: crates/tauri-plugin-vpn/android/libs
       - name: Build the Tauri Android release APK and AAB (per ABI)
         working-directory: apps/windows
+        shell: bash
         # Only the two ABIs real phones use (same set as the historical app);
         # x86/x86_64 emulators would double the build time for no product value.
-        run: pnpm exec tauri android build --apk --aab --split-per-abi --target aarch64 armv7
+        # Bounded retry for transient HTTP 429 from Maven/Gradle shared IPs.
+        run: |
+          set -e
+          for attempt in 1 2 3; do
+            if pnpm exec tauri android build --apk --aab --split-per-abi --target aarch64 armv7; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Android build failed (attempt $attempt); retrying in 30s"
+            sleep 30
+          done
 
       - name: Verify the Mihomo core is packaged
         if: needs.mihomo-aar.result == 'success'
