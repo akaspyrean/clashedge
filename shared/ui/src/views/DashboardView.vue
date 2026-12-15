@@ -117,6 +117,9 @@ const carrying = computed(() => config.systemProxy || config.tunEnabled);
 const coreState = computed<CoreState>(() => {
   if (core.starting) return "starting";
   if (coreError.value) return "error";
+  // 后台自愈/重启也会进入 starting；running=false 时不能误显示为已停止。
+  const status = core.status.status ?? "";
+  if (status === "starting" || status.startsWith("recovering")) return "starting";
   return running.value ? "running" : "stopped";
 });
 /** 核心错误详情（从状态字符串中提取） */
@@ -127,10 +130,14 @@ const coreErrorMessage = computed(() => {
   const idx = status.indexOf(prefix);
   return idx >= 0 ? status.slice(idx + prefix.length) : undefined;
 });
+/** 后端巡检发现节点池整体失活 / 当前选路全部失效（已有自愈在跟进）。 */
+const linkDegraded = computed(() => core.status.link === "degraded");
 /** 「已连接」= 核心运行且系统代理或 TUN 至少开启一个；运行但没接管流量时如实说明。 */
-const coreLabel = computed(() =>
-  coreState.value === "running" && !carrying.value ? t("dashboard.status_idle") : undefined,
-);
+const coreLabel = computed(() => {
+  if (coreState.value !== "running") return undefined;
+  if (linkDegraded.value) return t("dashboard.status_link_degraded");
+  return carrying.value ? undefined : t("dashboard.status_idle");
+});
 const mixedPort = computed(() => config.config?.["mixed-port"] ?? "—");
 
 // 动作守卫：restart/reload 无自带 starting 状态，用统一 busy 防连点；start/stop 由 store 兜底。
@@ -193,7 +200,7 @@ const sessionLine = computed(() =>
             <div class="ce-core__actions">
               <span
                 class="core-status-label"
-                :class="{ 'is-idle': running && !carrying, 'is-error': coreError }"
+                :class="{ 'is-idle': running && !carrying && !linkDegraded, 'is-warn': linkDegraded, 'is-error': coreError }"
                 role="status"
               >{{ statusText }}</span>
 
@@ -389,12 +396,14 @@ const sessionLine = computed(() =>
   background: var(--ce-success-solid);
 }
 
-.core-status-label.is-idle {
+.core-status-label.is-idle,
+.core-status-label.is-warn {
   background: var(--ce-warning-soft);
   color: var(--ce-warning-fg);
 }
 
-.core-status-label.is-idle::before {
+.core-status-label.is-idle::before,
+.core-status-label.is-warn::before {
   background: var(--ce-warning-solid);
 }
 

@@ -23,6 +23,7 @@ use tauri::Manager;
 use tokio::time::timeout;
 use tracing::{debug, info, warn};
 
+use crate::core::link_health::LinkHealth;
 use crate::util::error::Result;
 
 /// 巡检间隔：120s 一轮。失活判定依赖 mihomo 的测速历史（自动组每 120s
@@ -80,12 +81,21 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<()> {
         .profile;
     let proxies = {
         let Some(core) = state.core_manager.get() else {
+            state.link_health.set(LinkHealth::Unknown);
             return Ok(()); // 内核尚未初始化（应用启动早期）
         };
         if !core.is_running() {
+            state.link_health.set(LinkHealth::Unknown);
             return Ok(()); // 内核未运行：巡检静默跳过
         }
-        core.get_proxies_raw().await?
+        match core.get_proxies_raw().await {
+            Ok(proxies) => proxies,
+            Err(error) => {
+                // 读不到真实状态时宁可 Unknown，也不能沿用上一次的 Healthy。
+                state.link_health.set(LinkHealth::Unknown);
+                return Err(error);
+            }
+        }
     };
     let mut report = analyze(&proxies);
 
@@ -107,6 +117,8 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<()> {
             }
         }
     }
+    // 只缓存"有证据"的结论：刚导入/未测速的节点池保持 Unknown。
+    state.link_health.set(report.link_health());
 
     if let Some(active) = failover.active() {
         let current_profile = state
@@ -129,6 +141,8 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<()> {
             {
                 Ok(true) => {
                     failover.clear_active()?;
+                    // Profile 正在切换，旧链路结论立即失效。
+                    state.link_health.set(LinkHealth::Unknown);
                     info!(
                         "Primary profile '{}' recovered; automatic failback completed",
                         active.primary_profile
@@ -169,10 +183,14 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<()> {
                         .activate_backup_for_failover(app, &primary, &backup)
                         .await
                     {
-                        Ok(true) => info!(
-                            "Node pool degraded; switched from '{}' to configured backup '{}'",
-                            primary, backup
-                        ),
+                        Ok(true) => {
+                            // Profile 正在切换，旧链路结论立即失效。
+                            state.link_health.set(LinkHealth::Unknown);
+                            info!(
+                                "Node pool degraded; switched from '{}' to configured backup '{}'",
+                                primary, backup
+                            )
+                        }
                         Ok(false) => debug!(
                             "Primary profile changed during patrol; backup activation skipped"
                         ),
@@ -239,6 +257,22 @@ impl PoolReport {
         (self.tested >= MIN_TESTED_NODES && self.dead_ratio >= POOL_DEAD_RATIO)
             || (self.routing_total >= MIN_ROUTING_GROUPS
                 && self.routing_broken == self.routing_total)
+    }
+
+    /// 体检结果 → UI 可见的代理链路健康。
+    ///
+    /// - 失活判定成立 → [`LinkHealth::Degraded`]；
+    /// - 有足够证据（≥ [`MIN_TESTED_NODES`] 个已测节点或至少一个可评估路由组）
+    ///   且未失活 → [`LinkHealth::Healthy`]；
+    /// - 其余（刚导入 / 尚未测速）→ [`LinkHealth::Unknown`]，绝不冒充健康。
+    pub(crate) fn link_health(&self) -> LinkHealth {
+        if self.should_recover() {
+            LinkHealth::Degraded
+        } else if self.tested >= MIN_TESTED_NODES || self.routing_total > 0 {
+            LinkHealth::Healthy
+        } else {
+            LinkHealth::Unknown
+        }
     }
 }
 
@@ -518,6 +552,32 @@ mod tests {
             serde_json::json!({ "type": "Selector", "now": "Leaf" }),
         );
         assert_eq!(resolve_effective_now(&map, "A"), Some("Leaf"));
+    }
+
+    #[test]
+    fn link_health_maps_evidence_to_ui_state() {
+        // 3 个已测节点全部存活 → 有证据且健康。
+        assert_eq!(
+            analyze(&fixture(&[("A", 120), ("B", 180), ("C", 90)])).link_health(),
+            LinkHealth::Healthy
+        );
+        // 5 测 4 死 → 失活。
+        assert_eq!(
+            analyze(&fixture(&[
+                ("A", 0),
+                ("B", 0),
+                ("C", 0),
+                ("D", 0),
+                ("E", 150)
+            ]))
+            .link_health(),
+            LinkHealth::Degraded
+        );
+        // 刚导入、history 为空 → 不得冒充健康。
+        assert_eq!(
+            analyze(&serde_json::json!({ "proxies": {} })).link_health(),
+            LinkHealth::Unknown
+        );
     }
 
     #[test]

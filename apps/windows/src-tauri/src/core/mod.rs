@@ -7,6 +7,7 @@ pub mod controller;
 pub mod health;
 pub mod integrity;
 pub mod lifecycle;
+pub mod link_health;
 pub mod logs;
 pub mod manager;
 pub mod node_health;
