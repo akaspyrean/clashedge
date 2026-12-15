@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AUTO-GENERATED - do not edit.
+     Source: design/tokens.json  ·  Generator: scripts/tokens/build.ts  ·  Run: pnpm tokens -->
+<resources>
+    <!-- Brand accent for the VPN foreground notification. -->
+    <color name="ce_brand_accent">#3568D4</color>
+</resources>

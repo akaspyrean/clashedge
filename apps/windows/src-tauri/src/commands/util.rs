@@ -52,6 +52,33 @@ pub fn get_supported_locales() -> Vec<String> {
         .collect()
 }
 
+/// Keep the native window background in step with the resolved UI theme so
+/// resizing / WebView repaint never flashes the opposite color. No-op where
+/// the platform has no window background (mobile).
+#[command]
+pub fn set_window_background(app: tauri::AppHandle, dark: bool) -> Result<()> {
+    #[cfg(desktop)]
+    {
+        if let Some(window) = app.get_webview_window("main") {
+            let (r, g, b, a) = if dark {
+                crate::design_tokens::WINDOW_BG_DARK
+            } else {
+                crate::design_tokens::WINDOW_BG_LIGHT
+            };
+            window.set_background_color(Some(tauri::window::Color(r, g, b, a)))?;
+            // Native controls and any platform-drawn surface follow too.
+            window.set_theme(Some(if dark {
+                tauri::Theme::Dark
+            } else {
+                tauri::Theme::Light
+            }))?;
+        }
+    }
+    #[cfg(not(desktop))]
+    let _ = (app, dark);
+    Ok(())
+}
+
 #[command]
 pub async fn set_locale(app: tauri::AppHandle, locale: String) -> Result<()> {
     // 经 AppController：事务锁 + 降级守卫 + 持久化 + 托盘刷新
