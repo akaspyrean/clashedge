@@ -161,10 +161,7 @@
 
 ### 进行中（`feat/traffic-ledger`，未合并）
 - [x] 逐连接流量记账：`quota::TrafficLedger` 按 mihomo 连接累计计数的增量归因到节点，`get_connections` 追加 `nodeTrafficDelta` / `nodeTrafficTotal`（会话累计，已关闭连接已计入的字节保留）；core 11 项 quota 测试、shell 2 项连接测试。真正的加权再平衡仍受 mihomo 无权重策略组限制。
-- [ ] 本分支 CI。
-- [x] M6：workspace 依赖统一为 `workspace = true`（消除 5 条 unused workspace dependency 警告）；Mihomo GPL-3.0 静态链接义务文档化。
-- [~] M8：验收报告已更新；真机、签名、GPL 合规结论仍 WAITING_EXTERNAL。
-- [ ] 本分支 CI 结果。
+- [~] 本分支 CI：首轮 `ios-tauri` / `desktop-cross (macos)` 被 runner 取消（非代码失败），推新提交重跑。
 
 ### 本轮已完成（`feat/ios-mihomo-core` / PR #224，CI run 49500553454 全绿）
 - iOS（模拟器级验证完成）：Go C ABI 包装复用 Android 同一 Mihomo 实现；XCFramework（device + arm64 模拟器）在 macOS runner 真实构建；PacketTunnel app-extension 注入生成工程并在模拟器编译链接成功；`nm`/`otool` 校验 appex 导出 `clashedge_mihomo_start` 且链接 `NetworkExtension`。`ios-tauri` 11m20s。
