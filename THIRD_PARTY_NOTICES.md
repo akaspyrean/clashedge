@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-ClashEdge itself is licensed under the MIT License (see `LICENSE`). The
+ClashEdge itself is licensed under GPL-3.0 (see `LICENSE`). The
 following third-party components are bundled in the portable distribution
 and/or referenced by the source tree. Each component retains its own license
 and copyright. This notice does not change or relicense any third-party
@@ -41,12 +41,11 @@ named in `MIHOMO-SOURCE.txt` / the wrapper `go.mod`) and on request from the
 ClashEdge maintainers for at least three years after the release. The full
 GPL-3.0 text is in `Other/Licenses/GPL-3.0.txt`.
 
-ClashEdge's own code is MIT (GPL-compatible), but a distributed binary that
-links GPL-3.0 code is a combined work: anyone shipping the Android or iOS
-builds must satisfy GPL-3.0's source and notice obligations for that binary.
-This notice records the integration; it is not a legal opinion. A licensing
-review before public distribution of the linked mobile builds remains
-**WAITING_EXTERNAL** (a decision for the maintainers).
+ClashEdge itself is now GPL-3.0, the same license as mihomo, so the linked
+Android/iOS binaries and the Windows sidecar package are distributed under
+GPL-3.0 with complete corresponding source available from this repository and
+from the pinned mihomo tag. App Store distribution terms are a separate legal
+question and do not block the other platforms.
 
 ## Notes
 

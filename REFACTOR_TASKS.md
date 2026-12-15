@@ -162,6 +162,16 @@
 - [~] 移动端启动背景：Android 通知品牌色已由 Token 生成；iOS 启动屏由 Tauri 模板生成，尚未接入 Token（需真机/生成工程验证）。
 - [ ] 本分支 CI。
 
+### 新指令轮次（GPL-3.0 / 零遥测 / 闭环）状态
+- [x] 许可证统一 GPL-3.0：`LICENSE` 全文、Cargo/npm 元数据、README 徽章、`THIRD_PARTY_NOTICES.md`（分支 `chore/gpl-3.0`）。
+- [x] 遥测审计：自有源码、依赖清单、移动端原生代码与打包资源全量扫描；真实遥测代码 0、SDK 0、自动上传 0（命中仅为 Win32 `PROCESSENTRY32W` 与广告规则域名）。
+- [~] 移动端启动屏 Token 化：PR #231（CI 中）。
+- [~] PR 闭环：#229（规则资产名）、#230（逐连接流量）CI 重跑中。
+- [ ] 五平台可执行运行验证（Windows 本机可做；macOS/Linux/Android/iOS 模拟器需 CI 或可用运行环境）。
+- [ ] 24 小时资源基线：需持续运行环境实际执行并记录，不得以短时测试冒充。
+- [ ] 签名与发布：复用现有工作流；缺证书/账号的环节保留外部阻塞。
+- WAITING_EXTERNAL 仅保留：物理设备、签名凭据、App Store 条款法律判断、可持续 24h 运行环境。
+
 ### 已完成（`refactor/remove-profile-failover` / PR #226，CI 全绿并合入）
 - [x] 移除 #218 后失效的旧单订阅主备切换：统一节点池后切换 active profile 不再改变节点池，故删除 failover 状态机、命令、巡检分支、托盘标记与 UI 入口（净减约 1150 行）。
 
