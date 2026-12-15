@@ -94,6 +94,8 @@ pub struct AppState {
     /// 代理链路健康（节点池巡检写入，状态轮询读取）：区分"进程在跑"与
     /// "链路真的可用"，不额外产生探测流量。
     pub link_health: crate::core::link_health::LinkHealthCache,
+    /// Per-node traffic attributed from mihomo connection counters (session).
+    pub traffic_ledger: std::sync::Mutex<clashedge_core::quota::TrafficLedger>,
 }
 
 impl AppState {
@@ -108,6 +110,7 @@ impl AppState {
             verified_update: std::sync::Mutex::new(None),
             hide_gen: std::sync::atomic::AtomicU64::new(0),
             link_health: crate::core::link_health::LinkHealthCache::default(),
+            traffic_ledger: std::sync::Mutex::new(Default::default()),
         }
     }
 }
