@@ -115,6 +115,14 @@ pub fn remove_profile(data_dir: &Path, active: &str, name: &str) -> crate::util:
     set_enabled(data_dir, active, name, false)
 }
 
+/// Replace the whole enabled set (backup restore).
+pub fn replace_enabled(
+    data_dir: &Path,
+    enabled: &BTreeSet<String>,
+) -> crate::util::error::Result<()> {
+    write(data_dir, enabled)
+}
+
 /// Rename a profile inside the enabled set (no-op when it was disabled).
 pub fn rename_profile(
     data_dir: &Path,

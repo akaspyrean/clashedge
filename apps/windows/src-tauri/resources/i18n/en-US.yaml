@@ -253,6 +253,25 @@ profile_failover:
   active: "Using backup subscription “{backup}”; patrol is probing the primary."
   saved: "Backup subscription saved"
 
+backup:
+  title: "Backup & Restore"
+  hint: "Backs up subscriptions, settings and the enabled set. Restoring overwrites them and reloads the core; the file contains node credentials, keep it private."
+  export: "Export backup"
+  restore: "Restore backup"
+  exported: "Backup saved to {path}"
+  restored: "Backup restored"
+  confirm: "Restoring will overwrite the current subscriptions, settings and enabled set. Continue?"
+
+per_app:
+  title: "Per-app proxy"
+  hint: "Android only: choose which apps use the VPN. Leaving the list empty disables it; changes apply the next time the VPN connects."
+  mode: "Routing"
+  mode_off: "All apps"
+  mode_allow: "Only selected apps"
+  mode_disallow: "Exclude selected apps"
+  packages: "App package names"
+  placeholder: "One package per line, e.g. com.example.app"
+
 profiles:
   title: "Subscriptions"
   delete_title: "Delete subscription \"{name}\"?"

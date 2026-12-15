@@ -138,16 +138,22 @@
 
 ### WAITING_CI
 - #222 网络环境记忆（路由摘要 + 巡检优先尝试历史节点）；CI 绿后合并。
+- iOS Mihomo 静态库 + PacketTunnel 注入（`feat/ios-mihomo-core`）：Go C ABI 包装、XCFramework 构建脚本、XcodeGen 注入脚本与 `ios-tauri` 作业已就绪；需 macOS CI 真实构建验证（本机 Windows 无法执行）。
 
 ### TODO（核心能力）
-- 多订阅内容去重与解析结果复用（地址去重已完成；内容级缓存未做）。
-- 场景分流：现有 AI/影音/主出口组可独立选节点；按场景独立健康优选未做。
-- 订阅流量智能分配（依赖 userinfo 与调度权重）。
+- 场景分流接入 UI 自动探测/切换入口（运行时已按场景生成独立 url-test 组）。
+- 订阅流量实时再平衡（已按 userinfo 权重排序节点来源；逐连接分配需控制器流量计数）。
 - DNS / IPv4 / IPv6 自适应完善。
-- 分应用代理（Android VpnService allowed/disallowed apps + UI）。
-- 配置备份及恢复（订阅、设置、启用集合）。
+- 配置备份恢复的端到端 UI 验收（命令与界面已接好，待真实环境点验）。
 - 局域网代理共享：`allow-lan` + bind 地址已有 UI 与运行时支持，需实测验收。
 - 旧单订阅独占/主备切换逻辑在 #218 后仍未删除。
+
+### 本轮已完成（`feat/ios-mihomo-core`，可本地验证的部分）
+- 多订阅内容去重与解析结果复用：`subscription_payload::parse_payloads` 按内容共享一次解析（`Arc`），`spawn::runtime_config_yaml` 已接入；core 与 shell 回归测试通过。
+- 场景分流：运行时为「人工智能」「影音视听」各生成独立、`lazy` 的 url-test 子组并置于组首，避免共享单一自动优选；含命名冲突与零节点回归测试。
+- 订阅流量分配基础：`quota` 模块解析 `Subscription-Userinfo` 并计算相对权重；节点池来源按剩余流量排序（过期/耗尽置底），含归一化与排序测试。逐连接再平衡仍待控制器流量计数。
+- 分应用代理：共享配置 `per-app`（模式 + 包名，core 归一化）、VPN 插件（Rust/Kotlin）allowed/disallowed 列表、Android `VpnService.Builder` 应用与持久化、设置页入口。Kotlin/Android 构建未在本机验证（无 SDK）→ WAITING_CI。
+- 备份恢复：core 版本化备份格式（订阅文件 + 设置 + 启用集合，含路径穿越/大小/重复名校验）、Rust 导出/选择/恢复命令（事务式替换并可回滚）、设置页入口；core 与 shell 测试通过。
 
 ### IN_PROGRESS（iOS）
 已完成：
@@ -158,10 +164,10 @@
 - `apps/ios/PacketTunnel` 从 `providerConfiguration` 读取 config/home。
 
 剩余：
-1. 向 `gen/apple/project.yml` 注入 PacketTunnel app-extension 目标（XcodeGen）。
-2. 构建 Mihomo iOS 静态库 / XCFramework（Go + cgo，macOS runner）。
-3. Swift 与 Mihomo 的真实链接与调用链。
-4. App Group / entitlements / 签名配置。
+1. [x] 注入 `gen/apple/project.yml`：`scripts/ios/inject_packet_tunnel.py`（结构性、幂等；本地 fixture 验证目标/依赖/entitlements 合并）。
+2. [~] 构建 Mihomo iOS 静态库：`packaging/ios/mihomo-wrapper`（复用 Android Go 实现，仅导出 C ABI）+ `build-mihomo-xcframework.sh`（device + arm64 模拟器）；待 macOS CI 真实编译。
+3. [~] Swift 与 Mihomo 的真实链接与调用链：`MihomoBridge.swift` 已声明 start/stop/version/is-running，CI 构建后用 `nm`/`otool` 校验符号与 NetworkExtension 链接。
+4. [x] App Group / entitlements 注入（脚本合并，不覆盖既有键）；[!] 签名与 provisioning profile 缺凭据 → WAITING_EXTERNAL。
 
 ### WAITING_EXTERNAL
 - Apple 开发者签名与 provisioning profile。

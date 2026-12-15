@@ -17,6 +17,10 @@ import app.tauri.plugin.Plugin
 class StartArgs {
     lateinit var config: String
     lateinit var home: String
+    // Android per-app routing (empty = all apps). Serialized by the Rust
+    // plugin as allowedApps / disallowedApps.
+    var allowedApps: List<String> = emptyList()
+    var disallowedApps: List<String> = emptyList()
 }
 
 /**
@@ -31,6 +35,8 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
 
     private var pendingConfig: String? = null
     private var pendingHomeDir: String? = null
+    private var pendingAllowedApps: List<String> = emptyList()
+    private var pendingDisallowedApps: List<String> = emptyList()
 
     @Command
     fun startVpn(invoke: Invoke) {
@@ -39,10 +45,12 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
         if (permissionIntent != null) {
             pendingConfig = args.config
             pendingHomeDir = args.home
+            pendingAllowedApps = args.allowedApps
+            pendingDisallowedApps = args.disallowedApps
             startActivityForResult(invoke, permissionIntent, "vpnPermissionResult")
             return
         }
-        launchService(args.config, args.home, invoke)
+        launchService(args.config, args.home, args.allowedApps, args.disallowedApps, invoke)
     }
 
     @Command
@@ -64,10 +72,18 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(result)
     }
 
-    private fun launchService(config: String, homeDir: String, invoke: Invoke) {
+    private fun launchService(
+        config: String,
+        homeDir: String,
+        allowedApps: List<String>,
+        disallowedApps: List<String>,
+        invoke: Invoke,
+    ) {
         val intent = Intent(activity, ClashVpnService::class.java)
             .putExtra(ClashVpnService.EXTRA_CONFIG, config)
             .putExtra(ClashVpnService.EXTRA_HOME_DIR, homeDir)
+            .putStringArrayListExtra(ClashVpnService.EXTRA_ALLOWED_APPS, ArrayList(allowedApps))
+            .putStringArrayListExtra(ClashVpnService.EXTRA_DISALLOWED_APPS, ArrayList(disallowedApps))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             activity.startForegroundService(intent)
         } else {
@@ -80,10 +96,14 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
     fun vpnPermissionResult(invoke: Invoke, result: ActivityResult) {
         val config = pendingConfig
         val homeDir = pendingHomeDir
+        val allowedApps = pendingAllowedApps
+        val disallowedApps = pendingDisallowedApps
         pendingConfig = null
         pendingHomeDir = null
+        pendingAllowedApps = emptyList()
+        pendingDisallowedApps = emptyList()
         if (result.resultCode == Activity.RESULT_OK && config != null) {
-            launchService(config, homeDir ?: "", invoke)
+            launchService(config, homeDir ?: "", allowedApps, disallowedApps, invoke)
         } else {
             invoke.reject("VPN permission denied")
         }

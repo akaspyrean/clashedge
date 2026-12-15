@@ -1,6 +1,7 @@
 // src-tauri/src/commands/mod.rs
 //! Tauri 命令模块：暴露给前端的 API
 
+pub mod backup;
 pub mod config;
 pub mod connections;
 pub mod core;

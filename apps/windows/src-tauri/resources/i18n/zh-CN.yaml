@@ -253,6 +253,25 @@ profile_failover:
   active: "当前使用备用订阅“{backup}”；巡检正在探测主订阅。"
   saved: "备用订阅已保存"
 
+backup:
+  title: "备份与恢复"
+  hint: "备份订阅、设置与启用集合。恢复会覆盖当前订阅与设置并重载内核；备份含节点凭据，请妥善保管。"
+  export: "导出备份"
+  restore: "恢复备份"
+  exported: "备份已保存到 {path}"
+  restored: "备份已恢复"
+  confirm: "恢复备份将覆盖当前订阅、设置与启用集合，确定继续？"
+
+per_app:
+  title: "分应用代理"
+  hint: "仅 Android：选择哪些应用走 VPN。未填写包名等同于关闭；修改在下次连接 VPN 时生效。"
+  mode: "代理范围"
+  mode_off: "全部应用"
+  mode_allow: "仅所选应用"
+  mode_disallow: "排除所选应用"
+  packages: "应用包名"
+  placeholder: "每行一个包名，例如 com.example.app"
+
 profiles:
   title: "订阅"
   delete_title: "删除订阅「{name}」？"

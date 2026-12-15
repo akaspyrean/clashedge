@@ -542,6 +542,10 @@ pub fn run() {
             crate::commands::config::export_config,
             crate::commands::config::import_config,
             crate::commands::config::pick_import_file,
+            // Full backup / restore (subscriptions + settings + enabled set)
+            crate::commands::backup::export_backup,
+            crate::commands::backup::pick_backup_file,
+            crate::commands::backup::import_backup,
             // Connections commands
             crate::commands::connections::get_connections,
             crate::commands::connections::close_all_connections,

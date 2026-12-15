@@ -8,7 +8,10 @@ import type { ClashConfig } from "@/api/config";
 import PrefList from "@/components/PrefList.vue";
 import PrefRow from "@/components/PrefRow.vue";
 import { useNotify } from "@/composables/useNotify";
+import { useConfirm } from "@/composables/useConfirm";
+import { backupApi } from "@/api/backup";
 import { useConfigStore } from "@/stores/config";
+import { useCoreStore } from "@/stores/core";
 import { useGeodataStore } from "@/stores/geodata";
 import { useProfilesStore } from "@/stores/profiles";
 import { formatBytes } from "@/utils/format";
@@ -35,6 +38,23 @@ watch(
 );
 
 const cfg = computed(() => configStore.config as ClashConfig);
+const coreStore = useCoreStore();
+
+// Android-only per-app VPN routing. The backend normalizes invalid package
+// ids away; this control only edits the shared config.
+const perAppModes = ["off", "allow", "disallow"];
+const perAppPackages = computed({
+  get: () => (cfg.value["per-app"]?.packages ?? []).join("\n"),
+  set: (value: string) => {
+    cfg.value["per-app"] = {
+      ...cfg.value["per-app"],
+      packages: value
+        .split(/[\n,]/)
+        .map((item) => item.trim())
+        .filter(Boolean),
+    };
+  },
+});
 
 const logLevels = ["debug", "info", "warning", "error"];
 // geodata-mode 合法值 = 应用级（manual/use-external/remote，不写给 mihomo）
@@ -62,6 +82,41 @@ async function onBackupChange(value: string) {
   } catch (e) {
     backupSelection.value = profilesStore.failover?.backup_profile ?? "";
     notify.fail(e);
+  }
+}
+
+// Full backup: subscriptions + settings + enabled set, not just the runtime config.
+const backupBusy = ref(false);
+const confirm = useConfirm();
+
+async function onExportBackup() {
+  backupBusy.value = true;
+  try {
+    const path = await backupApi.export();
+    notify.ok(t("backup.exported", { path }));
+  } catch (e) {
+    notify.fail(e);
+  } finally {
+    backupBusy.value = false;
+  }
+}
+
+async function onRestoreBackup() {
+  try {
+    const json = await backupApi.pick();
+    if (!json) return;
+    const ok = await confirm(t("backup.confirm"), {
+      danger: true,
+      confirmText: t("backup.restore"),
+    });
+    if (!ok) return;
+    backupBusy.value = true;
+    await backupApi.import(json);
+    notify.ok(t("backup.restored"));
+  } catch (e) {
+    notify.fail(e);
+  } finally {
+    backupBusy.value = false;
   }
 }
 
@@ -127,6 +182,37 @@ onUnmounted(() => unlisten?.());
       </select>
       </template>
     </PrefRow>
+    <PrefRow
+      v-if="coreStore.status?.vpn_supported"
+      :title="t('per_app.title')"
+      :hint="t('per_app.hint')"
+      wide
+    >
+      <div class="per-app-row">
+        <select
+          v-model="cfg['per-app'].mode"
+          class="ce-select"
+          :aria-label="t('per_app.mode')"
+          style="width: 160px"
+        >
+          <option v-for="m in perAppModes" :key="m" :value="m">{{ t("per_app.mode_" + m) }}</option>
+        </select>
+        <textarea
+          v-model="perAppPackages"
+          class="ce-input per-app-packages"
+          :disabled="cfg['per-app'].mode === 'off'"
+          :placeholder="t('per_app.placeholder')"
+          :aria-label="t('per_app.packages')"
+          rows="3"
+        />
+      </div>
+    </PrefRow>
+    <PrefRow :title="t('backup.title')" :hint="t('backup.hint')" wide>
+      <div class="backup-row">
+        <CeButton :loading="backupBusy" @click="onExportBackup">{{ t("backup.export") }}</CeButton>
+        <CeButton :loading="backupBusy" @click="onRestoreBackup">{{ t("backup.restore") }}</CeButton>
+      </div>
+    </PrefRow>
     <PrefRow :title="t('geodata.title')">
       <div class="geo-row">
         <span v-if="geoStore.status" class="geo-status" role="status">
@@ -156,6 +242,29 @@ onUnmounted(() => unlisten?.());
   font: var(--ce-type-caption);
   color: var(--ce-text-tertiary);
   font-variant-numeric: tabular-nums;
+}
+
+.backup-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ce-space-2);
+  flex-wrap: wrap;
+}
+
+.per-app-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--ce-space-2);
+  width: min(100%, 420px);
+  margin-left: auto;
+}
+
+.per-app-packages {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--ce-font-mono);
 }
 
 .geo-ctl-label {
