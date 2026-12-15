@@ -1,6 +1,3 @@
-// src-tauri/src/commands/rules.rs
-//! 规则命令：获取当前运行配置的规则列表（只读）
-
 use crate::util::error::Result;
 use tauri::{command, Manager};
 

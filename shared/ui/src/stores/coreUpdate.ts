@@ -1,4 +1,3 @@
-// src/stores/coreUpdate.ts - Mihomo 核心更新独立于便携应用更新。
 
 import { defineStore } from "pinia";
 import { coreUpdateApi, type CoreUpdateStatus, type StagedCoreUpdate } from "@/api/coreUpdate";

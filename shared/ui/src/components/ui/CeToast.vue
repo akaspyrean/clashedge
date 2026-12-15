@@ -1,5 +1,4 @@
 <script setup lang="ts">
-// 全局提示容器：渲染 useToast 的队列。
 import { dismissToast, toasts } from "@/composables/useToast";
 </script>
 

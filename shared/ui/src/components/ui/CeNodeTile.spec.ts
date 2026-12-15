@@ -52,7 +52,6 @@ describe("CeNodeTile", () => {
     const withRegion = mountTile({ region: "香港" });
     expect(withRegion.find(".ce-tile__region").exists()).toBe(true);
     expect(withRegion.find(".ce-tile__region").text()).toBe("HK");
-    // 地区标签与延迟标签是兄弟节点（不互相嵌套）
     expect(withRegion.find(".ce-tile__region .ce-lat").exists()).toBe(false);
     expect(withRegion.find(".ce-lat .ce-tile__region").exists()).toBe(false);
   });
@@ -65,7 +64,6 @@ describe("CeNodeTile", () => {
     expect(items).toHaveLength(2);
     expect(items[0].classes()).toContain("ce-tile__region");
     expect(items[1].classes()).toContain("ce-lat");
-    // 名称区与 meta 行是同级节点，延迟/地区不再绝对定位压住名称
     expect(withRegion.find(".ce-tile__main .ce-tile__meta").exists()).toBe(false);
   });
 

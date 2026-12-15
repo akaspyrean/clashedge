@@ -1,5 +1,3 @@
-// src/stores/profiles.ts
-// 配置文件状态：列表、增删改、重命名、激活。
 
 import { defineStore } from "pinia";
 import { profilesApi, type ProfileInfo } from "@/api/profiles";
@@ -45,9 +43,7 @@ export const useProfilesStore = defineStore("profiles", {
       await profilesApi.import(name, content);
       await this.list();
     },
-    /** 导出：返回完整 YAML 文本，不改变列表。 */
     exportContent: (name: string) => profilesApi.export(name),
-    /** 重新拉取订阅内容（激活中则后端热重载生效）。 */
     async refreshSubscription(name: string) {
       await profilesApi.updateProfile(name);
       await this.list();
@@ -58,7 +54,6 @@ export const useProfilesStore = defineStore("profiles", {
     },
     getContent: (name: string) => profilesApi.getContent(name),
     updateContent: (name: string, content: string) => profilesApi.updateContent(name, content),
-    /** 启用/停用一个订阅；后端会立即应用合并后的节点池。 */
     async setEnabled(name: string, enabled: boolean) {
       await profilesApi.setEnabled(name, enabled);
       await this.list();

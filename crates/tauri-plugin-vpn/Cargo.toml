@@ -3,7 +3,7 @@ name = "tauri-plugin-vpn"
 version = "0.1.0"
 edition = "2021"
 publish = false
-license = "MIT"
+license.workspace = true
 description = "Android/iOS VPN bridge plugin for ClashEdge (VpnService / Network Extension)"
 # Required by tauri-plugin's build script.
 links = "tauri-plugin-vpn"

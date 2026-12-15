@@ -1,36 +1,3 @@
-// src-tauri/src/update/mod.rs
-//! Portable Updater（真实签名信任链）
-//!
-//! 便携包更新走自有链路：
-//!
-//! ```text
-//! 内置公钥（编译期固定）
-//!   ↓
-//! 下载 portable-manifest.json + portable-manifest.json.minisig
-//!   ↓
-//! minisign 验签 manifest（未签名 / 错签名 / 公钥不匹配 → 一律拒绝）
-//!   ↓
-//! 解析 manifest（version/url/sha256 从此才可信）
-//!   ↓
-//! 流式下载 ZIP → SHA256 与 manifest 比对
-//!   ↓
-//! 暂存 Data/update-staging/ + 写 pending.json
-//!   ↓
-//! 下次由根启动器在拉起内层前应用（见 packaging/windows/launcher/ 下的启动器源码，
-//! 启动器带更新事务 journal，断电可恢复；Data/ 永不被替换）
-//! ```
-//!
-//! 暂存目录同时保存已验签的 `manifest.json` + `manifest.minisig`。启动器（.NET
-//! Framework，没有 Ed25519）在应用更新前调用**当前已安装**的内层程序
-//! `ClashEdge.exe --verify-staged <staging>` 重新验签并核对 ZIP 的 SHA256，
-//! 使 `pending.json` 里的哈希与签名信任链绑定，而不是只信 `pending.json` 自带的值。
-//!
-//! 安全边界：
-//! - 签名不是 optional：公钥未配置或验签失败时更新功能整体不可用；
-//! - 前端传入的 version/url/hash 一律不信任——`download_update` 命令无参数，
-//!   只使用 `check_update` 刚验证过并缓存的后端 manifest；
-//! - 本模块只做「检查 / 验签 / 下载 / 暂存」，绝不在运行中自我替换。
-
 pub mod core;
 
 use base64::{engine::general_purpose, Engine as _};
@@ -40,16 +7,9 @@ use tracing::{info, warn};
 
 use crate::util::error::{Error, Result};
 
-/// 更新清单地址（GitHub Releases latest 钉定产物）。
-/// 客户端同时拉取 `<endpoint>.minisig` 作为其 minisign 签名。
 pub const UPDATE_ENDPOINT: &str =
     "https://github.com/akaspyrean/clashedge/releases/latest/download/portable-manifest.json";
 
-/// 更新清单验签公钥（minisign 公钥，base64）。
-///
-/// 编译期由环境变量 `CLASHEDGE_UPDATE_PUBKEY` 注入（release workflow 从
-/// 同一枚私钥对应的仓库 Secret 传入）。为空 = 更新链不可用，check_update
-/// 返回明确错误——绝不降级成"纯 SHA256 无身份校验"的自动更新。
 pub const UPDATE_PUBLIC_KEY: &str = match option_env!("CLASHEDGE_UPDATE_PUBKEY") {
     Some(k) => k,
     None => "",
@@ -59,26 +19,20 @@ pub const UPDATE_PUBLIC_KEY: &str = match option_env!("CLASHEDGE_UPDATE_PUBKEY")
 /// 但签名密钥一旦泄露也不能把客户端导向任意主机）。
 pub const DOWNLOAD_URL_PREFIX: &str = "https://github.com/akaspyrean/clashedge/releases/download/";
 
-/// 单次下载大小上限（便携包 ZIP 正常 <100 MB）
 const MAX_UPDATE_BYTES: u64 = 300 * 1024 * 1024;
-/// 整体下载 deadline
 const DOWNLOAD_DEADLINE: std::time::Duration = std::time::Duration::from_secs(900);
 
-/// 更新清单（scripts/release/make-update-manifest.py 生成的 portable-manifest.json）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateManifest {
     pub version: String,
     pub url: String,
-    /// ZIP 的小写十六进制 SHA256
     pub sha256: String,
     #[serde(default)]
     pub notes: String,
-    /// 发布时间（unix 秒，信息性字段；由发布脚本写入）
     #[serde(default)]
     pub released_at: u64,
 }
 
-/// 已验签的清单及其原始字节 / 签名文本（暂存时原样落盘供启动器复验）。
 #[derive(Debug, Clone)]
 pub struct VerifiedUpdate {
     pub manifest: UpdateManifest,
@@ -87,14 +41,12 @@ pub struct VerifiedUpdate {
     pub at: std::time::Instant,
 }
 
-/// 检查结果 + 验签材料
 pub struct CheckOutcome {
     pub status: UpdateStatus,
     pub raw: Vec<u8>,
     pub signature: String,
 }
 
-/// 检查结果
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum UpdateStatus {
@@ -108,26 +60,17 @@ pub enum UpdateStatus {
     },
 }
 
-/// 暂存区 pending 记录（启动器据此应用更新）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PendingUpdate {
     pub version: String,
-    /// 暂存 ZIP 的绝对路径
     pub zip_path: String,
-    /// 已验证的 SHA256（启动器应用前复验）
     pub sha256: String,
 }
 
-/// 当前应用版本。唯一来源是发布 tag：CI 发布构建时注入
-/// `CLASHEDGE_RELEASE_VERSION`（编译期常量），本地 dev 构建为 "dev"。
-/// Cargo.toml 的 version 仅为 cargo 元数据，不参与任何版本决策。
 pub fn current_version() -> &'static str {
     option_env!("CLASHEDGE_RELEASE_VERSION").unwrap_or("dev")
 }
 
-/// 解析 "x.y.z" 为 (x, y, z)；解析失败返回 None。
-/// pub(crate)：geodata::rules 的 min_client_version 前向兼容校验复用同一实现，
-/// 避免两处版本比较逻辑漂移。
 pub(crate) fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
     let mut it = v.trim().trim_start_matches('v').split('.');
     let a = it.next()?.parse().ok()?;
@@ -136,7 +79,6 @@ pub(crate) fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
     Some((a, b, c))
 }
 
-/// 远端版本是否比当前新
 fn is_newer(remote: &str, current: &str) -> bool {
     match (parse_version(remote), parse_version(current)) {
         (Some(r), Some(c)) => r > c,
@@ -144,14 +86,6 @@ fn is_newer(remote: &str, current: &str) -> bool {
     }
 }
 
-/// 解析更新验签公钥，兼容三种仓库 Secret 注入形态：
-///
-/// 1. 裸 base64（56 字符 "RW..."）→ `from_base64`；
-/// 2. 完整 minisign.pub 文件文本（untrusted comment 行 + 公钥行）→ `decode`；
-/// 3. base64 包裹的密钥文件文本（整份 minisign.pub 被 base64 后存入 Secret）→
-///    先解开外层 base64，再按 minisign.pub 文本解析。
-///
-/// 任一形态命中即返回公钥；全部失败返回 `InvalidEncoding`。
 fn parse_update_pubkey(
     raw: &str,
 ) -> std::result::Result<minisign_verify::PublicKey, minisign_verify::Error> {
@@ -171,12 +105,6 @@ fn parse_update_pubkey(
     minisign_verify::PublicKey::decode(text.trim())
 }
 
-/// 用内置公钥验证 manifest 的 minisign 签名。
-///
-/// - `manifest_bytes`：manifest 文件的原始字节（验签对象是文件本身）；
-/// - `sig_file_text`：`.minisig` 文件全文（第 2 行是 base64 签名 blob）。
-///
-/// 未签名、格式错误、公钥不匹配、数据被篡改 → 全部 Err。
 pub fn verify_manifest_signature(
     pubkey_b64: &str,
     manifest_bytes: &[u8],
@@ -187,19 +115,10 @@ pub fn verify_manifest_signature(
             "更新验签公钥未配置（CLASHEDGE_UPDATE_PUBKEY）；拒绝接受未签名清单".to_string(),
         ));
     }
-    // minisign-verify 0.3 把公钥解析拆成两个方法：from_base64 只吃纯 base64，
-    // decode 吃完整 minisign.pub 格式（含 untrusted comment 行）。0.2.5 的
-    // from_base64 两者都吃。为兼容仓库 Secret 里可能出现的三种注入形态——
-    // (1) 裸 base64 (56 字符 "RW...")；
-    // (2) 完整 minisign.pub 文本；
-    // (3) base64 包裹的密钥文件文本（整个 minisign.pub 被 base64 后存入）——
-    // 依次尝试，任一命中即可。
     let pk = parse_update_pubkey(pubkey_b64)
         .map_err(|e| Error::Other(format!("内置更新公钥非法：{}", e)))?;
     let signature = minisign_verify::Signature::decode(sig_file_text)
         .map_err(|e| Error::Other(format!("签名解码失败（.minisig 格式非法）：{}", e)))?;
-    // 现代 minisign（prehashed，"ED"）直接通过；旧版非预哈希签名（"Ed"）
-    // 需要显式允许 legacy 模式。两者都验不过才算不可信。
     match pk.verify(manifest_bytes, &signature, false) {
         Ok(()) => Ok(()),
         Err(minisign_verify::Error::UnexpectedAlgorithm) => pk
@@ -211,10 +130,8 @@ pub fn verify_manifest_signature(
     }
 }
 
-/// 下载 `.minisig` 签名文件文本。缺失（HTTP 失败/非成功码）一律 Err——
-/// 未签名清单不可接受。
 async fn fetch_signature_text(app: &tauri::AppHandle) -> Result<String> {
-    const MAX_SIGNATURE_BYTES: u64 = 4096; // minisig 签名通常 < 1 KB
+    const MAX_SIGNATURE_BYTES: u64 = 4096;
     let sig_url = format!("{}.minisig", UPDATE_ENDPOINT);
     let resp = crate::util::fetch::get_direct_first(app, &sig_url).await?;
     if !resp.status().is_success() {
@@ -238,9 +155,6 @@ async fn fetch_signature_text(app: &tauri::AppHandle) -> Result<String> {
         .map_err(|e| Error::Other(format!("invalid update manifest signature: {}", e)))
 }
 
-/// 检查更新：下载 manifest + 签名 → 验签 → 解析比较版本。
-/// 签名无效 / 清单非法 / 网络失败一律返回 Err——不假装"已是最新"。
-/// 成功返回的 manifest 已通过信任链，可直接用于下载暂存。
 pub async fn check_for_update(app: &tauri::AppHandle) -> Result<CheckOutcome> {
     if UPDATE_PUBLIC_KEY.trim().is_empty() {
         return Err(Error::Other(
@@ -255,7 +169,6 @@ pub async fn check_for_update(app: &tauri::AppHandle) -> Result<CheckOutcome> {
             resp.status()
         )));
     }
-    // 限制 manifest body 大小（清单通常 < 10 KB）
     const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
     let manifest_bytes = resp
         .bytes()
@@ -269,7 +182,6 @@ pub async fn check_for_update(app: &tauri::AppHandle) -> Result<CheckOutcome> {
         )));
     }
 
-    // 先验签，再解析内容——未通过信任链的 manifest 内容一律不看。
     let sig_text = fetch_signature_text(app).await?;
     verify_manifest_signature(UPDATE_PUBLIC_KEY, &manifest_bytes, &sig_text)?;
 
@@ -292,7 +204,6 @@ pub async fn check_for_update(app: &tauri::AppHandle) -> Result<CheckOutcome> {
             crate::util::fetch::redact_url_for_log(&manifest.url)
         )));
     }
-    // 回滚防护：拒绝比本机已见过的最高版本更旧的（重放的）已签名清单。
     guard_against_rollback(app, &manifest.version)?;
     // SSRF：manifest 的 url 也必须过禁段校验（下载时 get_direct_first 还会再验）
     crate::util::fetch::validate_url_app(app, &manifest.url).await?;
@@ -316,7 +227,6 @@ pub async fn check_for_update(app: &tauri::AppHandle) -> Result<CheckOutcome> {
     })
 }
 
-/// 记录并检查本机见过的最高清单版本（`Data/update-state.json`）。
 fn guard_against_rollback(app: &tauri::AppHandle, version: &str) -> Result<()> {
     let path = crate::util::paths::get_app_data_dir(app)?.join("update-state.json");
     let seen: Option<String> = std::fs::read_to_string(&path)
@@ -351,7 +261,6 @@ fn guard_against_rollback(app: &tauri::AppHandle, version: &str) -> Result<()> {
     Ok(())
 }
 
-/// 版本号作为文件名片段：只允许 `[0-9A-Za-z._-]`，其余替换为 `_`。
 fn safe_version_component(v: &str) -> String {
     v.chars()
         .map(|c| {
@@ -365,7 +274,6 @@ fn safe_version_component(v: &str) -> String {
         .collect()
 }
 
-/// 暂存目录：Data/update-staging/
 fn staging_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf> {
     let dir = crate::util::paths::get_app_data_dir(app)?.join("update-staging");
     std::fs::create_dir_all(&dir)
@@ -373,22 +281,18 @@ fn staging_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf> {
     Ok(dir)
 }
 
-/// 读取暂存中的 pending 更新（无/损坏 → None）
 pub fn read_pending(app: &tauri::AppHandle) -> Option<PendingUpdate> {
     let path = staging_dir(app).ok()?.join("pending.json");
     let content = std::fs::read_to_string(path).ok()?;
     serde_json::from_str(&content).ok()
 }
 
-/// 清除暂存（用户取消或启动器应用成功后调用）
 pub fn clear_staging(app: &tauri::AppHandle) {
     if let Ok(dir) = staging_dir(app) {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
-/// 下载并暂存更新：流式写入 → 同步计算 SHA256 → 与 manifest 比对
-/// → 写 pending.json。任何一步失败都清理暂存并返回 Err。
 pub async fn download_and_stage(
     app: &tauri::AppHandle,
     verified: &VerifiedUpdate,
@@ -401,7 +305,6 @@ pub async fn download_and_stage(
     ));
     let tmp_path = dir.join("update.zip.download");
 
-    // 清掉上次残留的半截下载
     let _ = std::fs::remove_file(&tmp_path);
 
     let expected = manifest.sha256.to_lowercase();
@@ -472,7 +375,6 @@ pub async fn download_and_stage(
         ));
     }
 
-    // 原子就位：rename 到正式名
     std::fs::rename(&tmp_path, &zip_path).map_err(|e| {
         Error::Io(std::io::Error::new(
             e.kind(),
@@ -485,7 +387,6 @@ pub async fn download_and_stage(
         zip_path: zip_path.to_string_lossy().to_string(),
         sha256: expected,
     };
-    // 已验签清单原样落盘：启动器据此调用 `--verify-staged` 复验信任链。
     crate::util::atomic::atomic_write(&dir.join("manifest.json"), &verified.raw)?;
     crate::util::atomic::atomic_write(
         &dir.join("manifest.minisig"),
@@ -493,7 +394,6 @@ pub async fn download_and_stage(
     )?;
     let pending_json =
         serde_json::to_string_pretty(&pending).map_err(|e| Error::Other(e.to_string()))?;
-    // pending.json 最后写入：它的存在 = 暂存完整（启动器以它为触发条件）
     crate::util::atomic::atomic_write(&dir.join("pending.json"), pending_json.as_bytes())?;
     info!(
         "Update {} staged and verified (sha256 ok); launcher will apply on next start",
@@ -521,8 +421,6 @@ fn sha256_file(path: &std::path::Path) -> Result<String> {
     Ok(hex_encode(&hasher.finalize()))
 }
 
-/// 复验暂存目录：签名有效（由 `verify_sig` 决定）、清单 / pending / ZIP 三方
-/// 版本与 SHA256 一致、ZIP 位于暂存目录内。任何不一致 → Err。
 pub fn verify_staged_with<F>(dir: &std::path::Path, verify_sig: F) -> Result<()>
 where
     F: Fn(&[u8], &str) -> Result<()>,
@@ -591,9 +489,6 @@ pub fn cli_verify_signature() -> Option<i32> {
     }
 }
 
-/// 命令行入口 `ClashEdge.exe --verify-staged <staging-dir>`：由启动器在应用更新前调用。
-/// 返回 `Some(exit_code)` 表示已处理（调用方应直接退出进程），`None` 表示不是该模式。
-/// 失败原因写入 `<staging>/verify-error.txt`（GUI 子系统没有控制台输出）。
 pub fn cli_verify_staged() -> Option<i32> {
     let args: Vec<String> = std::env::args().collect();
     let idx = args.iter().position(|a| a == "--verify-staged")?;
@@ -633,13 +528,10 @@ mod tests {
         assert_eq!(parse_version(""), None);
     }
 
-    /// 版本唯一来源是发布 tag（CI 注入 CLASHEDGE_RELEASE_VERSION）；
-    /// 本地 dev 构建自报 "dev"，不可解析为语义版本 → 永不提示更新。
     #[test]
     fn dev_build_never_reports_updates() {
         assert_eq!(parse_version("dev"), None);
         assert!(!is_newer("v999.999.999", "dev"));
-        // 当前构建的版本字符串总能被 parse（发布产物为 x.y.z）
         if current_version() != "dev" {
             assert!(parse_version(current_version()).is_some());
         }
@@ -683,18 +575,15 @@ mod tests {
     fn verify_staged_accepts_consistent_staging() {
         let dir = stage_fixture("ok", b"zip-bytes", false);
         verify_staged_with(&dir, |_, _| Ok(())).unwrap();
-        // 签名校验失败 → 拒绝
         assert!(verify_staged_with(&dir, |_, _| Err(Error::Other("bad sig".into()))).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn verify_staged_rejects_swapped_zip_or_manifest_mismatch() {
-        // 清单 sha 与 pending 不一致（pending.json 被伪造）
         let dir = stage_fixture("mismatch", b"zip-bytes", true);
         assert!(verify_staged_with(&dir, |_, _| Ok(())).is_err());
         let _ = std::fs::remove_dir_all(&dir);
-        // ZIP 被替换：pending/manifest 一致，但文件内容哈希对不上
         let dir = stage_fixture("swap", b"zip-bytes", false);
         std::fs::write(dir.join("ClashEdge-9.9.9.zip"), b"malicious").unwrap();
         assert!(verify_staged_with(&dir, |_, _| Ok(())).is_err());
@@ -713,14 +602,8 @@ mod tests {
         assert_eq!(hex_encode(&[0xde, 0xad]), "dead");
     }
 
-    // ---- 签名信任链 ----
-
-    /// 官方 minisign 测试向量（jedisct1/minisign 与 minisign-verify crate
-    /// 同源的公开测试密钥对，仅用于证明验签实现正确）。
     const TEST_PUBKEY: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
-    /// 现代 minisign 默认（prehashed，"ED"）签名，对象为 b"test"
     const TEST_SIG_PREHASHED: &str = "untrusted comment: signature from minisign secret key\nRUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=\ntrusted comment: timestamp:1556193335\tfile:test\ny/rUw2y8/hOUYjZU71eHp/Wo1KZ40fGy2VJEDl34XMJM+TX48Ss/17u3IvIfbVR1FkZZSNCisQbuQY+bHwhEBg==\n";
-    /// 旧版非预哈希（"Ed"）签名，对象为 b"test"
     const TEST_SIG_LEGACY: &str = "untrusted comment: signature from minisign secret key\nRWQf6LRCGA9i59SLOFxz6NxvASXDJeRtuZykwQepbDEGt87ig1BNpWaVWuNrm73YiIiJbq71Wi+dP9eKL8OC351vwIasSSbXxwA=\ntrusted comment: timestamp:1555779966\tfile:test\nQtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfNQUaOAA==\n";
     const TEST_MESSAGE: &[u8] = b"test";
 
@@ -767,23 +650,19 @@ mod tests {
 
     #[test]
     fn wrong_key_rejected() {
-        // 同源密钥对的另一把公钥（minisign README 示例）
         let other_key = "RWTSM+4HvQhTm9D4BpOT5d6cN0zW8KsvX8lbSFSbE9WxWpS2mEXWLmuO";
         assert!(verify_manifest_signature(other_key, TEST_MESSAGE, TEST_SIG_PREHASHED).is_err());
     }
 
     #[test]
     fn unsigned_and_malformed_rejected() {
-        // 未配置公钥 → 拒绝（不降级）
         assert!(verify_manifest_signature("", TEST_MESSAGE, TEST_SIG_PREHASHED).is_err());
         assert!(verify_manifest_signature("   ", TEST_MESSAGE, TEST_SIG_PREHASHED).is_err());
-        // 空 / 单行 / 垃圾签名 → 拒绝
         assert!(verify_manifest_signature(TEST_PUBKEY, TEST_MESSAGE, "").is_err());
         assert!(
             verify_manifest_signature(TEST_PUBKEY, TEST_MESSAGE, "untrusted comment only\n")
                 .is_err()
         );
-        // 篡改过的签名行（base64 合法但内容不对）→ 拒绝
         let forged = "untrusted comment: forged\nRUQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\ntrusted comment: x\ny/rUw2y8/hOUYjZU71eHp/Wo1KZ40fGy2VJEDl34XMJM+TX48Ss/17u3IvIfbVR1FkZZSNCisQbuQY+bHwhEBg==\n".to_string();
         assert!(verify_manifest_signature(TEST_PUBKEY, TEST_MESSAGE, &forged).is_err());
     }

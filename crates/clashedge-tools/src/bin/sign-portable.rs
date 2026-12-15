@@ -1,13 +1,3 @@
-//! Authenticode-sign the binaries inside an already built portable ZIP.
-//!
-//! Merged from `scripts/windows/{codesign,sign-portable}.ps1`. Release CI builds
-//! the ZIP in an unprivileged job and signs it here, in the publish job that is
-//! the only one holding signing secrets. The archive is re-packed with the same
-//! layout (`ClashEdge/` top-level folder) and its SHA256 file is rewritten.
-//!
-//! Signing itself is delegated to the Windows SDK `signtool.exe`: no signing
-//! algorithm is re-implemented here.
-
 use anyhow::{bail, Context, Result};
 use base64::Engine as _;
 use clashedge_tools::{sha256_file, zip_directory_with_prefix, Args};
@@ -145,8 +135,6 @@ fn sign(signtool: &Path, pfx: &Path, target: &Path) -> Result<()> {
             status.code()
         );
     }
-    // The release certificate is self-signed, so an untrusted root is expected;
-    // a missing or broken signature is not.
     let subject = clashedge_tools::authenticode::signer_subject_allow_untrusted(target)?;
     println!("    signer: {subject}");
     Ok(())

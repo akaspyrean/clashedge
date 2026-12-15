@@ -21,24 +21,15 @@ use crate::proxy::system_proxy::SystemProxyConfig;
 use crate::util::atomic::atomic_write;
 use crate::util::error::{Error, Result};
 
-/// journal 文件名（位于应用数据目录）
 const JOURNAL_FILE: &str = "proxy-session.json";
 
-/// 系统代理会话记录
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProxyJournal {
-    /// 会话 id（UUID 形式的随机串，用于人工排查）
     pub session_id: String,
-    /// 写入时的应用进程 PID
     pub pid: u32,
-    /// 当时 mihomo 的 mixed-port（判断注册表代理是否指向本应用）
     pub mixed_port: u16,
-    /// 开启系统代理**之前**的 Windows 代理状态（None = 用户原本没有代理）
     pub original: Option<SystemProxyConfig>,
-    /// 是否由本应用接管了系统代理
     pub owned: bool,
-    /// 接管成功后应存在的完整 Windows 代理状态。
-    /// v1.0.4 journal 没有此字段；旧文件按 mixed_port 生成 canonical 状态。
     #[serde(default)]
     pub managed: Option<SystemProxyConfig>,
 }
@@ -75,7 +66,6 @@ pub fn write_journal(data_dir: &std::path::Path, journal: &ProxyJournal) -> Resu
     Ok(())
 }
 
-/// 删除 journal（干净关闭路径）。不存在时静默成功。
 pub fn clear_journal(data_dir: &std::path::Path) {
     let path = journal_path(data_dir);
     if path.exists() {
@@ -87,7 +77,6 @@ pub fn clear_journal(data_dir: &std::path::Path) {
     }
 }
 
-/// 读取 journal（损坏/缺失 → None）
 pub fn read_journal(data_dir: &std::path::Path) -> Option<ProxyJournal> {
     let content = std::fs::read_to_string(journal_path(data_dir)).ok()?;
     match serde_json::from_str(&content) {
@@ -106,9 +95,6 @@ fn canonical_managed(journal: &ProxyJournal) -> SystemProxyConfig {
         .unwrap_or_else(|| crate::proxy::system_proxy::managed_proxy_config(journal.mixed_port))
 }
 
-/// 端口切换已安全释放旧 ownership、但新端口接管随后失败时，只有 Windows
-/// 仍精确等于释放后的用户基线，才允许把旧 journal/managed 状态写回。
-/// 退避期间用户或其他软件一旦修改任一字段，就拒绝回滚，避免覆盖新接管者。
 fn restore_system_proxy_or_disable(snapshot: &SystemProxyConfig) -> Result<()> {
     if *snapshot == crate::proxy::system_proxy::disabled_proxy_config() {
         crate::proxy::system_proxy::disable_system_proxy()
@@ -186,8 +172,6 @@ fn points_at_managed_address(current: &SystemProxyConfig, managed: &SystemProxyC
     current.enabled && current.address == managed.address
 }
 
-/// ownership 释放的可测试主体：只有完整 managed 状态仍一致时才写注册表；
-/// 写后复读与 original 精确相等，才允许清 journal。
 fn release_with<Read, Restore, Clear>(
     journal: Option<ProxyJournal>,
     journal_exists: bool,
@@ -303,7 +287,6 @@ where
     })
 }
 
-/// 正常退出、手动关闭、异常启动恢复共用的唯一 ownership 释放入口。
 pub fn release_owned_proxy(
     data_dir: &std::path::Path,
     expected_port: u16,
@@ -326,12 +309,10 @@ pub fn recover_on_startup(
     release_owned_proxy(data_dir, expected_port)
 }
 
-/// 建立 ownership。重复开启不会覆盖 original；端口变化先安全释放旧 ownership。
 pub fn acquire_system_proxy(data_dir: &std::path::Path, mixed_port: u16) -> Result<()> {
     acquire_system_proxy_if_unchanged(data_dir, mixed_port, None)
 }
 
-/// Mihomo 崩溃重启时传入 `expected_current`，确保退避期间的用户修改不被覆盖。
 pub fn acquire_system_proxy_if_unchanged(
     data_dir: &std::path::Path,
     mixed_port: u16,
@@ -358,8 +339,6 @@ pub fn acquire_system_proxy_if_unchanged(
                 "Cannot change system proxy: existing ClashEdge ownership is ambiguous".to_string(),
             ));
         } else {
-            // 保留 journal 作为“曾由 ClashEdge 接管、现已被外部修改”的证据。
-            // 若此处删除，下一次开启尝试会把外部代理误当作全新 baseline 并覆盖。
             return Err(Error::Other(
                 "Cannot reacquire system proxy because Windows proxy ownership changed".to_string(),
             ));
@@ -452,7 +431,6 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    /// 创建一次性临时目录（测试专属，语义类似 launcher 测试的 temp root）
     fn temp_data_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "clashedge-journal-test-{}-{}-{}",
@@ -516,7 +494,6 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        // 不创建 missing_parent，直接在其下写文件必然失败
         let err = write_journal(&missing_parent, &sample_journal());
         assert!(err.is_err(), "write_journal must surface failure");
     }

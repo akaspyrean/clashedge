@@ -1,14 +1,3 @@
-// scripts/tokens/build.ts - zero-dependency design token generator.
-//
-// One source (design/tokens.json) and one generator for every visual artifact:
-//   - shared/ui/src/styles/tokens.css        CSS variables for the shared UI
-//   - shared/ui/src/styles/tokens.generated.ts  programmatic theme colors
-//   - apps/windows/src-tauri/src/design_tokens.rs  native window / tray colors
-//
-// Three layers: primitive -> semantic (per theme) -> component. References use
-// {path.to.token}; a semantic reference without a theme segment is resolved in
-// the current theme ({semantic.bg-page} -> semantic.light.bg-page under light).
-// Output is deterministic (stable order, LF), so CI verifies it with --check.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,7 +44,6 @@ const outputs = {
   nativeJson: resolve(root, "design", "generated", "native-tokens.json"),
 };
 
-// ---- flattening / lookup -------------------------------------------------
 
 function flatten(value: Json, prefix: string[] = []): [string, string][] {
   if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -77,18 +65,15 @@ const leaves = new Map<string, string>([
   ...flatten(tokens.component ?? {}, ["component"]),
 ]);
 
-// ---- reference resolution ------------------------------------------------
 
 const REFERENCE = /\{([A-Za-z0-9_.-]+)\}/g;
 
-/** Resolve one value, following references with cycle detection. */
 function resolveToken(value: string, theme: Theme, stack: string[] = []): string {
   return value.replace(REFERENCE, (_match, reference: string) => {
     if (stack.includes(reference)) {
       throw new Error(`circular token reference: ${[...stack, reference].join(" -> ")}`);
     }
     let path = reference;
-    // Theme-relative semantic reference: {semantic.bg-page} -> semantic.<theme>.bg-page
     if (
       path.startsWith("semantic.") &&
       !path.startsWith("semantic.global.") &&
@@ -109,7 +94,6 @@ function resolveToken(value: string, theme: Theme, stack: string[] = []): string
 const resolveGroup = (group: TokenGroup, theme: Theme): [string, string][] =>
   Object.entries(group).map(([key, value]) => [key, resolveToken(value, theme)]);
 
-// ---- validation ----------------------------------------------------------
 
 if (!tokens.primitive || !tokens.semantic?.global || !tokens.semantic.light || !tokens.semantic.dark) {
   throw new Error("design/tokens.json: missing primitive / semantic layers");
@@ -127,7 +111,6 @@ const globalEntries = resolveGroup(tokens.semantic.global, "light");
 const lightEntries = resolveGroup(tokens.semantic.light, "light");
 const darkEntries = resolveGroup(tokens.semantic.dark, "dark");
 
-// ---- contrast guard (WCAG 2.2 AA for normal text) ------------------------
 
 function channel(value: number): number {
   const s = value / 255;
@@ -191,7 +174,6 @@ for (const entry of componentEntries) {
   }
 }
 
-// ---- generators ----------------------------------------------------------
 
 const HEADER = (comment: string) =>
   `${comment} AUTO-GENERATED - do not edit.\n${comment} Source: design/tokens.json  ·  Generator: scripts/tokens/build.ts  ·  Run: pnpm tokens\n`;
@@ -334,7 +316,6 @@ const generated: { path: string; content: string }[] = [
   { path: outputs.nativeJson, content: generateNativeJson() },
 ];
 
-// ---- write or check ------------------------------------------------------
 
 const check: boolean = process.argv.includes("--check");
 let stale = false;
@@ -344,7 +325,6 @@ for (const output of generated) {
     try {
       existing = readFileSync(output.path, "utf8");
     } catch {
-      // missing counts as stale
     }
     if (existing.replace(/\r\n/g, "\n") !== output.content) {
       console.error(`tokens: OUT OF DATE ${output.path} (run pnpm tokens)`);

@@ -1,11 +1,3 @@
-//! Fault-injection checks for the launcher update transaction.
-//!
-//! These simulate every kill point of the journal state machine and assert
-//! that the next start recovers to a runnable state (never a mixed or missing
-//! App/launcher). They run both as regular `cargo test` cases and from the
-//! packaged executable (`ClashEdge.exe --test-recovery`), so the real release
-//! artifact is verified, not only the source tree.
-
 #![cfg(windows)]
 
 use crate::data::{rebase, sync_default_data};

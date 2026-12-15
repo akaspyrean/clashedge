@@ -1,14 +1,3 @@
-//! Release helper for the Mihomo core publishing workflow.
-//!
-//! Replaces three inline scripts (Python/JavaScript) that lived in
-//! `.github/workflows/manual-publish-mihomo-core.yml`:
-//!
-//! - `mihomo-core-manifest`: hash the core binary and write its compact manifest
-//! - `unwrap-minisig`: turn the Tauri signer's base64 output into the standard
-//!   4-line minisign text consumed by the client
-//! - `minisign-pubkey`: extract the usable public-key line from the configured
-//!   secret (raw text or base64-wrapped)
-
 use anyhow::{bail, Context, Result};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
@@ -43,8 +32,6 @@ fn main() -> Result<()> {
     }
 }
 
-/// Extract `App/ClashEdge/ClashEdge.exe` from the portable ZIP so the release
-/// job can verify the manifest signature with the exact binary being shipped.
 fn extract_inner(args: &Args) -> Result<()> {
     let zip_path = PathBuf::from(args.required("zip")?);
     let out = PathBuf::from(args.required("out")?);
@@ -71,8 +58,6 @@ fn extract_inner(args: &Args) -> Result<()> {
     bail!("inner ClashEdge.exe not found in {}", zip_path.display())
 }
 
-/// Pre-publish dry run: every artifact referenced by the manifest, signature,
-/// SHA256 files and upload must exist with a consistent hash.
 fn validate_release(args: &Args) -> Result<()> {
     let dir = PathBuf::from(args.required("release-dir")?);
     let zip_name = args.required("zip-name")?;
@@ -120,7 +105,6 @@ fn validate_release(args: &Args) -> Result<()> {
         }
         let mb = apk.metadata()?.len() as f64 / (1024.0 * 1024.0);
         println!("  artifact : {name} ({mb:.1} MB)");
-        // Size gate stays on installable APKs; AABs are upload-only bundles.
         if name.ends_with(".apk") && mb > 110.0 {
             bail!("APK SIZE REGRESSION: {name} is {mb:.1} MB (>110 MB limit)");
         }
@@ -162,7 +146,6 @@ fn mihomo_core_manifest(args: &Args) -> Result<()> {
         sha256: sha256_file(&binary)?,
         notes: format!("Mihomo core {version}"),
     };
-    // Compact JSON: the client parses it, humans do not need indentation here.
     std::fs::write(&out, serde_json::to_string(&manifest)? + "\n")?;
     Ok(())
 }

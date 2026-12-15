@@ -18,7 +18,6 @@ pub struct ProcessIdentity {
     pub creation_time: u64,
 }
 
-/// 路径归一化比较键：canonicalize（失败则原样）→ 去 verbatim 前缀 → 大写。
 pub fn path_key(p: &Path) -> String {
     let canon = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let s = canon.to_string_lossy().to_string();
@@ -30,7 +29,6 @@ pub fn path_key(p: &Path) -> String {
     s.to_uppercase()
 }
 
-/// 两个路径是否指向同一文件（大小写不敏感）。
 pub fn same_path(a: &Path, b: &Path) -> bool {
     path_key(a) == path_key(b)
 }
@@ -50,7 +48,6 @@ mod imp {
         PROCESS_TERMINATE,
     };
 
-    /// 句柄 RAII，保证任何分支都会 CloseHandle。
     struct OwnedHandle(HANDLE);
     impl Drop for OwnedHandle {
         fn drop(&mut self) {
@@ -115,7 +112,6 @@ mod imp {
             pid,
             PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
         ) else {
-            // 进程已不存在或无权限：视为"不属于我们 / 已退出"，不报错也不杀。
             return Ok(false);
         };
         let Some(image) = image_of_handle(&h) else {
@@ -140,10 +136,8 @@ mod imp {
         Ok(waited == WAIT_OBJECT_0)
     }
 
-    /// 查询监听在 `port`（IPv4）上的进程 PID。
     pub fn port_owner_pid(port: u16) -> Option<u32> {
         let mut size: u32 = 0;
-        // 第一次调用取所需缓冲区大小（返回 ERROR_INSUFFICIENT_BUFFER）。
         unsafe {
             GetExtendedTcpTable(
                 std::ptr::null_mut(),
@@ -157,7 +151,6 @@ mod imp {
         if size == 0 {
             return None;
         }
-        // 用 u64 缓冲保证 8 字节对齐。
         let mut buf = vec![0u64; (size as usize).div_ceil(8) + 1];
         let rc = unsafe {
             GetExtendedTcpTable(
@@ -184,22 +177,15 @@ mod imp {
     }
 }
 
-/// Parse the process start time (field 22, clock ticks since boot) from
-/// `/proc/<pid>/stat` (pure; unit-tested on every host).
-/// The comm field may contain spaces and parentheses, so parsing starts after
-/// the last ')'.
-#[cfg_attr(windows, allow(dead_code))] // used by the Linux/macOS adapters
+#[cfg_attr(windows, allow(dead_code))]
 pub fn parse_proc_stat_starttime(stat: &str) -> Option<u64> {
     let rest = stat.rsplit_once(')')?.1;
-    // Fields after comm start at field 3 (state); starttime is field 22.
     rest.split_whitespace()
         .nth(22 - 3)
         .and_then(|value| value.parse().ok())
 }
 
-/// Stable numeric fingerprint of an opaque timestamp string (used on macOS
-/// where `ps -o lstart=` is the only dependency-free source).
-#[cfg_attr(windows, allow(dead_code))] // used by the macOS adapter
+#[cfg_attr(windows, allow(dead_code))]
 pub fn stable_hash(value: &str) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     for byte in value.as_bytes() {
@@ -209,7 +195,6 @@ pub fn stable_hash(value: &str) -> u64 {
     hash
 }
 
-/// Non-Windows process inspection: /proc on Linux, ps/kill on macOS.
 #[cfg(not(windows))]
 mod imp {
     use super::*;
@@ -302,7 +287,6 @@ mod imp {
     pub(super) fn port_owner_pid(port: u16) -> Option<u32> {
         #[cfg(not(target_os = "macos"))]
         {
-            // ss ships with iproute2 on mainstream distributions.
             let out = Command::new("ss")
                 .args(["-H", "-l", "-p", "-t", &format!("sport = :{port}")])
                 .output()
@@ -326,7 +310,6 @@ mod imp {
     }
 }
 
-/// 该 PID 的映像路径是否确认为 `expected`。任何环节失败返回 false（fail-closed）。
 pub fn owns_pid(pid: u32, expected: Option<&Path>) -> bool {
     let Some(expected) = expected else {
         return false;
@@ -355,15 +338,10 @@ pub fn owns_pid_with_creation_time(
     identity.creation_time == expected_creation_time && same_path(&identity.image_path, expected)
 }
 
-/// 持句柄校验映像路径后终止进程，并等待至多 `wait_ms` 毫秒确认退出。
-/// - `Ok(true)`：已终止并确认退出；
-/// - `Ok(false)`：进程不存在 / 无权限 / 终止后未在期限内退出；
-/// - `Err`：映像路径不匹配（拒绝终止）或 TerminateProcess 失败。
 pub fn terminate_owned(pid: u32, expected: &Path, wait_ms: u32) -> Result<bool> {
     imp::terminate_owned(pid, expected, wait_ms)
 }
 
-/// 监听在 `port` 上的进程：`(pid, 映像文件名)`。
 pub fn port_owner(port: u16) -> Option<(u32, String)> {
     let pid = imp::port_owner_pid(port)?;
     let name = imp::image_path(pid)
@@ -407,11 +385,8 @@ mod tests {
 
     #[test]
     fn owns_pid_fails_closed() {
-        // 没有期望路径 → false
         assert!(!owns_pid(std::process::id(), None));
-        // 不存在的 PID → false
         assert!(!owns_pid(u32::MAX - 7, Some(Path::new(r"C:\x.exe"))));
-        // 自身 PID 但期望路径不是自身 → false
         assert!(!owns_pid(
             std::process::id(),
             Some(Path::new(r"C:\definitely\not\me.exe"))
@@ -445,7 +420,6 @@ mod cross_platform_tests {
 
     #[test]
     fn proc_stat_starttime_is_field_22() {
-        // Fields: pid(1) comm(2) state(3) ... starttime(22)=987654
         let stat = "1234 (my prog (x)) S 1 1 1 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 3 0 987654 0 0";
         assert_eq!(parse_proc_stat_starttime(stat), Some(987654));
         assert_eq!(parse_proc_stat_starttime("garbage"), None);

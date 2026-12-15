@@ -8,7 +8,7 @@ describe("connections store · rate history", () => {
   it("derives bytes/second from the delta of two cumulative samples", () => {
     const s = useConnectionsStore();
     s.recordRate(1_000, 100, 0);
-    expect(s.rateDown).toEqual([]); // 第一次只建立基线
+    expect(s.rateDown).toEqual([]);
     s.recordRate(3_000, 300, 1_000);
     expect(s.rateDown).toEqual([2_000]);
     expect(s.rateUp).toEqual([200]);

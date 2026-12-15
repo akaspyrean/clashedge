@@ -1,47 +1,29 @@
-//! Portable application backup: subscriptions, settings and the enabled set.
-//!
-//! `export_config` only covers the mihomo runtime config. A real backup also
-//! has to carry the imported subscription files and the enabled-profile state,
-//! otherwise restoring it silently loses nodes or re-enables the wrong ones.
-//!
-//! The format is versioned JSON. This module owns the schema and every check
-//! that must hold on all platforms; the platform shell owns file dialogs and
-//! the transactional write. Profile names are validated here (path traversal
-//! is the shell's second line of defence, never the only one).
-
 use serde::{Deserialize, Serialize};
 
-/// Marker so a random JSON file can never be mistaken for a backup.
 pub const FORMAT: &str = "clashedge-backup";
 pub const VERSION: u32 = 1;
 
-/// Hard caps: a backup is user data, not an unbounded transfer.
 pub const MAX_BACKUP_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_PROFILES: usize = 200;
 pub const MAX_PROFILE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_PROFILE_NAME_CHARS: usize = 64;
 
-/// One subscription file, stored verbatim (header + nodes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackupProfile {
     pub name: String,
     pub content: String,
 }
 
-/// The complete portable state of one installation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Backup {
     pub format: String,
     pub version: u32,
     #[serde(default)]
     pub created_at: u64,
-    /// App configuration as JSON (controller secret redacted by the shell).
     #[serde(default)]
     pub config: Option<serde_json::Value>,
-    /// Active profile name at export time.
     #[serde(default)]
     pub active: Option<String>,
-    /// Profiles participating in the unified node pool.
     #[serde(default)]
     pub enabled: Vec<String>,
     #[serde(default)]
@@ -111,8 +93,6 @@ impl std::fmt::Display for BackupError {
 
 impl std::error::Error for BackupError {}
 
-/// Whether a profile name from untrusted backup data is safe to use as a file
-/// stem: no separators, no traversal, no control characters, bounded length.
 pub fn is_safe_profile_name(name: &str) -> bool {
     let trimmed = name.trim();
     !trimmed.is_empty()

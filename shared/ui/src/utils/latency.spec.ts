@@ -35,7 +35,7 @@ describe("isNodePoolDegraded", () => {
     expect(isNodePoolDegraded([])).toBe(false);
     expect(isNodePoolDegraded([null, 0, 900, 320])).toBe(false);
     expect(isNodePoolDegraded([86])).toBe(false);
-    expect(isNodePoolDegraded([500])).toBe(false); // 恰好处于「一般」上限，仍算可用
+    expect(isNodePoolDegraded([500])).toBe(false);
   });
 
   it("is true when every node timed out", () => {

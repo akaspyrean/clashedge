@@ -3,7 +3,7 @@ name = "clashedge-ffi"
 version = "0.1.0"
 edition = "2021"
 publish = false
-license = "MIT"
+license.workspace = true
 description = "Android JNI bridge over the shared ClashEdge business core (subscription parsing + runtime config)"
 
 [lib]

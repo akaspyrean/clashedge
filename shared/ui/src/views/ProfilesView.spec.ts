@@ -50,7 +50,6 @@ describe("ProfilesView", () => {
     const btn = w.findAll("button").find((b) => b.attributes("aria-label") === "profiles.activate: local")!;
     await btn.trigger("click");
     await flushPromises();
-    // 失败后列表仍显示"激活"按钮（local 没有变成 active）
     expect(w.findAll("button").some((b) => b.attributes("aria-label") === "profiles.activate: local")).toBe(true);
     w.unmount();
   });
@@ -68,7 +67,6 @@ describe("ProfilesView", () => {
     const w = mountApp(ProfilesView, { attachTo: document.body });
     await flushPromises();
     expect(w.findAll("article.profile-card")).toHaveLength(2);
-    // 工具栏：新建配置 / 导入·导出 / 添加订阅
     const text = w.find(".toolbar").text();
     expect(text).toContain("profiles.new");
     expect(text).toContain("profiles.import_export");

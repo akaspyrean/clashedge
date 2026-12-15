@@ -1,13 +1,3 @@
-// build.rs — minimal build script for Tauri 2.
-// Sidecar binaries (mihomo core, wintun.dll) are NOT embedded in
-// the Tauri binary; they are manually copied into App/ by crates/clashedge-tools (package-portable).
-// create-tauri-app scaffolds an empty build.rs; Tauri's own resource embedding is handled
-// via tauri.conf.json `bundle.resources`, so this file stays minimal.
-//
-// Additional duty: 生成 {OUT_DIR}/region_data.rs 的地区识别数据。
-// 手写数据源 resources/region/{aliases,airports}.txt（按行 `展示名\t别名,...`），
-// 由此生成为 src/util/region.rs include! 的静态数组代码。改数据文件即可，勿改生成代码。
-
 use std::collections::HashSet;
 use std::env;
 use std::fs;
@@ -15,13 +5,9 @@ use std::path::PathBuf;
 
 fn main() {
     tauri_build::build();
-    // tauri-build 只 rerun-if-changed tauri.conf.json / resources，不感知图标文件。
-    // 若换图标（icons/icon.ico）不触发 build script 重跑，exe 会继续嵌旧图标。
-    // 显式声明，让图标变更能重新嵌入 Windows 资源。
     println!("cargo:rerun-if-changed=icons/icon.ico");
     println!("cargo:rerun-if-changed=icons/icon.icns");
     println!("cargo:rerun-if-changed=icons/32x32.png");
-    // Desktop/taskbar cat icons (tray icon 32x32.png 保持不变)
     println!("cargo:rerun-if-changed=icons/cat-32x32.png");
     println!("cargo:rerun-if-changed=icons/cat-128x128.png");
     println!("cargo:rerun-if-changed=icons/cat-256x256.png");
@@ -31,10 +17,6 @@ fn main() {
     generate_product_data();
 }
 
-// region 数据：resources/region/*.txt → OUT_DIR/region_data.rs。
-// 行格式 `展示名\t别名,别名,...`；`#` 开头行与空行忽略。别名顺序即
-// 匹配优先级（长别名在前），顺序忠实保留；全局重复别名直接让构建
-// 失败（比 cargo test 更早暴露，结果不该依赖表顺序）。
 fn generate_region_data() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let aliases_src = manifest.join("resources/region/aliases.txt");
@@ -46,7 +28,6 @@ fn generate_region_data() {
         .unwrap_or_else(|e| panic!("read {}: {e}", aliases_src.display()));
     let airports_txt = fs::read_to_string(&airports_src)
         .unwrap_or_else(|e| panic!("read {}: {e}", airports_src.display()));
-    // 容忍 BOM（编辑器带 BOM 保存不得悄悄改变首展示名）。
     let aliases_txt = aliases_txt.trim_start_matches('\u{feff}');
     let airports_txt = airports_txt.trim_start_matches('\u{feff}');
 
@@ -140,7 +121,6 @@ fn generate_region_data() {
     fs::write(out_dir.join("region_data.rs"), out).expect("write region_data.rs");
 }
 
-// Rust 字符串字面量安全转义（数据里出现引号/反斜杠/控制字符也不生成非法代码）。
 fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     for c in s.chars() {

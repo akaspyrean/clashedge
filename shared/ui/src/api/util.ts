@@ -1,5 +1,3 @@
-// src/api/util.ts
-// 工具命令的类型化封装（目录 / 版本 / 语言）
 
 import { invoke } from "@tauri-apps/api/core";
 

@@ -1,6 +1,3 @@
-// src-tauri/src/util/error.rs
-//! 统一错误类型定义
-
 use thiserror::Error;
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -44,8 +41,6 @@ pub enum Error {
     Other(String),
 }
 
-/// reqwest 的 Display 会追加 ` for url (完整URL)`，订阅地址里的 token 会因此进入
-/// 日志、诊断包与前端错误提示。统一在转换处剥离 URL（`redact_url_for_log` 的约定）。
 impl From<reqwest::Error> for Error {
     fn from(e: reqwest::Error) -> Self {
         Error::Reqwest(e.without_url())
@@ -70,8 +65,6 @@ impl From<&str> for Error {
     }
 }
 
-/// Tauri 命令要求错误类型实现 `Serialize`（`E: Into<InvokeError>`）。
-/// 序列化为纯字符串即可，前端拿到的是可读的错误信息。
 impl serde::Serialize for Error {
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
@@ -87,7 +80,6 @@ mod tests {
 
     #[tokio::test]
     async fn reqwest_errors_never_carry_the_request_url() {
-        // 连接 127.0.0.1:1 必然失败；URL 中的 token 不得出现在错误文本里。
         let err = reqwest::Client::new()
             .get("http://127.0.0.1:1/api/v1/client/SECRET_TOKEN?key=SECRET_KEY")
             .send()

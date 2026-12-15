@@ -1,5 +1,3 @@
-// src/router/index.ts
-// 路由：Tauri 桌面应用使用 hash 历史模式（避免文件协议下的路径问题）。
 
 import { createRouter, createWebHashHistory } from "vue-router";
 

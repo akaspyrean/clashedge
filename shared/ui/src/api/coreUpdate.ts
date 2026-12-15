@@ -1,5 +1,3 @@
-// src/api/coreUpdate.ts
-// 独立 Mihomo 核心更新 API（签名清单 → SHA-256 校验 → 版本化暂存）。
 
 import { invoke } from "@tauri-apps/api/core";
 

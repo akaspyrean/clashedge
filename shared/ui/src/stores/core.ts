@@ -1,5 +1,3 @@
-// src/stores/core.ts
-// 核心（mihomo）运行状态：轮询 get_status，提供启动 / 停止 / 重启 / 重载。
 
 import { defineStore } from "pinia";
 import { coreApi, type CoreStatus } from "@/api/core";
@@ -36,7 +34,6 @@ export const useCoreStore = defineStore("core", {
         await coreApi.start();
       } finally {
         this.starting = false;
-        // 无论成败都刷新真实状态，避免失败时界面滞留旧值。
         await this.refresh().catch(() => {});
       }
     },

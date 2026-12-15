@@ -1,10 +1,3 @@
-// src-tauri/src/commands/profiles/validate.rs
-//! 订阅内容校验：资源限制（大小/节点数/名称长度/字段长度）与
-//! 按协议的必要字段校验（防止字段缺失导致 mihomo 启动失败）。
-//
-//! T08：纯校验逻辑已下沉至 `clashedge-core::validate`（平台无关、跨端字节兼容），
-//! 此文件仅做错误类型映射：ValidationError → crate::util::error::Error。
-
 use crate::util::error::{Error, Result};
 #[cfg(test)]
 use clashedge_core::validate::validate_node_protocol as core_node_protocol;
@@ -13,8 +6,6 @@ use clashedge_core::validate::{
     ValidationError,
 };
 
-/// 校验订阅内容是否符合资源限制。
-/// 在写入磁盘前调用，防止恶意超大/超长订阅导致资源耗尽或 UI 异常。
 pub(super) fn validate_subscription_content(text: &str) -> Result<()> {
     core_content(text).map_err(|e: ValidationError| Error::Subscription(e.to_string()))
 }

@@ -9,7 +9,6 @@ use serde_norway::Value;
 
 use crate::normalize::{is_reserved_node_name, MAX_NODE_COUNT};
 
-/// 校验失败类型（仅本地语义错误，不含网络/权限错误）。
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ValidationError {
     #[error("Subscription content exceeds {limit} bytes limit")]
@@ -72,7 +71,6 @@ pub enum ValidationError {
     },
 }
 
-/// 订阅资源限制（与 Windows shell、Android 保持一致）。
 pub const MAX_YAML_CONTENT_BYTES: u64 = 10 * 1024 * 1024;
 pub const MAX_NODE_NAME_LENGTH: usize = 100;
 pub const MAX_FIELD_VALUE_LENGTH: usize = 5000;
@@ -80,7 +78,6 @@ pub const MAX_YAML_NESTING_DEPTH: usize = 32;
 pub const MAX_YAML_ANCHORS: usize = 32;
 pub const MAX_YAML_ALIAS_REFERENCES: usize = 32;
 
-/// 校验 YAML 复杂度（锚点/别名/嵌套深度），防止 YAML bomb / 别名炸弹。
 pub fn validate_yaml_complexity(text: &str) -> Result<(), ValidationError> {
     let mut anchors = 0usize;
     let mut aliases = 0usize;
@@ -180,8 +177,6 @@ pub fn validate_yaml_complexity(text: &str) -> Result<(), ValidationError> {
     Ok(())
 }
 
-/// 校验订阅内容是否符合资源限制（不含严格名字约束）。
-/// 在写入磁盘前调用，防止恶意超大/超长订阅导致资源耗尽或 UI 异常。
 pub fn validate_subscription_content(text: &str) -> Result<(), ValidationError> {
     if text.len() > MAX_YAML_CONTENT_BYTES as usize {
         return Err(ValidationError::ContentTooLarge {
@@ -199,7 +194,7 @@ pub fn validate_subscription_content(text: &str) -> Result<(), ValidationError> 
             }
             return Err(ValidationError::ContentTooLarge {
                 limit: MAX_YAML_CONTENT_BYTES,
-            }); // 复用错误类型避免过度细分
+            });
         }
     };
 
@@ -279,7 +274,6 @@ pub fn validate_profile_strict(text: &str) -> Result<(), ValidationError> {
     Ok(())
 }
 
-/// 内置分组 / mihomo 保留策略名（与 product.json 组名同源，见 build.rs）。
 pub const RESERVED_NODE_NAMES: &[&str] = &[
     "DIRECT",
     "REJECT",
@@ -295,10 +289,6 @@ pub const RESERVED_NODE_NAMES: &[&str] = &[
     "美国优选",
 ];
 
-/// 按协议校验代理节点必要字段。
-/// 每种协议有各自的必需字段，统一校验可防止字段缺失导致 mihomo 启动失败。
-/// 不使用统一的极小字段白名单——保证 VLESS/Reality/Trojan/Hysteria2/TUIC
-/// 等现有协议能力不被破坏。
 pub fn validate_node_protocol(node: &Value, index: usize) -> Result<(), ValidationError> {
     let Some(map) = node.as_mapping() else {
         return Err(ValidationError::MissingProtocolFields {
@@ -342,7 +332,6 @@ pub fn validate_node_protocol(node: &Value, index: usize) -> Result<(), Validati
     let server = get_str("server").unwrap_or_default().trim();
     validate_node_server(server)?;
 
-    // 按协议校验
     match protocol {
         "ss" | "shadowsocks" => {
             if !has("port") || !has("cipher") || !has("password") {
@@ -429,16 +418,11 @@ pub fn validate_node_protocol(node: &Value, index: usize) -> Result<(), Validati
                 fields: "port".to_string(),
             });
         }
-        _ => {
-            // 未知协议：仅要求 name 和 server（已校验），不阻断导入
-            // 以便支持未来 mihomo 新增协议
-        }
+        _ => {}
     }
     Ok(())
 }
 
-/// 校验节点 server 是否允许：禁止 localhost / private / CGNAT / multicast 等
-/// 非全球可路由地址（防 SSRF / DNS rebinding）。
 pub fn validate_node_server(server: &str) -> Result<(), ValidationError> {
     let host = server.trim();
     if host.is_empty() {
@@ -480,9 +464,6 @@ pub fn validate_node_server(server: &str) -> Result<(), ValidationError> {
     Ok(())
 }
 
-/// 从主机名字面量解析 IP（仅 IPv4/IPv6 字面量）。
-/// `Url::host_str()` 对 IPv6 字面量保留方括号（`[::1]`），先剥离再解析；
-/// 这条规则由所有平台共用，避免某个 shell 因漏剥括号而绕过 SSRF 判定。
 pub fn parse_host_ip(host: &str) -> Option<IpAddr> {
     host.strip_prefix('[')
         .and_then(|h| h.strip_suffix(']'))
@@ -507,11 +488,9 @@ pub fn is_globally_routable(ip: IpAddr) -> bool {
     }
 }
 
-/// IPv4 白名单判定（含 192.0.0.0/24 的 std 同款例外）。
 fn is_globally_routable_v4(v4: Ipv4Addr) -> bool {
     let [o0, o1, o2, o3] = v4.octets();
     if o0 == 192 && o1 == 0 && o2 == 0 {
-        // 192.0.0.9（PCP）/ 192.0.0.10（NAT64 well-known）全球可达。
         return o3 == 9 || o3 == 10;
     }
     o0 != 0
@@ -520,15 +499,13 @@ fn is_globally_routable_v4(v4: Ipv4Addr) -> bool {
         && !v4.is_link_local()
         && !v4.is_broadcast()
         && !v4.is_documentation()
-        && !(o0 == 100 && (o1 & 0b1100_0000) == 0b0100_0000) // CGNAT 100.64.0.0/10
-        && !(o0 == 192 && o1 == 88 && o2 == 99) // 已弃用 6to4 中继任播
-        && !(o0 == 198 && (o1 & 0b1111_1110) == 18) // 198.18.0.0/15 基准测试
-        && !((o0 & 0b1111_0000) == 0b1110_0000) // 224.0.0.0/4 多播
-        && !((o0 & 0b1111_0000) == 0b1111_0000) // 240.0.0.0/4 保留段
+        && !(o0 == 100 && (o1 & 0b1100_0000) == 0b0100_0000)
+        && !(o0 == 192 && o1 == 88 && o2 == 99)
+        && !(o0 == 198 && (o1 & 0b1111_1110) == 18)
+        && !((o0 & 0b1111_0000) == 0b1110_0000)
+        && !((o0 & 0b1111_0000) == 0b1111_0000)
 }
 
-/// IPv6 白名单判定：拒绝 ::/96（含 IPv4-compatible 形式）、解包 IPv4-mapped、
-/// 拒绝 ULA / 链路本地 / 多播 / NAT64 / discard / 文档段 / Teredo / 6to4。
 fn is_globally_routable_v6(v6: Ipv6Addr) -> bool {
     let seg = v6.segments();
     // ::/96：前 6 组为 0（含 :: 与 ::1，以及 ::a.b.c.d）；
@@ -544,11 +521,11 @@ fn is_globally_routable_v6(v6: Ipv6Addr) -> bool {
         && !v6.is_unspecified()
         && !v6.is_unique_local()
         && !v6.is_unicast_link_local()
-        && !(seg[0] == 0x0064 && seg[1] == 0xff9b) // 64:ff9b::/96 NAT64
-        && seg[0] != 0x0100 // 100::/64 discard-only
-        && !(seg[0] == 0x2001 && seg[1] == 0x0db8) // 2001:db8::/32 文档
-        && !(seg[0] == 0x2001 && seg[1] == 0x0000) // 2001::/32 Teredo
-        && seg[0] != 0x2002 // 2002::/16 6to4
+        && !(seg[0] == 0x0064 && seg[1] == 0xff9b)
+        && seg[0] != 0x0100
+        && !(seg[0] == 0x2001 && seg[1] == 0x0db8)
+        && !(seg[0] == 0x2001 && seg[1] == 0x0000)
+        && seg[0] != 0x2002
 }
 
 #[cfg(test)]

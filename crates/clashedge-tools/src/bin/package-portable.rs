@@ -1,21 +1,3 @@
-//! Assemble, validate and archive the ClashEdge portable package.
-//!
-//! Migrated from `scripts/windows/build-portable.ps1`. The output layout and
-//! the stable ZIP name are part of the updater protocol, so they are unchanged:
-//!
-//! ```text
-//! <out>/ClashEdge.exe                 Rust launcher
-//! <out>/App/ClashEdge/ClashEdge.exe   Tauri app
-//! <out>/App/ClashEdge/sidecar/        mihomo core + wintun.dll
-//! <out>/App/DefaultData/              factory defaults
-//! <out>/Data/                        pre-seeded user data
-//! <out>/Other/                       help + licenses
-//! <zip>                              single-file distributable (stable name)
-//! ```
-//!
-//! It also performs the absolute-path leak scan that guarantees the package is
-//! relocatable, so packaging has no hidden step left in PowerShell.
-
 use anyhow::{bail, Context, Result};
 use clashedge_tools::{sha256_file, Args};
 use regex::Regex;
@@ -102,11 +84,9 @@ fn package(
     fs::create_dir_all(out.join("Data"))?;
     fs::create_dir_all(out.join("App").join("DefaultData"))?;
 
-    // 1. Root launcher + inner Tauri app.
     fs::copy(launcher_exe, out.join("ClashEdge.exe"))?;
     fs::copy(release_exe, app_dir.join("ClashEdge.exe"))?;
 
-    // 2. Sidecars staged by the asset preparation (hashes pinned in assets.lock.json).
     let mihomo = assets.join("mihomo").join("clash-edge-core.exe");
     let wintun = assets.join("wintun").join("wintun.dll");
     if !mihomo.is_file() || !wintun.is_file() {
@@ -119,7 +99,6 @@ fn package(
     fs::copy(&mihomo, sidecar.join("mihomo-win64.exe"))?;
     fs::copy(&wintun, sidecar.join("wintun.dll"))?;
 
-    // 3. Default data + pre-seeded user data.
     let template_default = template.join("App").join("DefaultData");
     copy_dir(&template_default, &out.join("App").join("DefaultData"))?;
     copy_dir(&template_default, &out.join("Data"))?;
@@ -138,11 +117,9 @@ fn package(
         fs::copy(&source, out.join("Data").join(name))?;
     }
 
-    // 4. Help + licenses.
     copy_dir(&template.join("Other"), &out.join("Other"))?;
     write_licenses(root, out)?;
 
-    // 5. Invariants the layout depends on.
     let required = [
         (
             out.join("ClashEdge.exe"),
@@ -191,7 +168,6 @@ fn package(
         required.len()
     );
 
-    // 6. Relocatability scan.
     let leaks = scan_absolute_paths(root, out)?;
     if !leaks.is_empty() {
         for leak in &leaks {
@@ -201,7 +177,6 @@ fn package(
     }
     println!("Path scan OK: package is relocatable.");
 
-    // 7. Single-file distributable with a top-level ClashEdge/ folder.
     if let Some(parent) = zip_path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -244,7 +219,6 @@ fn copy_dir(source: &Path, destination: &Path) -> Result<()> {
 fn write_licenses(root: &Path, out: &Path) -> Result<()> {
     let licenses = out.join("Other").join("Licenses");
     fs::create_dir_all(&licenses)?;
-    fs::copy(root.join("LICENSE"), licenses.join("ClashEdge-MIT.txt"))?;
     fs::copy(
         root.join("THIRD_PARTY_NOTICES.md"),
         licenses.join("THIRD_PARTY_NOTICES.md"),
@@ -299,8 +273,6 @@ fn scan_absolute_paths(repo_root: &Path, out: &Path) -> Result<Vec<String>> {
             .display()
             .to_string();
         let bytes = fs::read(&file)?;
-        // PowerShell's ASCII decoding maps every byte; lossy UTF-8 keeps the
-        // ASCII path fragments intact while never failing on binaries.
         let ascii = String::from_utf8_lossy(&bytes);
         let normalized = cargo_registry
             .replace_all(&ascii, "<cargo-registry>\\")

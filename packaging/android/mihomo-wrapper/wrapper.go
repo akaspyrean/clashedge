@@ -21,7 +21,6 @@ var (
 	started bool
 )
 
-// proxyInfo represents a single proxy inside a group, for UI consumption.
 type proxyInfo struct {
 	Name   string `json:"name"`
 	Type   string `json:"type"`
@@ -32,7 +31,6 @@ type proxyInfo struct {
 	Delay  int    `json:"delay"`
 }
 
-// proxyGroupInfo represents a proxy group and the proxies it can select.
 type proxyGroupInfo struct {
 	Name  string      `json:"name"`
 	Type  string      `json:"type"`
@@ -40,11 +38,6 @@ type proxyGroupInfo struct {
 	Now   string      `json:"now"`
 }
 
-// Start initializes and starts mihomo core with YAML config
-// configYAML: full mihomo config in YAML format
-// tunFD: file descriptor from Android VpnService (0 if not using TUN)
-// homeDir: writable directory for mihomo's GeoSite/GeoIP databases and cache
-// Returns empty string on success, error message on failure
 func Start(configYAML string, tunFD int, homeDir string) string {
 	coreMu.Lock()
 	defer coreMu.Unlock()
@@ -53,18 +46,10 @@ func Start(configYAML string, tunFD int, homeDir string) string {
 		return "already started"
 	}
 
-	// mihomo's default homeDir (~/.config/mihomo) is not writable on Android;
-	// set it to the app's files dir so GeoSite/GeoIP and cache resolve and the
-	// missing-file auto-download can write there. Must run before hub.Parse
-	// because rule parsing triggers InitGeoSite/InitGeoIP.
 	if homeDir != "" {
 		C.SetHomeDir(homeDir)
 	}
 
-	// The TUN fd has to be injected into the parsed config before it is applied,
-	// otherwise mihomo would create its own TUN interface. Passing it as
-	// `file-descriptor` also lets mihomo resolve the real interface name via
-	// TUNGETIFF, instead of taking the fd path as the device name.
 	options := []hub.Option{}
 	if tunFD > 0 {
 		options = append(options, func(cfg *config.Config) {
@@ -72,11 +57,8 @@ func Start(configYAML string, tunFD int, homeDir string) string {
 		})
 	}
 
-	// Initialize logging
 	log.SetLevel(log.INFO)
 
-	// hub.Parse parses the config and applies it, which starts the listeners
-	// (including TUN), the DNS resolver and the proxy groups.
 	if err := hub.Parse([]byte(configYAML), options...); err != nil {
 		return "parse: " + err.Error()
 	}
@@ -85,7 +67,6 @@ func Start(configYAML string, tunFD int, homeDir string) string {
 	return ""
 }
 
-// Stop stops the mihomo core
 func Stop() string {
 	coreMu.Lock()
 	defer coreMu.Unlock()
@@ -99,7 +80,6 @@ func Stop() string {
 	return ""
 }
 
-// SetMode changes the proxy mode (Rule, Global, Direct)
 func SetMode(mode string) string {
 	coreMu.Lock()
 	defer coreMu.Unlock()
@@ -121,7 +101,6 @@ func SetMode(mode string) string {
 	return ""
 }
 
-// SelectProxy selects a proxy in a group
 func SelectProxy(groupName, proxyName string) string {
 	coreMu.Lock()
 	defer coreMu.Unlock()
@@ -135,8 +114,6 @@ func SelectProxy(groupName, proxyName string) string {
 		return "group not found: " + groupName
 	}
 
-	// Only selector-style groups (Selector, URLTest, Fallback) accept a
-	// manual choice; anything else is rejected.
 	selector, ok := proxy.Adapter().(outboundgroup.SelectAble)
 	if !ok {
 		return "not a selector: " + groupName
@@ -148,20 +125,16 @@ func SelectProxy(groupName, proxyName string) string {
 	return ""
 }
 
-// GetVersion returns mihomo version
 func GetVersion() string {
 	return C.Version
 }
 
-// IsRunning returns whether core is running
 func IsRunning() bool {
 	coreMu.Lock()
 	defer coreMu.Unlock()
 	return started
 }
 
-// GetGroupsJSON returns every proxy group with its members as a JSON string,
-// for easy JNI parsing. Returns empty string if the core is not running.
 func GetGroupsJSON() string {
 	coreMu.Lock()
 	defer coreMu.Unlock()
@@ -177,14 +150,11 @@ func GetGroupsJSON() string {
 	return string(data)
 }
 
-// collectGroups snapshots the proxy-group tree the Android UI renders.
 func collectGroups() []proxyGroupInfo {
 	proxies := tunnel.Proxies()
 	groups := make([]proxyGroupInfo, 0, len(proxies))
 
 	for name, p := range proxies {
-		// Proxy groups are the adapters that can hold other proxies; plain
-		// nodes (Vmess, Trojan, ...) are not groups and are skipped.
 		group, ok := p.Adapter().(outboundgroup.ProxyGroup)
 		if !ok {
 			continue
@@ -213,12 +183,10 @@ func collectGroups() []proxyGroupInfo {
 		})
 	}
 
-	// Map iteration order is random; sort so the UI does not reshuffle.
 	sort.Slice(groups, func(i, j int) bool { return groups[i].Name < groups[j].Name })
 	return groups
 }
 
-// splitAddr splits a mihomo "host:port" address into its two parts.
 func splitAddr(addr string) (string, int) {
 	if addr == "" {
 		return "", 0

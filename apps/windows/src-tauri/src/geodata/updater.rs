@@ -26,26 +26,16 @@ use crate::geodata::sources::GeoSources;
 use crate::util::error::{Error, Result};
 use tauri::{Emitter, Manager};
 
-/// 单个 geo 数据文件下载上限（200 MB）
 const MAX_GEO_DATA_BYTES: u64 = 200 * 1024 * 1024;
-/// 单个数据文件的整体下载 deadline
 const DOWNLOAD_DEADLINE: Duration = Duration::from_secs(600);
-/// 自动更新的最小间隔
 const AUTO_UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// 全局 GeoData 更新互斥锁：防止托盘事件、UI 命令和自动更新并发触发时
-/// 产生 staging 竞争、文件替换交错或重复 reload。
 static GEODATA_UPDATE_LOCK: Lazy<tokio::sync::Mutex<()>> =
     Lazy::new(|| tokio::sync::Mutex::new(()));
 
-/// 更新完成后通知前端刷新 geo 状态（托盘触发与命令触发都受益）。
-/// 成功/失败都发，前端据此更新「GeoIP/GeoSite 大小」等展示。
 pub async fn update_geodata(app_handle: &tauri::AppHandle) -> Result<()> {
-    // 全局锁：同一时刻只允许一个 GeoData 更新流程。
-    // 并发调用者在此排队等待，前一个完成后才进入下一个。
     let _guard = GEODATA_UPDATE_LOCK.lock().await;
     let result = update_geodata_inner(app_handle).await;
-    // 记录本次结果（成功/失败 + 时间），供首页展示"何时更新、成功还是失败"。
     if let Ok(data_dir) = crate::util::paths::get_app_data_dir(app_handle) {
         let (ok, err) = match &result {
             Ok(()) => (true, String::new()),
@@ -70,7 +60,6 @@ pub async fn update_geodata(app_handle: &tauri::AppHandle) -> Result<()> {
 }
 
 async fn update_geodata_inner(app: &tauri::AppHandle) -> Result<()> {
-    // 1. 签名规则清单（尽力而为：清单未发布 / 网络不通不阻断 geodata 更新）
     let mut covered: Vec<String> = Vec::new();
     let mut rules_updated = false;
     match crate::geodata::rules::update_rules(app).await {
@@ -86,12 +75,9 @@ async fn update_geodata_inner(app: &tauri::AppHandle) -> Result<()> {
         }
         Err(e) => warn!("Signed rules update skipped: {}", e),
     }
-    // 2. GeoData 文件（签名清单已覆盖的文件不再用未签名源重复下载 / 覆盖）
     let geo_result = update_geo_files(app, &covered).await;
     let geo_updated = matches!(&geo_result, Ok(true));
 
-    // 3. 所有文件替换完成后统一 reload 一次（不再由 update_rules /
-    //    update_geo_files 各自 reload，消除双重 reload）。
     if rules_updated || geo_updated {
         if let Err(e) = crate::geodata::rules::reload_core(app).await {
             warn!("GeoData/rules replaced but core reload failed: {}", e);
@@ -103,8 +89,6 @@ async fn update_geodata_inner(app: &tauri::AppHandle) -> Result<()> {
     Ok(())
 }
 
-/// 下载 GeoIP / GeoSite 并事务式替换。
-/// 返回是否有文件被替换（供调用方决定是否 reload 核心）。
 async fn update_geo_files(app: &tauri::AppHandle, signed_covered: &[String]) -> Result<bool> {
     let sources = geodata_sources(app);
     let all: Vec<(&str, PathBuf, Vec<String>)> = vec![
@@ -153,17 +137,13 @@ async fn update_geo_files(app: &tauri::AppHandle, signed_covered: &[String]) -> 
         return Ok(false);
     }
 
-    // 3. 事务式一起替换
     if let Err(e) = replace_all(&staged) {
         cleanup(&staged);
         return Err(e);
     }
-    // Reload 由 update_geodata_inner 统一执行（合并规则 + GeoData 为一次 reload）。
     Ok(true)
 }
 
-/// 去掉已由签名清单管理的目标：同名文件的可信来源只有清单，
-/// 再用未签名的镜像覆盖会让签名链形同虚设（纯函数，便于测试）。
 fn filter_unsigned_targets<'a>(
     targets: Vec<(&'a str, PathBuf, Vec<String>)>,
     signed_covered: &[String],
@@ -172,8 +152,6 @@ fn filter_unsigned_targets<'a>(
         .into_iter()
         .filter(|(_, path, _)| {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            // 清单路径形如 `geodata/GeoIP.dat`，Data 目标文件名为 `GeoIP.dat`；
-            // 同时比较完整相对路径与文件基名（大小写不敏感）。
             let managed = signed_covered.iter().any(|c| {
                 let c = c.replace('\\', "/");
                 let c_base = c.rsplit('/').next().unwrap_or(&c);
@@ -190,8 +168,6 @@ fn filter_unsigned_targets<'a>(
         .collect()
 }
 
-/// 依次尝试每个 URL，直到得到一个通过结构校验的文件（落在 `tmp`）。
-/// 连接失败、HTTP 非 2xx、**响应体中途失败**、校验失败都会换下一个镜像。
 async fn download_first_valid(
     app: &tauri::AppHandle,
     name: &str,
@@ -266,7 +242,6 @@ pub fn validate_geodata_file(path: &Path, name: &str) -> Result<()> {
     }
     let lower = name.to_ascii_lowercase();
     if lower.ends_with(".mmdb") {
-        // MaxMind DB 的元数据位于文件末尾，以 "\xAB\xCD\xEFMaxMind.com" 标记
         let tail_len = size.min(128 * 1024);
         file.seek(SeekFrom::Start(size - tail_len))?;
         let mut tail = vec![0u8; tail_len as usize];
@@ -308,7 +283,6 @@ fn stamp_updated(app: &tauri::AppHandle) {
     }
 }
 
-/// 距上次成功更新是否已超过自动更新间隔（无记录视为已到期）。纯函数便于测试。
 pub fn is_due(last: Option<u64>, now: u64, interval: Duration) -> bool {
     match last {
         Some(t) => now.saturating_sub(t) >= interval.as_secs(),
@@ -316,7 +290,6 @@ pub fn is_due(last: Option<u64>, now: u64, interval: Duration) -> bool {
     }
 }
 
-/// `geo-auto-update` 开启时由启动流程调用：到期才更新（规则 + GeoData），失败只记日志。
 pub async fn auto_update_if_due(app: &tauri::AppHandle) {
     let last = stamp_path(app)
         .and_then(|p| std::fs::read_to_string(p).ok())
@@ -331,15 +304,6 @@ pub async fn auto_update_if_due(app: &tauri::AppHandle) {
     }
 }
 
-/// 查询 GeoIP / GeoSite 文件的当前状态
-///
-/// 返回 JSON 形状：
-/// ```json
-/// {
-///   "geoip":  { "exists": true, "size": 12345, "url": "https://..." },
-///   "geosite": { "exists": false, "size": 0, "url": "https://..." }
-/// }
-/// ```
 pub async fn get_status(app_handle: &tauri::AppHandle) -> serde_json::Value {
     let sources = geodata_sources(app_handle);
 
@@ -355,7 +319,6 @@ pub async fn get_status(app_handle: &tauri::AppHandle) -> serde_json::Value {
     })
 }
 
-/// 构建单个数据文件的状态 JSON
 fn file_status(path: Option<PathBuf>, primary_url: Option<&str>) -> serde_json::Value {
     let (exists, size) = match path {
         Some(p) => match std::fs::metadata(&p) {
@@ -372,9 +335,6 @@ fn file_status(path: Option<PathBuf>, primary_url: Option<&str>) -> serde_json::
     })
 }
 
-/// 从应用配置构建实际生效的下载源：
-/// 高级设置里的自定义 URL（advanced.geoip-url / geosite-url）作为首选，
-/// 默认 external 仓库 URL 列表（MetaCubeX 兜底）作为保底（自定义失败时仍能下载成功）。
 fn geodata_sources(app_handle: &tauri::AppHandle) -> GeoSources {
     let defaults = GeoSources::new();
     let advanced = app_handle
@@ -390,7 +350,6 @@ fn geodata_sources(app_handle: &tauri::AppHandle) -> GeoSources {
     }
 }
 
-/// 把用户自定义 URL 放到列表首位（非空才加入），再补默认列表（去重兜底）。
 fn prepend_urls(defaults: Vec<String>, custom: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let trimmed = custom.trim();
@@ -479,7 +438,6 @@ mod tests {
         assert!(is_due(None, 1_000_000, day));
         assert!(!is_due(Some(1_000_000), 1_000_000 + 3_600, day));
         assert!(is_due(Some(1_000_000), 1_000_000 + 86_400, day));
-        // 时钟回拨：不会因下溢而误判为到期
         assert!(!is_due(Some(2_000_000), 1_000_000, day));
     }
 

@@ -75,10 +75,6 @@ pub(crate) fn journal_state(root: &Path) -> String {
     read_journal(root).state
 }
 
-/// Durable journal write: content is flushed to disk first, then atomically
-/// replaced, then the directory entry is flushed. Any failure is fatal for the
-/// caller - once a destructive step is entered this file is the only recovery
-/// source.
 pub(crate) fn write_journal(root: &Path, journal: &Journal) -> Result<()> {
     let path = journal_path(root);
     if let Some(parent) = path.parent() {
@@ -114,7 +110,6 @@ pub(crate) fn clear_journal(root: &Path) {
     let _ = fs::remove_file(journal_path(root));
 }
 
-/// `yyyy-MM-dd HH:mm:ss` in UTC for the informational journal/log timestamp.
 pub(crate) fn timestamp() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -122,7 +117,6 @@ pub(crate) fn timestamp() -> String {
         .unwrap_or(0) as i64;
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
-    // Howard Hinnant's days -> civil date.
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -141,9 +135,6 @@ pub(crate) fn timestamp() -> String {
     )
 }
 
-/// Windows FILETIME ticks (100 ns since 1601) used as a sortable transaction id.
-/// Keeping the historical unit means an older launcher can still order
-/// `App.old-*` / `App.new-*` directories created by this one.
 pub(crate) fn transaction_id() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -203,18 +194,13 @@ fn notify(silent: bool, text: &str, caption: &str, warning: bool) {
     }
 }
 
-/// Launcher self-update recovery. Must run before any global cleanup: the root
-/// executable may already be renamed away, and `ClashEdge.exe.old-*` is the only
-/// way back.
 pub(crate) fn recover_launcher_update(root: &Path, journal: &Journal, silent: bool) -> Result<()> {
     let root_exe = root.join("ClashEdge.exe");
     let old_path = journal.launcher_old.as_deref().map(PathBuf::from);
     let new_path = journal.launcher_new.as_deref().map(PathBuf::from);
 
     match journal.state.as_str() {
-        "launcher-stage" => {
-            // Root executable untouched; only the staged copy needs cleanup.
-        }
+        "launcher-stage" => {}
         "launcher-swap-old" | "launcher-replace" => {
             if !root_exe.exists() {
                 let mut promote: Option<PathBuf> = None;
@@ -250,9 +236,7 @@ pub(crate) fn recover_launcher_update(root: &Path, journal: &Journal, silent: bo
                 );
             }
         }
-        "launcher-commit" => {
-            // New launcher already in place; only the old backup remains.
-        }
+        "launcher-commit" => {}
         _ => {}
     }
 
@@ -267,9 +251,6 @@ pub(crate) fn recover_launcher_update(root: &Path, journal: &Journal, silent: bo
     Ok(())
 }
 
-/// Startup self-healing: restore a consistent runnable state before touching
-/// anything else. Keeps the journal when recovery itself fails so the next
-/// start can retry.
 pub(crate) fn recover_interrupted_update(root: &Path, silent: bool) {
     let journal = read_journal(root);
     if journal.state.is_empty() {
@@ -406,8 +387,6 @@ fn extract_archive(archive: &mut zip::ZipArchive<File>, dest: &Path) -> Result<(
     Ok(())
 }
 
-/// Finds the package root inside the extracted update: either the archive
-/// itself carries `App/ClashEdge/ClashEdge.exe`, or it has one wrapper folder.
 fn locate_app_root(extracted: &Path) -> Option<PathBuf> {
     if extracted
         .join("App")
@@ -436,8 +415,6 @@ enum Outcome {
     Deferred(String),
 }
 
-/// Applies a staged update if `pending.json` exists. User-visible failures are
-/// reported and swallowed: the launcher must still start the current version.
 pub(crate) fn apply_pending_update(root: &Path, silent: bool) {
     let staging = root.join("Data").join("update-staging");
     if !staging.join("pending.json").is_file() {
@@ -484,8 +461,6 @@ fn apply_inner(root: &Path, staging: &Path, silent: bool) -> Result<Outcome> {
         bail!("SHA256 mismatch on staged update");
     }
 
-    // pending.json is locally writable: the installed inner app must re-verify
-    // the signed manifest with its embedded public key before anything is used.
     verify_staged_with_inner_app(root, staging)?;
     let hash_after_verify = sha256_locked(&mut locked)?;
     if !hash_before.eq_ignore_ascii_case(&hash_after_verify) {
@@ -521,15 +496,12 @@ fn apply_inner(root: &Path, staging: &Path, silent: bool) -> Result<Outcome> {
         bail!("New App/ failed pre-swap validation");
     }
 
-    // The durable journal must exist before the destructive swap.
     if let Err(error) = write_journal_state(root, "swapping") {
         let _ = fs::remove_dir_all(&temp_app);
         bail!("Cannot persist update journal; aborting before swap: {error:#}");
     }
 
     if let Err(error) = fs::rename(&root_app, &backup) {
-        // App/ is untouched (file in use, e.g. the app or mihomo still runs):
-        // keep the verified staging area and retry on the next start.
         let _ = fs::remove_dir_all(&temp_app);
         clear_journal(root);
         return Ok(Outcome::Deferred(format!(
@@ -552,8 +524,6 @@ fn apply_inner(root: &Path, staging: &Path, silent: bool) -> Result<Outcome> {
     write_journal_state(root, "committed")?;
     let _ = fs::remove_dir_all(&backup);
 
-    // Launcher self-update last: App/ is already committed, so an interruption
-    // never mixes versions. Recovery guarantees a startable launcher.
     if let Err(error) = apply_launcher_self_update(root, &app_root, &txid) {
         let journal = read_journal(root);
         if journal.state.starts_with("launcher-") {
@@ -587,7 +557,6 @@ fn apply_launcher_self_update(root: &Path, app_root: &Path, txid: &str) -> Resul
     let staged_new = root.join(format!("ClashEdge.exe.new-{txid}"));
     let staged_old = PathBuf::from(format!("{}.old-{txid}", self_exe.display()));
 
-    // Stage first: a copy failure leaves every existing file untouched.
     if fs::copy(&new_launcher, &staged_new).is_err() {
         let _ = fs::remove_file(&staged_new);
         return Ok(());

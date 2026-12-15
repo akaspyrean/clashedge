@@ -1,16 +1,3 @@
-// src-tauri/src/core/lifecycle.rs
-//! CoreManager 的进程生命周期实现：start / stop / restart / reload。
-//!
-//! 拆分自 `core::manager`（原单文件实现）；`impl CoreManager` 可分布在
-//! 多个文件中，公开方法路径（`crate::core::manager::CoreManager::*`）不变。
-//!
-//! tokio Mutex 不可重入：公开入口持 lifecycle 锁后调用内部 stop()/start()
-//! 会再次 lock 同一把锁 → 永久死锁。因此公开入口只加锁、内部 *_locked
-//! 不再加锁，串行语义不变。
-//!
-//! 进程准备/启动细节（runtime-config、日志、孤儿回收、端口预检）见 `core::spawn`，
-//! 首次启动与崩溃自动重启共用同一实现。
-
 use std::time::Duration;
 
 use tauri::Emitter;
@@ -23,12 +10,9 @@ use crate::core::manager::{CoreManager, CoreStatus, READY_POLL_INTERVAL, READY_T
 use crate::core::spawn;
 use crate::util::error::{Error, Result};
 
-/// mihomo 端口健康探测超时（probe_tcp 的默认时长，混合端口 + DNS 探测共用）
 const MIXED_PORT_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 impl CoreManager {
-    /// 生成并原子写入运行时配置（AppConfig + 激活 Profile → runtime-config.yaml），
-    /// 返回内容哈希（用于判断热重载是否有实质变化）。
     fn write_runtime_config(&self, config: &Config) -> Result<String> {
         spawn::write_runtime_config(&self.data_dir, config).map(|(_, hash)| hash)
     }
@@ -68,7 +52,6 @@ impl CoreManager {
         }
     }
 
-    /// 启动 mihomo 进程：回收孤儿 → 端口预检 → 生成运行时配置 → `-d -f` 启动 → 轮询 REST 就绪
     pub async fn start(&self) -> Result<()> {
         let _lifecycle_guard = self.lifecycle.lock().await;
         self.start_locked().await
@@ -76,22 +59,15 @@ impl CoreManager {
 
     /// start 实现体（调用方必须已持有 lifecycle 锁）。
     async fn start_locked(&self) -> Result<()> {
-        // 幂等启动：若已在运行则直接返回，且不得在此分支调用 stop_locked()——
-        // 那会让 generation 被二次递增，而下方 spawn_watcher(generation) 用的是
-        // 递增前的旧值，导致 watcher 首次轮询即判定被取代而退出，核心失去
-        // supervisor。start 的语义是"确保运行中"，重复调用不应产生副作用。
         if self.is_running() {
             return Ok(());
         }
 
-        // 递增 generation 使所有旧 watcher 失效（它们会在下一次
-        // 轮询比对时退出），随后本流程成功后只 spawn 一个新 watcher。
         let generation = self
             .generation
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
             + 1;
 
-        // 用户主动启动 → 清除停止标志
         self.user_stopped
             .store(false, std::sync::atomic::Ordering::SeqCst);
 
@@ -118,7 +94,6 @@ impl CoreManager {
             return Err(self.transition_to_error_and_emit(err));
         }
 
-        // 1. 回收上次会话遗留的孤儿 mihomo（应用被强杀/崩溃后内核仍占着端口）。
         {
             let (d, m) = (data_dir.clone(), mihomo_path.clone());
             match tokio::task::spawn_blocking(move || spawn::reclaim_orphan(&d, &m)).await {
@@ -133,14 +108,10 @@ impl CoreManager {
             }
         }
 
-        // 2. 端口预检：mixed-port / DNS 被占用直接报"谁占用了"；控制器端口被占用则
-        //    本次会话改选空闲端口（仅内存生效）。
         {
-            // 预检看"配置的"端口（不含上次会话的覆盖），保证每次启动重新判定。
             let (m, cfg) = (mihomo_path.clone(), self.config.read().clone());
             match tokio::task::spawn_blocking(move || spawn::preflight(&m, &cfg)).await {
                 Ok(Ok(pre)) => {
-                    // 仅会话覆盖；每次启动重新判定（旧覆盖在端口恢复空闲后自然失效）。
                     *self.controller_override.write() = pre.controller_override;
                 }
                 Ok(Err(e)) => return Err(self.transition_to_error_and_emit(e)),
@@ -163,7 +134,6 @@ impl CoreManager {
             Err(e) => return Err(self.transition_to_error_and_emit(e)),
         };
 
-        // 4. 启动（日志追加写入；会话记录落盘）。
         let spawned = match spawn::spawn_mihomo(&mihomo_path, &data_dir, &runtime_config) {
             Ok(s) => s,
             Err(e) => return Err(self.transition_to_error_and_emit(e)),
@@ -173,20 +143,14 @@ impl CoreManager {
             .child
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(spawned.child);
-        // 同步 PID 缓存
         self.record_pid_cache();
 
-        // 5. 就绪探测：轮询 REST /version（mihomo 起不来的话这里会超时 → Error，不假成功）
         match self.wait_ready().await {
             Ok(()) => {
-                // 端口监听确认：REST 就绪只代表控制器可达，不代表 mixed-port 已监听。
-                // 预检已排除"启动前就被占用"，这里再核对 mihomo 实际应用的端口，
-                // 不依赖日志级别（log-level: silent 时日志解析会失效）。
                 if let Err(e) = self.wait_mixed_port().await {
-                    let _ = self.stop_locked().await; // 清掉僵尸进程
+                    let _ = self.stop_locked().await;
                     return Err(self.transition_to_error_and_emit(e));
                 }
-                // 日志兜底：只读本会话新增内容中的 bind 错误（如 DNS 监听失败）。
                 if let Err(bind_err) = self.detect_bind_conflict(stdout_offset) {
                     let _ = self.stop_locked().await;
                     return Err(self.transition_to_error_and_emit(bind_err));
@@ -195,8 +159,6 @@ impl CoreManager {
                     .status
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner()) = CoreStatus::Running;
-                // 版本缓存与 watcher 并行：版本信息是非关键路径，
-                // 不应阻塞 watcher 启动。
                 let version_task = self.version();
                 let (version_result, _) = tokio::join!(version_task, async {});
                 if let Ok(v) = version_result {
@@ -205,7 +167,6 @@ impl CoreManager {
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(v);
                 }
-                // 新进程启动时刻（稳定运行判定基准）
                 *self
                     .started_at
                     .lock()
@@ -215,7 +176,6 @@ impl CoreManager {
                     .applied_hash
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(hash);
-                // 只 spawn 一个携带当前 generation 的 watcher
                 self.spawn_watcher(generation);
                 info!(
                     "mihomo started ({} -d {} -f {})",
@@ -223,7 +183,6 @@ impl CoreManager {
                     crate::util::paths::redact_path_for_log(&data_dir),
                     crate::util::paths::redact_path_for_log(&runtime_config)
                 );
-                // 启动成功也推送状态事件（含 restart 场景），前端据此刷新核心状态与代理组。
                 let _ = self.app_handle.emit(
                     "core-status-changed",
                     serde_json::json!({ "status": "running" }),
@@ -231,24 +190,18 @@ impl CoreManager {
                 Ok(())
             }
             Err(e) => {
-                // 顺序约束：先清理僵尸进程（stop_locked 可能置 Stopping/Stopped，
-                // 也可能因杀不掉置 Error），最后统一以 Error + core-status-changed
-                // 收尾——若先置 Error 再 stop_locked()，后者会无条件覆盖成
-                // Stopped，UI 呈现"假停止"且丢失失败原因。
-                let _ = self.stop_locked().await; // 清掉起不来的僵尸进程
+                let _ = self.stop_locked().await;
                 Err(self.transition_to_error_and_emit(e))
             }
         }
     }
 
-    /// 轮询 REST `/version` 直到就绪或超时；期间若子进程提前退出则立即报错。
     async fn wait_ready(&self) -> Result<()> {
         let url = self.controller.api_url(&["version"], None)?;
         let headers = self.controller.api_headers()?;
         let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
 
         loop {
-            // 子进程是否已提前退出（配置错误 / 端口占用 / 崩溃）
             let exited = self
                 .child
                 .lock()
@@ -286,8 +239,6 @@ impl CoreManager {
         }
     }
 
-    /// 启动后核对：GET /configs 的 mixed-port 等于期望值，且该端口 TCP 可连接。
-    /// mihomo 的监听器与 API 并发启动，允许短暂重试。
     async fn wait_mixed_port(&self) -> Result<()> {
         let expected = self.config.read().general.mixed_port;
         let mut last: Option<Error> = None;
@@ -339,7 +290,6 @@ impl CoreManager {
             .and_then(|p| u16::try_from(p).ok()))
     }
 
-    /// 停止 mihomo 进程
     pub async fn stop(&self) -> Result<()> {
         let _lifecycle_guard = self.lifecycle.lock().await;
         self.stop_locked().await
@@ -353,8 +303,6 @@ impl CoreManager {
     /// 而是保留可追踪的 PID 在 `core_pid_cache`（供退出清理继续追踪）并进入
     /// Error + 推送 core-status-changed。绝不按进程名杀进程。
     async fn stop_locked(&self) -> Result<()> {
-        // 递增 generation 使旧 watcher 失效（防止它把本次主动停止
-        // 当成崩溃处理）；标记用户主动停止双保险
         self.generation
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.user_stopped
@@ -384,7 +332,6 @@ impl CoreManager {
             return Ok(());
         };
 
-        // 先记下 PID：kill 后未能确认退出时需要按 PID 精确兜底清杀
         let pid = child.id();
         info!("Stopping mihomo (PID {})", pid.unwrap_or(0));
         *self
@@ -392,19 +339,16 @@ impl CoreManager {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = CoreStatus::Stopping;
 
-        // 1. 温和 kill（错误不立即失败——可能进程刚好已退出；交由确认轮询判定）
         let kill_result = child.kill().await;
         if let Err(e) = &kill_result {
             debug!("kill() reported error (may already be gone): {}", e);
         }
 
-        // 2. 确认是否真正退出（轮询 try_wait，不依赖可能被取消的 wait()）
         let mut stopped = self
             .confirm_child_exit(&mut child, Duration::from_secs(3))
             .await;
         let mut failure_reason: Option<String> = None;
 
-        // 3. 未退出：持句柄终止（校验映像路径），并确认进程真消失
         if !stopped {
             match pid {
                 Some(pid) => {
@@ -446,7 +390,6 @@ impl CoreManager {
         }
 
         if stopped {
-            // 进程确认退出后立即清空 PID 缓存，防止 PID 被系统复用后误杀
             self.clear_pid_cache();
             spawn::clear_session(&self.data_dir);
             *self
@@ -456,12 +399,9 @@ impl CoreManager {
             info!("mihomo stopped");
             Ok(())
         } else {
-            // 停止失败：保留可追踪的 PID（供退出清理兜底），进入 Error 并推送事件
             if let Some(pid) = pid {
                 self.set_pid_cache(pid);
             }
-            // Keep the handle so a subsequent user-initiated stop can retry the
-            // termination instead of clearing the last PID while the process lives.
             *self
                 .child
                 .lock()
@@ -478,7 +418,6 @@ impl CoreManager {
         }
     }
 
-    /// 重启 mihomo
     pub async fn restart(&self) -> Result<()> {
         let _lifecycle_guard = self.lifecycle.lock().await;
         // tokio Mutex 不可重入：self.stop().await? / self.start().await 会再次
@@ -501,7 +440,6 @@ impl CoreManager {
     ///
     /// 任何一项失败都返回 Err，由调用方回滚或回退重启。
     pub async fn verify_runtime_applied(&self) -> Result<()> {
-        // 1. /version 可访问
         let url = self.controller.api_url(&["version"], None)?;
         let resp = self
             .controller
@@ -517,7 +455,6 @@ impl CoreManager {
             )));
         }
 
-        // 2. GET /configs 核对关键字段（mixed-port）
         let expected_port = self.config.read().general.mixed_port;
         match self.live_mixed_port().await {
             Ok(Some(p)) if p == expected_port => {}
@@ -535,11 +472,8 @@ impl CoreManager {
             }
         }
 
-        // 3. configured mixed-port 实际监听（TCP 可连接）
         probe_tcp(("127.0.0.1", expected_port), MIXED_PORT_PROBE_TIMEOUT).await?;
 
-        // 4. DNS enable=true 时 listen 端口正常（mihomo DNS 监听 TCP/UDP 双栈，
-        //    TCP 可连接即视为监听成功）
         let dns = self.config.read().dns.clone();
         if dns.enable && !dns.listen.is_empty() {
             probe_str_addr(&normalize_dns_listen(&dns.listen)).await?;
@@ -547,8 +481,6 @@ impl CoreManager {
         Ok(())
     }
 
-    /// 用当前共享配置重新生成 runtime-config.yaml（不重启、不推事件）。
-    /// 供编排层（core::runtime）在持久化后调用，保证下次启动/重载即用新值。
     pub fn regen_runtime_config(&self) -> Result<()> {
         let config = self.config();
         self.write_runtime_config(&config).map(|_| ())
@@ -599,15 +531,9 @@ impl CoreManager {
                 .await;
             match resp {
                 Ok(resp) if resp.status().is_success() => {
-                    // HTTP 200 不够——健康检查通过才算 reload 成功；
-                    // 失败则回退整进程重启（start() 自带就绪 + bind 冲突检测）。
                     match self.verify_runtime_applied().await {
                         Ok(()) => {
                             info!("Runtime config hot-reloaded via PUT /configs (health OK)");
-                            // P0-4：force 重载重建了全部组；钉在旧节点上的存量
-                            // 连接会半开挂死（“重载完还是断网”）。排空连接表，
-                            // 让新连接立刻按新配置选路。失败只记日志——
-                            // 排空是重载的增强而非前置条件。
                             if let Err(e) = self.controller.close_all_connections().await {
                                 warn!("Failed to drain stale connections after hot reload: {}", e);
                             }
@@ -615,7 +541,6 @@ impl CoreManager {
                                 .applied_hash
                                 .lock()
                                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(hash);
-                            // 版本缓存失效，重取
                             if let Ok(v) = self.version().await {
                                 *self
                                     .version_cache
@@ -645,8 +570,6 @@ impl CoreManager {
         }
 
         info!("Config rewritten, restarting core");
-        // reload 已持 lifecycle 锁，直接调 restart_locked
-        // 而非 restart()（后者会再 lock → 死锁）。
         self.restart_locked().await
     }
 }

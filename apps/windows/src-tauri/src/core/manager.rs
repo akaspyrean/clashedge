@@ -34,37 +34,23 @@ use crate::config::model::Config;
 use crate::core::controller::ControllerClient;
 use crate::util::error::Result;
 
-/// mihomo 外部控制器就绪轮询的最大等待时间（生命周期 start 与 supervisor
-/// 自动重启的就绪探测共用）
 pub(super) const READY_TIMEOUT: Duration = Duration::from_secs(10);
-/// 就绪轮询间隔（同上共用）
 pub(super) const READY_POLL_INTERVAL: Duration = Duration::from_millis(300);
 
-/// Core 状态枚举
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum CoreStatus {
-    /// 进程已停止
     #[default]
     Stopped,
-    /// 正在启动中
     Starting,
-    /// 运行中
     Running,
-    /// 正在停止
     Stopping,
-    /// 错误状态
     Error(String),
-    /// T14: 恢复中 - 崩溃后自动恢复流程进行中
     Recovering {
-        /// 恢复原因（如 "crash", "network_change", "config_error"）
         reason: String,
-        /// 已进行的恢复尝试次数（含本次）
         attempt: u32,
     },
-    /// T14: 降级运行 - 部分功能不可用但核心服务仍在运行
     Degraded {
-        /// 降级原因（如 "config_corrupt", "rule_update_failed", "geo_update_failed"）
         reason: String,
     },
 }
@@ -86,35 +72,20 @@ impl fmt::Display for CoreStatus {
     }
 }
 
-/// CoreManager 管理 mihomo 进程 + 对外部控制器的 REST 调用
 pub struct CoreManager {
-    /// mihomo 子进程（Arc 供 watcher 任务共享；Deref 后原有 `.lock()` 用法不变）
     pub(super) child: Arc<Mutex<Option<Child>>>,
-    /// 共享配置（与 ConfigManager 同一 Arc，单一数据源）
     pub(super) config: Arc<RwLock<Config>>,
-    /// 当前状态
     pub(super) status: Arc<Mutex<CoreStatus>>,
     /// 已获取的版本缓存（运行期间不再反复 `-v` 子进程）。
     /// Arc 供 watcher 任务共享：自愈重启成功后必须失效（新进程版本可能不同）。
     pub(super) version_cache: Arc<Mutex<Option<String>>>,
-    /// mihomo 二进制路径
     pub(super) mihomo_path: PathBuf,
-    /// 初始化时 mihomo 缺失的可操作提示（Some 时 start() 直接以 Error 状态呈现，
-    /// 而不是让整个应用启动失败——用户得能打开界面看到"核心缺失"的原因）
     pub(super) init_error: Option<String>,
-    /// 数据目录（含 runtime-config.yaml / profiles / 地理数据）
     pub(super) data_dir: PathBuf,
-    /// 最近多点测速记录（本地保留每节点最多 50 轮）
     pub(super) node_health: crate::core::node_health::NodeHealthHistory,
-    /// 外部控制器 REST 客户端（Config + HTTP client 都封装在此，
-    /// 与进程生命周期字段解耦，见 core/controller.rs）
     pub(super) controller: ControllerClient,
-    /// 会话级控制器地址覆盖（与 ControllerClient 共享；不进入共享配置）
     pub(super) controller_override: Arc<RwLock<Option<String>>>,
-    /// AppHandle（用于状态变更事件推送）
     pub(super) app_handle: AppHandle,
-    /// 用户主动停止标志（stop() 设为 true，start() 清除）。
-    /// watcher 检测到崩溃时检查此标志：用户主动停止时不自动重启。
     pub(super) user_stopped: Arc<std::sync::atomic::AtomicBool>,
     /// supervisor generation：每次 start()/stop() 递增。
     /// watcher 捕获自己启动时的 generation，处理事件前先比对——不一致说明
@@ -122,27 +93,16 @@ pub struct CoreManager {
     /// 至多一个有效 watcher（否则 stop→start 快速交替时旧 watcher 会盯上
     /// 新 child，崩溃时多个 watcher 同时重启）。
     pub(super) generation: Arc<std::sync::atomic::AtomicU64>,
-    /// 崩溃熔断：窗口内的崩溃时间戳
     pub(super) crash_times: Arc<Mutex<Vec<std::time::Instant>>>,
-    /// 当前子进程的启动时刻（稳定运行判定用）
     pub(super) started_at: Arc<Mutex<Option<std::time::Instant>>>,
-    /// 最近一次成功应用到运行中核心的 runtime-config 内容哈希。
-    /// reload 时哈希未变则跳过热重载（审计 B8）。
     pub(super) applied_hash: Arc<Mutex<Option<String>>>,
-    /// 生命周期互斥锁：start/stop/restart/reload_config 串行执行，
-    /// 只读 REST 操作（get_connections/get_proxy_groups/version 等）不需要此锁。
     pub(super) lifecycle: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl CoreManager {
-    /// 创建新的 CoreManager 实例（与 ConfigManager 共享 config Arc）
     pub fn new(app_handle: AppHandle, config: Arc<RwLock<Config>>) -> Result<Self> {
         let data_dir = crate::util::paths::get_app_data_dir(&app_handle)?;
 
-        // mihomo 缺失不阻断应用启动：get_mihomo_path 不再回退 %APPDATA%，
-        // 缺失时记录可操作提示，start() 再以 Error 状态呈现给用户。
-        // 诊断日志：明示便携/安装分支与最终解析路径，便于用户/排查定位
-        // 是哪个目录在报错（旧版安装布局 sidecar/ 与便携布局 App/ 判别）。
         info!(
             "mihomo path resolution: {} -> {:?}",
             crate::util::paths::portable_mode_diagnostic(),
@@ -166,7 +126,6 @@ impl CoreManager {
         let node_health = crate::core::node_health::NodeHealthHistory::load(&data_dir);
         Ok(CoreManager {
             child: Arc::new(Mutex::new(None)),
-            // 共享配置 Arc 需要 clone 一份给 CoreManager 字段、一份给 ControllerClient
             config: config.clone(),
             status: Arc::new(Mutex::new(CoreStatus::Stopped)),
             version_cache: Arc::new(Mutex::new(None)),
@@ -174,7 +133,6 @@ impl CoreManager {
             init_error,
             data_dir,
             node_health,
-            // REST 客户端（config Arc + HTTP client）收敛到 ControllerClient
             controller_override: controller.override_handle(),
             controller,
             app_handle,
@@ -187,15 +145,10 @@ impl CoreManager {
         })
     }
 
-    /// 获取当前状态
     pub fn status(&self) -> CoreStatus {
         self.status.lock().unwrap().clone()
     }
 
-    /// 是否正在运行。
-    ///
-    /// 移动端没有外部子进程：VPN 服务持有内嵌内核，运行态由服务状态投影
-    /// 到 `status`（见 `mobile_vpn`）。
     pub fn is_running(&self) -> bool {
         #[cfg(mobile)]
         {
@@ -207,8 +160,6 @@ impl CoreManager {
         }
     }
 
-    /// 由平台运行时投影内核服务状态（移动端 VPN 启动/停止后调用）。
-    /// 桌面端的状态只由生命周期与 supervisor 维护，不存在此入口。
     #[cfg(mobile)]
     pub fn set_runtime_status(&self, status: CoreStatus) {
         *self
@@ -217,18 +168,14 @@ impl CoreManager {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = status;
     }
 
-    /// 当前 mihomo 子进程 PID（同步读取，供退出清理使用）
     pub fn child_pid(&self) -> Option<u32> {
         self.child.lock().unwrap().as_ref().and_then(|c| c.id())
     }
 
-    /// 当前 mihomo 二进制路径（供退出清理做 PID → 映像路径所有权校验）
     pub fn mihomo_binary_path(&self) -> PathBuf {
         self.mihomo_path.clone()
     }
 
-    /// 获取配置快照（克隆，调用方自由持有）
-    /// 控制器会话覆盖已应用到 `proxy.external_controller`（用于生成 runtime-config / 预检）。
     pub fn config(&self) -> Config {
         let mut cfg = self.config.read().clone();
         if let Some(addr) = self.controller_override.read().clone() {
@@ -237,12 +184,10 @@ impl CoreManager {
         cfg
     }
 
-    /// 当前生效的外部控制器地址（日志流等需要直连控制器的调用方使用）。
     pub fn controller_addr(&self) -> String {
         self.controller.effective_addr()
     }
 
-    /// 运行时配置文件路径
     pub fn runtime_config_path(&self) -> PathBuf {
         self.data_dir.join("runtime-config.yaml")
     }
@@ -293,11 +238,6 @@ impl CoreManager {
         Ok(first.unwrap_or("unknown").to_string())
     }
 
-    /// 当前状态 JSON（供前端）。
-    ///
-    /// `running` 表示内核**已就绪并对外服务**（`Running`），不是"子进程存在"：
-    /// Starting 阶段子进程已 spawn 但 mixed-port 可能还没监听，UI 不得据此
-    /// 显示已连接。`link` 是节点池巡检缓存的代理链路健康（零额外探测流量）。
     pub async fn get_status(&self) -> serde_json::Value {
         let status = self.status();
         let running = matches!(status, CoreStatus::Running);
@@ -320,48 +260,32 @@ impl CoreManager {
         })
     }
 
-    // ---------- 外部控制器 API（逻辑在 core/controller.rs，这里转发） ----------
-
-    /// 切换代理模式（PATCH /configs）——只作用于运行中的 mihomo；
-    /// 持久化 / 回滚由编排层（AppController::apply_proxy_mode）负责。
     pub async fn set_proxy_mode(&self, mode: String) -> Result<()> {
         self.controller.set_proxy_mode(mode).await
     }
 
-    /// 运行中应用 TUN 开关（PATCH /configs {tun:{...}}）。
-    /// TUN 变更在 mihomo 中通常需要完整 tun 段；失败时调用方回退整进程重启。
     pub async fn apply_tun(&self, enable: bool) -> Result<()> {
         self.controller.apply_tun(enable).await
     }
 
-    /// 读取运行中核心的实际 TUN 状态（GET /configs → tun.enable）。
-    /// 供编排层 apply_tun 确认「PATCH/restart 后 Mihomo 是否真正接受了目标状态」。
     pub async fn get_tun_enable(&self) -> Result<bool> {
         self.controller.get_tun_enable().await
     }
 
-    /// 网络切换/休眠唤醒后清理 fake-IP 并重测自动优选组（P1-2）。
     pub async fn recover_after_network_change(&self) -> Result<()> {
         self.controller.recover_after_network_change().await
     }
 
-    /// TUN 开启后的连通性探测（转发给控制器客户端）。
     pub async fn probe_tun_connectivity(&self) -> Result<bool> {
         self.controller.probe_tun_connectivity().await
     }
 
-    /// 获取代理组列表（GET /proxies）。
     pub async fn get_proxy_groups(&self) -> Result<Vec<serde_json::Value>> {
         let mut groups = self.controller.get_proxy_groups().await?;
-        // 节点名不含国家信息时（例如 JMS-1416430@c37s1...），用 server 的 IP
-        // 查本地 Country.mmdb 兜底；失败/数据库缺失时保持名称推断结果。
         self.enrich_regions_from_geoip(&mut groups).await;
         Ok(groups)
     }
 
-    /// 为「名称推断不出地区」的节点补充 GeoIP 地区。
-    ///
-    /// 只解析缺失项并按主机名缓存结果，正常轮询不会重复 DNS / 查库。
     async fn enrich_regions_from_geoip(&self, groups: &mut [serde_json::Value]) {
         let db = self.data_dir.join("Country.mmdb");
         if !db.is_file() {
@@ -372,13 +296,11 @@ impl CoreManager {
             return;
         }
 
-        // TUN + fake-ip 时系统解析会返回假地址，需要切到 DoH 取真实 IP。
         let fake_ip_range = {
             let cfg = self.config.read();
             crate::util::fetch::fake_ip_range_from_config(&cfg)
         };
 
-        // 收集：名称没有地区、但 runtime-config 里有 server 的节点（去重）。
         let mut pending: Vec<(String, String)> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for group in groups.iter() {
@@ -428,8 +350,6 @@ impl CoreManager {
         }
 
         let mut resolved = std::collections::HashMap::new();
-        // 总预算：节点很多且 DNS 很慢时，本次先返回已解析的部分，剩余节点
-        // 下次打开页面继续补（成功结果已按主机缓存，不会重复打 DNS）。
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {
             match tokio::time::timeout_at(deadline, tasks.join_next()).await {
@@ -451,7 +371,6 @@ impl CoreManager {
     }
 }
 
-/// 把 GeoIP 解析结果合并进每个组的 `regions`（保留已有的名称推断结果）。
 fn merge_resolved_regions(
     groups: &mut [serde_json::Value],
     resolved: &std::collections::HashMap<String, String>,
@@ -487,12 +406,10 @@ fn merge_resolved_regions(
 }
 
 impl CoreManager {
-    /// 选择代理组中的某个代理（PUT /proxies/{group}，组名 URL 编码）
     pub async fn select_proxy_group(&self, group: String, proxy: String) -> Result<()> {
         self.controller.select_proxy_group(group, proxy).await
     }
 
-    /// 测试代理组延迟（GET /proxies/{group}/delay）
     pub async fn test_proxy_latency(
         &self,
         group: String,
@@ -501,7 +418,6 @@ impl CoreManager {
         self.controller.test_proxy_latency(group, url).await
     }
 
-    /// 对单个节点做三点并发探测，并把本轮结果写入本地滚动历史。
     pub async fn probe_node_health(
         &self,
         node: String,
@@ -537,14 +453,11 @@ impl CoreManager {
                 delay_ms: probe_delay(third),
             },
         ];
-        // Remember which network this sample came from (opaque digest only), so
-        // returning to a known network can prefer a node that worked there.
         let network = crate::util::route_watch::network_fingerprint_fast()
             .map(|fingerprint| crate::core::node_health::network_key(&fingerprint));
         self.node_health.record(&node, network.as_deref(), points)
     }
 
-    /// 读取所有节点或给定节点的滚动健康摘要。
     pub fn get_node_health(
         &self,
         names: Option<&[String]>,
@@ -552,12 +465,10 @@ impl CoreManager {
         self.node_health.summaries(names)
     }
 
-    /// Best currently-available node remembered for this network.
     pub fn best_node_for_network(&self, network: &str, available: &[String]) -> Option<String> {
         self.node_health.best_node_for_network(network, available)
     }
 
-    /// 智能调度建议：自适应检测间隔 + 更优候选节点（基于本地健康历史）。
     pub fn get_node_probe_advice(
         &self,
         node: String,
@@ -566,22 +477,18 @@ impl CoreManager {
         self.node_health.advice(&node, &candidates)
     }
 
-    /// 获取活动连接（GET /connections）
     pub async fn get_connections(&self) -> Result<serde_json::Value> {
         self.controller.get_connections().await
     }
 
-    /// 获取规则列表（GET /rules，已裁剪为 type / payload / proxy）
     pub async fn get_rules(&self) -> Result<Vec<serde_json::Value>> {
         self.controller.get_rules().await
     }
 
-    /// 关闭全部活动连接（DELETE /connections）
     pub async fn close_all_connections(&self) -> Result<()> {
         self.controller.close_all_connections().await
     }
 
-    /// 获取 /proxies 原始 JSON（含测速历史，节点池巡检用，不裁剪）
     pub async fn get_proxies_raw(&self) -> Result<serde_json::Value> {
         self.controller.get_proxies_raw().await
     }

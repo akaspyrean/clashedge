@@ -1,11 +1,3 @@
-// src-tauri/src/config/profile_state.rs
-//! Persistent enabled/disabled state for subscriptions.
-//!
-//! Before multi-subscription support one profile was active at a time. The
-//! state file is additive: when it is missing (legacy install) only the
-//! currently active profile is enabled, so an upgrade never turns on
-//! subscriptions the user was not using.
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -18,7 +10,6 @@ const STATE_VERSION: u32 = 1;
 struct StateFile {
     #[serde(default)]
     version: u32,
-    /// Sorted for a deterministic on-disk representation.
     #[serde(default)]
     enabled: BTreeSet<String>,
 }
@@ -27,7 +18,6 @@ pub fn state_path(data_dir: &Path) -> PathBuf {
     data_dir.join(STATE_FILE)
 }
 
-/// Profile names currently present on disk (`profiles/*.yaml`).
 pub fn existing_profiles(data_dir: &Path) -> Vec<String> {
     let entries = match std::fs::read_dir(data_dir.join("profiles")) {
         Ok(entries) => entries,
@@ -62,10 +52,6 @@ fn read_file(data_dir: &Path) -> Option<StateFile> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Enabled subscription names, filtered to profiles that still exist.
-///
-/// A missing or unreadable state file is treated as a legacy install: only
-/// `active` is enabled.
 pub fn enabled_profiles(data_dir: &Path, active: &str) -> BTreeSet<String> {
     let existing = existing_profiles(data_dir);
     match read_file(data_dir) {
@@ -94,7 +80,6 @@ fn write(data_dir: &Path, enabled: &BTreeSet<String>) -> crate::util::error::Res
     crate::util::atomic::atomic_write(&state_path(data_dir), &bytes)
 }
 
-/// Persist one subscription's enabled flag.
 pub fn set_enabled(
     data_dir: &Path,
     active: &str,
@@ -110,12 +95,10 @@ pub fn set_enabled(
     write(data_dir, &current)
 }
 
-/// Drop a deleted profile from the enabled set.
 pub fn remove_profile(data_dir: &Path, active: &str, name: &str) -> crate::util::error::Result<()> {
     set_enabled(data_dir, active, name, false)
 }
 
-/// Replace the whole enabled set (backup restore).
 pub fn replace_enabled(
     data_dir: &Path,
     enabled: &BTreeSet<String>,
@@ -123,7 +106,6 @@ pub fn replace_enabled(
     write(data_dir, enabled)
 }
 
-/// Rename a profile inside the enabled set (no-op when it was disabled).
 pub fn rename_profile(
     data_dir: &Path,
     active: &str,
@@ -191,7 +173,6 @@ mod tests {
             enabled_profiles(&dir, "a").into_iter().collect::<Vec<_>>(),
             vec!["b"]
         );
-        // Deleted profiles disappear even if the file still lists them.
         std::fs::remove_file(dir.join("profiles").join("b.yaml")).unwrap();
         assert!(enabled_profiles(&dir, "a").is_empty());
         std::fs::remove_dir_all(dir).ok();

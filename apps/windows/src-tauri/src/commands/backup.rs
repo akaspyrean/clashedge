@@ -1,15 +1,3 @@
-// src-tauri/src/commands/backup.rs
-//! Full application backup and restore.
-//!
-//! `export_config` ships the mihomo runtime config; a real backup also carries
-//! the imported subscription files and the enabled-profile set, otherwise a
-//! restore silently loses nodes or re-enables the wrong subscriptions.
-//!
-//! The schema and every cross-platform check live in
-//! `clashedge_core::backup`; this module only does file I/O and hands the
-//! settings to the normal `AppController` transaction (validate → persist →
-//! rebuild runtime → reload core → rollback on failure).
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -24,8 +12,6 @@ fn now_secs() -> u64 {
     crate::util::update_status::now_secs()
 }
 
-/// Snapshot of the current installation: config (secret redacted), enabled set
-/// and every profile file.
 fn build_backup(
     data_dir: &Path,
     profiles_dir: &Path,
@@ -75,9 +61,6 @@ fn build_backup(
     })
 }
 
-/// Write every profile of the backup into a staging directory next to the live
-/// one. Names passed the core validation already; `sanitize_profile_name` is
-/// the shell's second, independent line of defence.
 fn stage_profiles(data_dir: &Path, profiles: &[BackupProfile]) -> Result<PathBuf> {
     let staging = data_dir.join(format!("profiles.restore-{}", std::process::id()));
     if staging.exists() {
@@ -95,8 +78,6 @@ fn stage_profiles(data_dir: &Path, profiles: &[BackupProfile]) -> Result<PathBuf
     Ok(staging)
 }
 
-/// Replace `profiles_dir` with the staged files, returning the directory that
-/// holds the previous contents for rollback.
 fn swap_profiles(profiles_dir: &Path, staging: &Path) -> Result<PathBuf> {
     let previous = profiles_dir.with_file_name(format!("profiles.previous-{}", std::process::id()));
     if previous.exists() {
@@ -130,7 +111,6 @@ fn rollback_profiles(
     let _ = crate::config::profile_state::replace_enabled(data_dir, enabled);
 }
 
-/// Export a full backup next to the application data and return its path.
 #[command]
 pub async fn export_backup(app: AppHandle, state: State<'_, crate::AppState>) -> Result<String> {
     let data_dir = crate::util::paths::get_app_data_dir(&app)?;
@@ -154,8 +134,6 @@ pub async fn export_backup(app: AppHandle, state: State<'_, crate::AppState>) ->
     Ok(path.to_string_lossy().to_string())
 }
 
-/// Pick a backup file with the system dialog. Path handling stays in Rust: the
-/// WebView never receives an arbitrary readable path.
 #[command]
 pub async fn pick_backup_file(app: AppHandle) -> Result<Option<String>> {
     let picked = tokio::task::spawn_blocking(move || {
@@ -191,9 +169,6 @@ pub async fn pick_backup_file(app: AppHandle) -> Result<Option<String>> {
         .map_err(|e| Error::InvalidArgument(format!("读取文件失败：{e}")))
 }
 
-/// Restore a backup: profiles and enabled set are swapped transactionally, the
-/// settings go through the normal config transaction and everything is rolled
-/// back if the config is rejected.
 #[command]
 pub async fn import_backup(
     app: AppHandle,
@@ -284,7 +259,6 @@ mod tests {
         assert_eq!(backup.profiles.len(), 2);
         let text = clashedge_core::backup::encode(&backup).unwrap();
         let decoded = clashedge_core::backup::decode(&text).unwrap();
-        // The controller secret never leaves the machine in a backup.
         assert_eq!(
             decoded
                 .config
@@ -294,7 +268,6 @@ mod tests {
             Some(SECRET_REDACTED)
         );
 
-        // Wipe the live state, then restore it from the backup.
         std::fs::remove_dir_all(&profiles_dir).unwrap();
         std::fs::remove_file(crate::config::profile_state::state_path(&dir)).unwrap();
         let staging = stage_profiles(&dir, &decoded.profiles).unwrap();
@@ -324,7 +297,6 @@ mod tests {
         write_profile(&dir, "Old", "proxies: []\n");
         crate::config::profile_state::set_enabled(&dir, "Old", "Old", true).unwrap();
 
-        // Simulate a restore that already swapped files and the enabled set.
         let staging = stage_profiles(
             &dir,
             &[BackupProfile {
@@ -338,7 +310,6 @@ mod tests {
         crate::config::profile_state::replace_enabled(&dir, &restored_enabled).unwrap();
         assert!(profiles_dir.join("New.yaml").exists());
 
-        // Applying the restored settings failed -> the files must come back.
         let old_enabled: BTreeSet<String> = ["Old".to_string()].into_iter().collect();
         rollback_profiles(&profiles_dir, &previous, &old_enabled, &dir);
 

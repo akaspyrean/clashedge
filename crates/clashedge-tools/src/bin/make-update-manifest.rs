@@ -1,22 +1,3 @@
-//! Compose the Portable Updater manifest (portable-manifest.json).
-//!
-//! Migrated from `scripts/release/make-update-manifest.py`; the JSON schema is
-//! unchanged because the updater parses it:
-//!
-//! ```json
-//! {
-//!   "version": "0.8.10",
-//!   "url": "https://github.com/<repo>/releases/download/<tag>/ClashEdge-portable-win64.zip",
-//!   "sha256": "<lowercase hex>",
-//!   "notes": "...",
-//!   "released_at": 1700000000
-//! }
-//! ```
-//!
-//! The hash is always computed from the staged ZIP itself, and the URL is
-//! tag-pinned (never `latest/`) so a manifest can only describe the artifact it
-//! shipped with.
-
 use anyhow::{bail, Result};
 use clashedge_tools::{sha256_file, unix_now, Args};
 use serde::Serialize;

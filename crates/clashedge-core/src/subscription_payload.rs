@@ -1,20 +1,3 @@
-//! Subscription payload decoding shared by every shell.
-//!
-//! A subscription body is one of three shapes:
-//!
-//! 1. Clash YAML with a top-level `proxies:` list (optionally plus inline
-//!    `proxy-providers`);
-//! 2. a Base64-encoded share-link list;
-//! 3. a plain-text share-link list (one link per line).
-//!
-//! This module owns the *pure* parts: YAML extraction, inline-provider
-//! expansion, URI/Base64 parsing and normalization (limit, de-duplicate,
-//! reserved-name renaming). Network / filesystem provider fetching stays in the
-//! platform shell because it needs SSRF policy and an async HTTP client.
-//!
-//! The output is the same `NormalizedSubscription` the Windows shell already
-//! builds, so Android no longer needs a second parser.
-
 use serde_norway::Value;
 
 use crate::normalize::{
@@ -23,23 +6,15 @@ use crate::normalize::{
 use crate::uri_list::parse as parse_uri_list;
 use crate::validate::{validate_yaml_complexity, RESERVED_NODE_NAMES};
 
-/// Hard cap for one payload; matches the platform shells' 10 MB download bound.
 pub const MAX_PAYLOAD_BYTES: usize = 10 * 1024 * 1024;
 
-/// Deterministic payload decoding failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PayloadError {
-    /// The payload exceeds [`MAX_PAYLOAD_BYTES`].
     TooLarge { actual: usize, limit: usize },
-    /// YAML bomb / alias bomb guard rejected the document.
     YamlComplexity(String),
-    /// The body parsed as YAML but is neither a mapping nor a share-link list.
     InvalidRoot,
-    /// The YAML document itself is malformed.
     InvalidYaml(String),
-    /// Providers were declared but none could be expanded (would import zero nodes).
     NoUsableNodes(String),
-    /// A `proxy-providers` declaration exceeds the provider cap.
     Normalize(NormalizeError),
 }
 
@@ -88,8 +63,6 @@ pub fn parse_payload(text: &str) -> Result<NormalizedSubscription, PayloadError>
     match serde_norway::from_str::<Value>(trimmed) {
         Ok(value) => {
             let Some(map) = value.as_mapping() else {
-                // A YAML scalar / sequence is not a Clash document. It may still
-                // be a share-link list (e.g. a bare `ss://...` line).
                 return parse_uri_or_reject(trimmed);
             };
             let mut warnings = Vec::new();
@@ -124,7 +97,6 @@ pub fn parse_payload(text: &str) -> Result<NormalizedSubscription, PayloadError>
                                 .unwrap_or_default();
                             append_prefixed(&mut proxies, name, nodes);
                         }
-                        // Shell-owned I/O: surfaced as a warning, never silent.
                         "http" | "compatible" | "file" => warnings.push(format!(
                             "provider '{name}' type '{kind}' needs shell I/O; not expanded here"
                         )),
@@ -157,14 +129,12 @@ pub fn parse_payload(text: &str) -> Result<NormalizedSubscription, PayloadError>
     }
 }
 
-/// Parse a share-link / Base64 list, or report that the body is not one.
 fn parse_uri_or_reject(text: &str) -> Result<NormalizedSubscription, PayloadError> {
     let parsed = parse_uri_list(text);
     if parsed.proxies.is_empty() {
         if parsed.warnings.is_empty() {
             return Err(PayloadError::InvalidRoot);
         }
-        // It looked like a link list but every line failed / was unsupported.
         return Err(PayloadError::InvalidYaml(parsed.warnings.join("; ")));
     }
     finalize(
@@ -176,7 +146,6 @@ fn parse_uri_or_reject(text: &str) -> Result<NormalizedSubscription, PayloadErro
     .map_err(PayloadError::Normalize)
 }
 
-/// One decoded payload, shared between byte-identical inputs.
 pub type SharedPayload = Result<std::sync::Arc<NormalizedSubscription>, PayloadError>;
 
 /// Decode a batch of subscription bodies, parsing each distinct content once.
@@ -219,7 +188,6 @@ mod tests {
         let other = "proxies:\n  - { name: B, type: ss, server: 2.2.2.2, port: 2, cipher: aes-128-gcm, password: p }\n";
         let results = parse_payloads([body, other, body]);
         assert_eq!(results.len(), 3);
-        // Same bytes -> the exact same decoded value, no second parse.
         assert!(std::sync::Arc::ptr_eq(
             results[0].as_ref().unwrap(),
             results[2].as_ref().unwrap()
@@ -228,7 +196,6 @@ mod tests {
             results[0].as_ref().unwrap(),
             results[1].as_ref().unwrap()
         ));
-        // Input order is preserved.
         assert_eq!(names(results[0].as_ref().unwrap()), vec!["A"]);
         assert_eq!(names(results[1].as_ref().unwrap()), vec!["B"]);
     }

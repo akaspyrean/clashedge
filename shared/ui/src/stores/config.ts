@@ -11,8 +11,6 @@ import { changeLocale } from "@/i18n";
 export const useConfigStore = defineStore("config", {
   state: () => ({
     config: null as ClashConfig | null,
-    /** load 成功时的基线快照：save() 只提交与它的顶层键差异，避免整包回传
-     *  覆盖用户停留设置页期间托盘等其他入口改过的字段。 */
     baseline: null as ClashConfig | null,
     /** P0 降级模式：config.yaml 损坏且迁移失败时后端以默认配置运行。UI 必须
      *  明确告知用户并阻止无确认的普通保存（后端同时二次拦截）。 */
@@ -28,7 +26,6 @@ export const useConfigStore = defineStore("config", {
     systemProxy: (s) => s.config?.["system-proxy"] ?? false,
     locale: (s) => s.config?.locale ?? "zh-CN",
     tunEnabled: (s) => s.config?.tun?.enable ?? false,
-    /** 激活中的 Profile 名（空 = 内置 DIRECT 预设）。 */
     activeProfile: (s) => s.config?.profile ?? "DIRECT",
   },
   actions: {
@@ -41,8 +38,6 @@ export const useConfigStore = defineStore("config", {
       this.baseline = JSON.parse(JSON.stringify(this.config));
       return this.config;
     },
-    /** 拉取降级模式信息（独立于 config 本体，避免把 degraded 字段混入
-     *  config.yaml 序列化）。 */
     async loadDegradedInfo() {
       try {
         const info = await configApi.getConfigDegraded();
@@ -56,12 +51,6 @@ export const useConfigStore = defineStore("config", {
       }
       return this.degraded;
     },
-    /** 计算当前配置相对基线的顶层键差异。
-     *  顶层键含 tun/dns 等嵌套对象：structuredClone 出来的 baseline 与 config 是
-     *  两个独立对象引用，`!==` 恒为 true，会让"只改一个普通字段保存"也把 tun/dns
-     *  一并提交，重新引入旧嵌套对象覆盖托盘刚改值的回归。改为内容级比较
-     *  （JSON 序列化对 Config 这种小数据足够且语义明确）。顶层键确实变了才整体
-     *  提交该键（后端按键浅合并替换），与原契约一致。 */
     diffFromBaseline(): Partial<ClashConfig> {
       const patch: Partial<ClashConfig> = {};
       if (!this.config || !this.baseline) return patch;
@@ -77,16 +66,12 @@ export const useConfigStore = defineStore("config", {
       return patch;
     },
     async save(acknowledgeCorruptConfig = false) {
-      // 失败时由调用方捕获处理；此处不修改内存状态。
       if (!this.config) return;
       const patch = this.diffFromBaseline();
       if (Object.keys(patch).length === 0) return;
       await configApi.updateFields(patch, acknowledgeCorruptConfig);
-      // 成功后重新 load 刷新内存与基线（后端可能还有校验修正）。
       await this.load();
     },
-    /** 就地修改部分字段后仅提交这些顶层键（update_config_fields 浅合并）。
-     *  先调后端，成功后再改内存与基线，失败时抛错且内存不变（避免假保存）。 */
     async patch(partial: Partial<ClashConfig>, acknowledgeCorruptConfig = false) {
       if (!this.config) return;
       await configApi.updateFields(partial, acknowledgeCorruptConfig);
@@ -108,17 +93,14 @@ export const useConfigStore = defineStore("config", {
         (this.baseline as unknown as Record<string, unknown>)[key] = JSON.parse(JSON.stringify(value));
       }
     },
-    /** 代理模式：走编排层（持久化 + PATCH 运行中核心 + 托盘刷新）。 */
     async setProxyMode(mode: string) {
       await proxyApi.setProxyMode(mode);
       this.commitApplied("mode", mode);
     },
-    /** 系统代理：走编排层（持久化意图 + 写注册表真实生效）。 */
     async setSystemProxy(enable: boolean) {
       await proxyApi.setSystemProxy(enable);
       this.commitApplied("system-proxy", enable);
     },
-    /** TUN 开关：走编排层；失败时后端已回退，这里从后端恢复真实状态再抛出。 */
     async setTunMode(enable: boolean) {
       try {
         await proxyApi.setTunMode(enable);
@@ -131,7 +113,6 @@ export const useConfigStore = defineStore("config", {
         if (this.baseline) this.baseline.tun.enable = enable;
       }
     },
-    /** 界面语言：后端落盘成功后再热替换消息表；失败回读后端真实值。 */
     async setLocale(locale: string) {
       try {
         await this.patch({ locale });
@@ -141,7 +122,6 @@ export const useConfigStore = defineStore("config", {
         throw e;
       }
     },
-    /** 从文件导入配置（文件选择与读取在 Rust 侧）；用户取消返回 false。 */
     async importFromFile(): Promise<boolean> {
       const content = await configApi.pickImportFile();
       if (content === null) return false;
@@ -149,18 +129,15 @@ export const useConfigStore = defineStore("config", {
       await this.load();
       return true;
     },
-    /** 导出完整 mihomo 配置，返回生成文件路径。 */
     exportToFile(): Promise<string> {
       return configApi.export();
     },
-    /** 降级模式：用户确认覆盖损坏的 config.yaml（后端持锁写盘并退出降级）。 */
     async confirmOverwriteCorrupt() {
       await configApi.confirmOverwriteCorrupt();
       await this.loadDegradedInfo();
       await this.load();
     },
     async reset() {
-      // 失败时抛错，由调用方处理并恢复内存状态。
       await configApi.reset();
       await this.load();
     },

@@ -158,7 +158,7 @@
 - [x] 托盘图标浅/深任务栏配色纳入 native Token。
 - [x] Element Plus 兼容 CSS 全部删除（`styles.css` 652→325 行，0 处 `--el-*`/`.el-*`）；`theme.ts` 不再维护 EP dark class。
 - [x] 共享 UI 组件继续只消费 `--ce-*`；UI dist 425.6 → 412.1 KB（基线 976 KB，−57.8%）。
-- [x] 文档：`docs/design-system.md` 升级 v3；历史 `AI_DEV_INSTRUCTIONS.md` 标注过时。
+- [x] 文档：`docs/design-system.md` 升级 v3；已删除过时的 `AI_DEV_INSTRUCTIONS.md` 及其在 `docs/index.md`、`docs/design-system.md` 中的引用。
 - [x] 本分支 CI：PR #228 全部检查通过。
 
 ### 进行中（`feat/mobile-design-tokens`，未合并）
@@ -168,6 +168,7 @@
 ### 新指令轮次（GPL-3.0 / 零遥测 / 闭环）状态
 - [x] 许可证统一 GPL-3.0：`LICENSE` 全文、Cargo/npm 元数据、README 徽章、`THIRD_PARTY_NOTICES.md`（分支 `chore/gpl-3.0`）。
 - [x] 遥测审计：自有源码、依赖清单、移动端原生代码与打包资源全量扫描；真实遥测代码 0、SDK 0、自动上传 0（命中仅为 Win32 `PROCESSENTRY32W` 与广告规则域名）。
+- [x] 注释去冗余：275 个源码文件移除 4,441 处非必要注释（源码净减约 4,775 行），保留 1,302 处必要注释（版权/许可、`# Safety`/lint 指令、反常规设置、魔数与 Win32 常量说明）；生成文件、第三方许可证与文档保持不变。Rust 测试 128 项、前端 195 项、typecheck/clippy/token/颜色检查全绿。
 - [~] 移动端启动屏 Token 化：PR #231（CI 中）。
 - [~] PR 闭环：#229（规则资产名）、#230（逐连接流量）CI 重跑中。
 - [ ] 五平台可执行运行验证（Windows 本机可做；macOS/Linux/Android/iOS 模拟器需 CI 或可用运行环境）。
@@ -215,3 +216,51 @@
 - Apple 开发者签名与 provisioning profile。
 - 五平台真机运行验收。
 - 24 小时零人工干预、后台资源与功耗基线测量。
+
+---
+
+## 历史台账归并（原 `TASKS.md`，第二轮 b11f35e 基线）
+
+> `TASKS.md` 曾是与本文件并行的第二套任务台账（29 PENDING / 5 PARTIAL / 7 DEFERRED / 2 BLOCKED）。
+> 为避免重复治理，其全部条目已按最终去向归并到本文件，原文件删除。**本文件是仓库唯一有效任务台账**。
+> 口径：`[x]` 已有完成证据（见 M0-M8 / 接续状态 / docs）；`[~]` 部分完成、继续跟踪；`[!]` 真实外部阻塞；`[-]` 已被后续架构变更取消（注明原因）。
+
+| 原任务 | 简述 | 去向 | 依据 |
+| --- | --- | --- | --- |
+| R00.01/02 | 审计 + 测量入口 | [x] | 归档于 `docs/audit/`；baseline 结果在 `tests/baseline/results/` |
+| R01.01 | Windows 功能回归（实机运行） | [!] | 本机无 MSVC linker，无法链接/运行 Tauri 二进制 |
+| R01.02 | Windows 启动与资源优化 | [x] | M5 性能对照 + 看门狗空闲零探测 |
+| R01.03 | Windows 事件驱动（替换轮询） | [~] | 空闲零探测已做；完全事件驱动未实现，继续跟踪 |
+| R01.04 | 长时间运行 1h/24h/72h | [!] | 需持续运行环境，见 WAITING_EXTERNAL |
+| R02.01/02 | 业务逻辑集中 + 统一契约 | [x] | contracts/application 并入 core；ts-rs 生成契约 |
+| R02.03 | FFI 接入 Android | [x] | `clashedge-ffi` JNI + Kotlin 重复实现删除 |
+| R03.01 | Android Mihomo 实接入 | [~] | AAR 打包并经 CI 校验；真机 VPN 流量 [!] |
+| R03.02 | Android 共享 Rust 核心 | [x] | `NativeCore.kt` 调用共享 core |
+| R03.03 | Android 共享 UI | [x] | Compose 已删除（#208），`shared/ui` 唯一 UI |
+| R03.04 | Android 体积优化 | [~] | 无独立实测，继续跟踪 |
+| R03.05 | Android 验收 | [!] | 无 SDK/真机 |
+| R04.01 | 全量精简 | [x] | 孤立文件/陈旧 lockfile 清理 |
+| R04.02 | 规则及配置效率 | [~] | 规则资产 URL 修复（#229）；其余继续跟踪 |
+| R04.03 | 并发及 I/O 优化 | [x] | JNI 解析信封只回传 node_count+warnings |
+| R04.04 | 发布产物优化 | [x] | UI dist −57.8%，便携模板 12.97 MB（无重复内核） |
+| R05.01-05 | 智能调度（检测/自适应/切换/诊断/验证） | [x] | M5 全部接入并有回归测试 |
+| R06.01 | 生命周期 | [x] | supervisor 退避 2/4/8/16/32s + 熔断 |
+| R06.02 | 配置事务 | [~] | 事务与回滚已实现；端到端 UI 验收待环境 |
+| R06.03 | 网络恢复 | [x] | 网络看门狗 + 只释放自有代理状态 |
+| R06.04 | 故障注入 | [~] | 崩溃/假死/端口冲突已有测试；其余继续跟踪 |
+| R07.01 | 网络通信审计 | [x] | SSRF 三处实现收敛为一处 + 绕过防护回归 |
+| R07.02 | 凭据保护 | [~] | secret 脱敏已有；订阅节点凭据明文沿用既有产品行为 |
+| R07.03 | 安全更新 | [x] | minisign manifest 校验 |
+| R07.04 | 网络安全验证 | [!] | 需真实运行环境 |
+| R07.05 | 供应链及权限 | [x] | cargo deny + 最小权限 |
+| R08.01-03 | macOS/Linux 适配与验证 | [~] | CI 真实构建通过；运行 [!] 无本地环境 |
+| R09.01 | 单一可信数据源 | [x] | 核心统一 + 配置权威源在 core |
+| R09.02 | 硬编码治理 | [x] | 三层 Design Token（#228），视觉硬编码 0 |
+| R09.03 | UI 一致性 | [x] | 单一 `shared/ui` |
+| R10.01 | 按变更执行 | [x] | CI `dorny/paths-filter` 变更检测 |
+| R10.02 | 构建效率 | [x] | 统一 pnpm 10.34.9 / Node 22 / Rust 1.97.1 |
+| R10.03 | 自动更新 | [x] | hybrid 更新工作流 |
+| R10.04 | 自动故障反馈 | [-] | **取消**：与"零遥测"要求冲突；改为本地诊断日志，不上传 |
+| R10.05 | 发布 | [~] | 工作流就绪；签名/发布 [!] 缺凭据 |
+| R11.01 | 对标技术吸收 | [~] | 贯穿进行，无独立终点 |
+| R12.01-04 | 量化/基线对比/验收报告/产品验收 | [x] | `docs/benchmarks/V2_COMPARISON.md`、`docs/refactor-acceptance-report.md`；产品实机验收 [!] |

@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// 轻量下拉菜单：替代 Element Plus Dropdown。
-// 默认插槽为触发器，`#menu` 插槽为菜单内容（使用 <button class="ce-menu-item">）。
-// 点击外部、Esc、点击任一菜单项都会关闭。
 import { onBeforeUnmount, onMounted, ref } from "vue";
 
 const open = ref(false);

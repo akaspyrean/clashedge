@@ -21,7 +21,6 @@ import { createI18n } from "vue-i18n";
 // 与断言（按 key 匹配）一致。
 const testI18n = createI18n({ legacy: false, locale: "zh-CN", messages: { "zh-CN": {} }, missingWarn: false, fallbackWarn: false });
 
-/** 后端返回一份最小可用配置。 */
 function mockBackend() {
   invokeMock.mockImplementation((cmd: string) => {
     if (cmd === "get_config")
@@ -59,8 +58,6 @@ const mountOptions = {
   },
 };
 
-/** theme.ts / ResizeObserver：在 beforeAll 先 stub 再加载组件模块（每文件一次），
- *  beforeEach 再重置 Pinia/mock 并重复 stub（幂等），测试体只剩 mount+断言。 */
 function stubDom() {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false,
@@ -103,9 +100,7 @@ describe("SettingsView: 行式布局冒烟", () => {
     const html = wrapper.html();
     expect(html).toContain("pref-row");
     expect(html).toContain("pref-title");
-    // 行式化之后不应再有表单式 label-width 布局
     expect(html).not.toContain("el-form-item");
-    // 常规页关键行存在
     expect(wrapper.text()).toContain("settings.language");
     expect(wrapper.text()).toContain("settings.theme");
     expect(wrapper.text()).toContain("general.system_proxy");
@@ -154,7 +149,6 @@ describe("SettingsView: 行式布局冒烟", () => {
   it("高级页承接低频技术项（日志级别/地理数据/进程查找）", async () => {
     const wrapper = mount(SettingsView, mountOptions);
     await flushPromises();
-    // 单页分组：不再有标签页，高级项与常规项同页可见。
     expect(wrapper.find(".el-tabs").exists()).toBe(false);
     expect(wrapper.text()).toContain("general.log_level");
     expect(wrapper.text()).toContain("general.geodata_mode");

@@ -16,7 +16,6 @@
 pub struct TrafficQuota {
     pub upload: u64,
     pub download: u64,
-    /// 0 when the provider does not report a cap.
     pub total: u64,
     pub expire: Option<u64>,
 }
@@ -30,12 +29,10 @@ impl TrafficQuota {
         self.total.saturating_sub(self.used())
     }
 
-    /// An expiry in the past (or exactly now) makes the subscription unusable.
     pub fn is_expired(&self, now_secs: u64) -> bool {
         self.expire.is_some_and(|expire| expire <= now_secs)
     }
 
-    /// Fraction of the cap still available; 1.0 when no cap is reported.
     pub fn remaining_fraction(&self) -> f64 {
         if self.total == 0 {
             return 1.0;
@@ -44,10 +41,6 @@ impl TrafficQuota {
     }
 }
 
-/// Parse a `Subscription-Userinfo` header value.
-///
-/// Unknown keys are ignored, malformed numbers are skipped and a header with
-/// no usable field returns `None` (never a fake zeroed quota).
 pub fn parse_userinfo(value: &str) -> Option<TrafficQuota> {
     let mut quota = TrafficQuota::default();
     let mut seen = false;
@@ -81,14 +74,6 @@ pub fn parse_userinfo(value: &str) -> Option<TrafficQuota> {
     seen.then_some(quota)
 }
 
-/// Allocation score in `[0, 1]` for one subscription.
-///
-/// * no quota / no cap -> 1.0 (neutral: never punished for missing data);
-/// * expired or exhausted -> 0.0;
-/// * otherwise remaining bytes relative to the healthiest known subscription.
-///
-/// The relative scale keeps subscriptions with different caps comparable: a
-/// 10 GB plan that is 90% free outranks a 100 GB plan that is 5% free.
 pub fn allocation_weight(quota: Option<&TrafficQuota>, now_secs: u64, best_remaining: u64) -> f64 {
     let Some(quota) = quota else { return 1.0 };
     if quota.total == 0 {
@@ -103,10 +88,6 @@ pub fn allocation_weight(quota: Option<&TrafficQuota>, now_secs: u64, best_remai
     (quota.remaining() as f64 / best_remaining as f64).clamp(0.0, 1.0)
 }
 
-/// Weights for a whole set, normalized against the largest remaining quota.
-///
-/// Returned in input order. Entries without a quota stay neutral (1.0), and if
-/// no subscription reports one the result is all ones.
 pub fn allocation_weights(quotas: &[Option<TrafficQuota>], now_secs: u64) -> Vec<f64> {
     let best_remaining = quotas
         .iter()
@@ -121,20 +102,12 @@ pub fn allocation_weights(quotas: &[Option<TrafficQuota>], now_secs: u64) -> Vec
         .collect()
 }
 
-/// Indices of the subscriptions that may still carry traffic.
-///
-/// A source is dropped only when its quota proves it is exhausted or expired
-/// *and* at least one other source still has traffic. When every source is
-/// exhausted the full set is kept: an empty node pool would leave the user
-/// with no proxy at all, while mihomo can still use the last nodes until the
-/// provider refreshes the figures.
 pub fn usable_sources(quotas: &[Option<TrafficQuota>], now_secs: u64) -> Vec<usize> {
     let usable: Vec<usize> = quotas
         .iter()
         .enumerate()
         .filter(|(_, quota)| match quota {
             Some(quota) => quota.total > 0 && !quota.is_expired(now_secs) && quota.remaining() > 0,
-            // No quota information is never a reason to disable a subscription.
             None => true,
         })
         .map(|(index, _)| index)
@@ -338,7 +311,6 @@ mod tests {
             usable_sources(&[healthy, exhausted, expired, None], 100),
             vec![0, 3]
         );
-        // Expiry alone is enough even with traffic left.
         assert_eq!(usable_sources(&[healthy, expired], 500), vec![0]);
     }
 
@@ -351,7 +323,6 @@ mod tests {
             expire: None,
         });
         assert_eq!(usable_sources(&[exhausted, exhausted], 0), vec![0, 1]);
-        // Empty input stays empty.
         assert!(usable_sources(&[], 0).is_empty());
     }
 

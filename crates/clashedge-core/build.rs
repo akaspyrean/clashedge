@@ -1,8 +1,3 @@
-// Build script for clashedge-contracts: generate the product contract
-// constants (group names / built-in rule sets / rules chain) from
-// shared/product.json — the single product source shared with Android and
-// the Windows shell (see build/product_data_gen.rs).
-
 mod product_data_gen {
     include!("build/product_data_gen.rs");
 }

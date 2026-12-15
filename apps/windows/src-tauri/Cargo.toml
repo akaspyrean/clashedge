@@ -97,15 +97,8 @@ maxminddb = "0.33.0"
 
 [dev-dependencies]
 
-# Release is shipped as a portable single executable: trade compile time for a
-# smaller, faster binary. Thin LTO keeps incremental release builds practical
-# while still removing most cross-crate dead code; stripping removes symbols
-# that are useless in production (and shrink the portable ZIP).
-[profile.release]
-codegen-units = 1
-lto = "thin"
-opt-level = "s"
-strip = "symbols"
+# Release profile lives in the workspace root Cargo.toml. A member-level
+# [profile.release] would be silently ignored by Cargo.
 
 [target.'cfg(windows)'.dependencies]
 # Windows-only APIs: registry, WinINet, ACL, job objects, network table.

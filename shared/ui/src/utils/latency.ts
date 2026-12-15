@@ -3,9 +3,7 @@
 export type LatencyKind = "good" | "mid" | "bad" | "timeout" | "testing" | "none";
 
 export interface LatencyThresholds {
-  /** ≤ good 为「良好」 */
   good: number;
-  /** ≤ bad 为「一般」，高于为「较差」 */
   bad: number;
 }
 
@@ -18,7 +16,6 @@ export interface LatencyInput {
   thresholds?: Partial<LatencyThresholds>;
 }
 
-/** 按 §3.4 分级：测速中 > 超时 > 未测 > 良好 / 一般 / 较差。ms ≤ 0 视为失败（mihomo 以 0 表示失败）。 */
 export function classifyLatency({ ms, testing, timeout, thresholds }: LatencyInput): LatencyKind {
   if (testing) return "testing";
   if (timeout) return "timeout";

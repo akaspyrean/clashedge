@@ -17,19 +17,10 @@ import app.tauri.plugin.Plugin
 class StartArgs {
     lateinit var config: String
     lateinit var home: String
-    // Android per-app routing (empty = all apps). Serialized by the Rust
-    // plugin as allowedApps / disallowedApps.
     var allowedApps: List<String> = emptyList()
     var disallowedApps: List<String> = emptyList()
 }
 
-/**
- * Minimal Tauri plugin surface for the Android VPN.
- *
- * Only platform responsibilities live here: VPN authorization, starting and
- * stopping [ClashVpnService], and reporting its state. Subscription parsing,
- * configuration generation and node management are handled by the Rust core.
- */
 @TauriPlugin
 class VpnPlugin(private val activity: Activity) : Plugin(activity) {
 

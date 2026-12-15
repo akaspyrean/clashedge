@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 
-// Mock @tauri-apps/api/core 的 invoke，ConnectionsView 通过 connectionsApi.list
-// 拉连接数据。测试控制返回内容以驱动 v-if/v-else 三态渲染。
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
@@ -32,7 +30,6 @@ function makeConn(id: string, start: number | string = Date.now()) {
 function mockList(connections: ReturnType<typeof makeConn>[], total?: number) {
   invokeMock.mockImplementation((cmd: string) => {
     if (cmd === "get_connections") {
-      // P2：后端已裁剪，返回 total（真实总数，可大于 connections.length）
       return Promise.resolve({
         download_total: 0,
         upload_total: 0,
@@ -45,8 +42,6 @@ function mockList(connections: ReturnType<typeof makeConn>[], total?: number) {
   });
 }
 
-/** 组件模板用 $t('connections.xxx') 渲染文案。vue-i18n 完整初始化需拉
- *  后端消息表，对单组件测试过重；mocks.$t 直接回退 key 足够断言渲染分支。 */
 const globalMocks = {
   $t: (k: string) => k,
 };
@@ -78,7 +73,6 @@ describe("ConnectionsView (v-if/v-else 三态)", () => {
     const table = wrapper.find(".connections-table");
     expect(table.exists()).toBe(true);
 
-    // 回归点：有连接时 empty state 不应出现
     const empty = wrapper.find(".ce-empty");
     expect(empty.exists()).toBe(false);
 
@@ -145,7 +139,7 @@ describe("ConnectionsView (v-if/v-else 三态)", () => {
   });
 
   it("时长列解析后端透传的 RFC3339 start 字符串；0/无效值显示占位符", async () => {
-    const rfc3339 = new Date(Date.now() - 65_000).toISOString(); // 65 秒前
+    const rfc3339 = new Date(Date.now() - 65_000).toISOString();
     const conns = [
       makeConn("1", rfc3339),
       makeConn("2", 0),

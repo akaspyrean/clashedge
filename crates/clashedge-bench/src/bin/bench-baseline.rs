@@ -1,15 +1,3 @@
-//! Reproducible baseline measurement for one checkout.
-//!
-//! Replaces `scripts/bench/run-baseline.ps1` with the parts that still carry
-//! value: commit/environment metadata, source metrics (files/lines/bytes and
-//! duplicate-line ratio), an in-process subscription→config pipeline benchmark
-//! with percentiles, and release artifact sizes. The old script's detached
-//! worktrees and toolchain timings duplicated CI and are gone.
-//!
-//! Usage: `bench-baseline [--runs N] [--warmup N] [--quick] [--label L]
-//!         [--out-dir DIR] [--skip-artifacts]`
-//! Output: `<out-dir>/baseline-<shortcommit>[-<label>].json`
-
 use base64::Engine as _;
 use clashedge_bench::run_pipeline_once;
 use std::collections::{BTreeMap, HashSet};
@@ -80,7 +68,6 @@ fn run() -> Fallible<()> {
 
     let code = code_metrics(&root)?;
 
-    // Deterministic synthetic subscription: 300 ss nodes plus one garbage line.
     let mut subscription = String::new();
     for index in 1..=300u32 {
         let credential = format!(

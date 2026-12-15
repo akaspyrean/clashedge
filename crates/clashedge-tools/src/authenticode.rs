@@ -1,10 +1,3 @@
-//! Authenticode publisher verification for staged Windows binaries.
-//!
-//! Replaces `Get-AuthenticodeSignature` from the old PowerShell asset script:
-//! the signature must be intact and the signer's certificate readable. The
-//! SHA256 pin in `assets.lock.json` is the primary trust anchor; this is
-//! defense in depth against a compromised upstream URL/hash pair.
-
 #![cfg(windows)]
 
 use anyhow::{bail, Result};
@@ -16,8 +9,6 @@ use windows_sys::Win32::Security::WinTrust::{
     WTD_CHOICE_FILE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
 };
 
-/// `CERT_E_UNTRUSTEDROOT`: the signature is intact but the chain ends at a
-/// self-signed release certificate, which stock runners do not trust.
 const CERT_E_UNTRUSTEDROOT: u32 = 0x800B_0109;
 
 fn wide(value: &Path) -> Vec<u16> {
@@ -29,8 +20,6 @@ fn wide(value: &Path) -> Vec<u16> {
         .collect()
 }
 
-/// Runs WinVerifyTrust on `path` and returns `(status, signer subject)`.
-/// The verification state is always released.
 fn verify(path: &Path) -> (i32, Option<String>) {
     let path_w = wide(path);
     unsafe {
@@ -57,8 +46,6 @@ fn verify(path: &Path) -> (i32, Option<String>) {
             &mut data as *mut _ as *mut core::ffi::c_void,
         );
 
-        // Readable for a fully valid signature and for an intact signature whose
-        // chain ends at an untrusted (self-signed) release certificate.
         let provider = windows_sys::Win32::Security::WinTrust::WTHelperProvDataFromStateData(
             data.hWVTStateData,
         );
@@ -103,7 +90,6 @@ fn verify(path: &Path) -> (i32, Option<String>) {
     }
 }
 
-/// Strict check: the signature must verify with no error.
 pub fn signer_subject(path: &Path) -> Result<String> {
     match verify(path) {
         (0, Some(subject)) => Ok(subject),
@@ -112,8 +98,6 @@ pub fn signer_subject(path: &Path) -> Result<String> {
     }
 }
 
-/// Same, but tolerates a self-signed certificate that the runner does not
-/// trust (the historical launcher accepted this for local release certs).
 pub fn signer_subject_allow_untrusted(path: &Path) -> Result<String> {
     match verify(path) {
         (0, Some(subject)) => Ok(subject),

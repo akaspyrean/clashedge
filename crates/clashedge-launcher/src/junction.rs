@@ -1,9 +1,3 @@
-//! App/ClashEdge/data junction management.
-//!
-//! The portable package keeps user data at `<root>/Data` while the inner app
-//! expects it next to itself (`App/ClashEdge/data`). A directory junction keeps
-//! a single copy of the data without copying it on every start.
-
 #![cfg(windows)]
 
 use crate::data::move_contents;
@@ -15,8 +9,6 @@ use std::path::Path;
 
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 
-/// Verifies that the existing junction really points at the portable data
-/// directory. A junction to a stale location would silently split user data.
 pub(crate) fn validate_junction_target(link: &Path, target: &Path) -> Result<()> {
     let actual = junction_target(link).map(|path| normalize_path(&path));
     let expected = normalize_path(target);
@@ -40,8 +32,6 @@ pub(crate) fn validate_junction_target(link: &Path, target: &Path) -> Result<()>
     Ok(())
 }
 
-/// Ensures `link` is a junction to `target`, migrating an existing real
-/// directory into the target first. Idempotent.
 pub(crate) fn ensure_data_junction(link: &Path, target: &Path) -> Result<()> {
     match fs::symlink_metadata(link) {
         Ok(metadata) if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 => {

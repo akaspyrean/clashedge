@@ -1,5 +1,3 @@
-// End-to-end UI check of the backup/restore entry: the buttons must call the
-// real Tauri commands in order and never import without confirmation.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.fn();

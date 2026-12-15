@@ -14,19 +14,14 @@ use std::collections::{HashMap, HashSet};
 use serde_norway::{Mapping, Value};
 use sha2::{Digest, Sha256};
 
-/// Display-only fields that do not affect the connection.
 const IGNORED_FIELDS: &[&str] = &["name"];
 
-/// Fields where an empty value is meaningful (and case matters).
 const SENSITIVE_FIELDS: &[&str] = &[
     "auth", "auth-str", "cipher", "key", "password", "psk", "token", "username", "uuid",
 ];
 
-/// Fields holding a host name that is case-insensitive and may carry a
-/// trailing root dot.
 const HOST_FIELDS: &[&str] = &["host", "server-name", "servername", "sni"];
 
-/// Canonicalize one proxy mapping for hashing.
 fn canonical(value: &Value) -> Value {
     match value {
         Value::Mapping(map) => {
@@ -64,7 +59,6 @@ fn canonical_field(key: &str, value: &Value) -> Value {
             } else if HOST_FIELDS.contains(&key) {
                 Value::String(text.trim_end_matches('.').to_ascii_lowercase())
             } else if key == "port" {
-                // Same representation for numeric and string YAML spellings.
                 match text.parse::<u16>() {
                     Ok(port) => Value::String(port.to_string()),
                     Err(_) => Value::String(text.to_string()),
@@ -97,54 +91,37 @@ fn is_empty(value: &Value) -> bool {
     }
 }
 
-/// Stable, credential-free identity of a proxy entry.
 pub fn node_fingerprint(node: &Value) -> String {
     let canonical = canonical(node);
-    // serde_json preserves the (already sorted) mapping order and gives a
-    // single unambiguous byte representation.
     let bytes = serde_json::to_vec(&canonical).unwrap_or_default();
     let digest = Sha256::digest(bytes);
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// One logical node in the unified pool.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PoolNode {
-    /// Unique display name (renamed on collision, never on identity).
     pub name: String,
-    /// Stable identity shared by every equivalent source entry.
     pub fingerprint: String,
-    /// First-seen proxy mapping; connection behavior is never rewritten.
     pub proxy: Value,
-    /// Every subscription that currently provides this node.
     pub sources: Vec<String>,
 }
 
-/// Result of merging all enabled subscriptions.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NodePool {
     pub nodes: Vec<PoolNode>,
-    /// Equivalent entries that were folded into an existing logical node.
     pub merged: usize,
 }
 
 impl NodePool {
-    /// Names in pool order, suitable for mihomo proxy groups.
     pub fn names(&self) -> Vec<String> {
         self.nodes.iter().map(|node| node.name.clone()).collect()
     }
 
-    /// Proxy mappings in pool order.
     pub fn proxies(&self) -> Vec<Value> {
         self.nodes.iter().map(|node| node.proxy.clone()).collect()
     }
 }
 
-/// Merge `(source, proxies)` inputs into one logical pool.
-///
-/// Input order is priority order: the first source that provides a node owns
-/// its display name. A name collision between *different* identities renames
-/// the later node instead of dropping either one.
 pub fn build_node_pool(inputs: &[(String, Vec<Value>)]) -> NodePool {
     let mut pool = NodePool::default();
     let mut by_fingerprint: HashMap<String, usize> = HashMap::new();
@@ -283,7 +260,6 @@ mod tests {
         let only_second = pool(&[("sub-2", vec![b])]);
         assert_eq!(with_both.nodes.len(), 1);
         assert_eq!(only_second.nodes.len(), 1);
-        // Identity is stable across pool rebuilds (health history can follow it).
         assert_eq!(
             with_both.nodes[0].fingerprint,
             only_second.nodes[0].fingerprint

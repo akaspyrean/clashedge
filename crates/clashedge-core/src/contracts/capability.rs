@@ -12,7 +12,6 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// 能力可用性：支持 / 不支持 / 受限支持（均附带 i18n 原因键）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "availability", rename_all = "kebab-case")]
 #[ts(export)]
@@ -32,7 +31,6 @@ impl CapabilityAvailability {
     }
 }
 
-/// 平台能力矩阵：八个能力接口的可用性。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
 #[ts(export)]
@@ -48,7 +46,6 @@ pub struct PlatformCapabilities {
 }
 
 impl PlatformCapabilities {
-    /// 平台能力矩阵的键顺序即八个能力接口的规范顺序（快照测试依赖）。
     pub fn keys() -> &'static [&'static str; 8] {
         &[
             "configuration-store",
@@ -63,7 +60,6 @@ impl PlatformCapabilities {
     }
 }
 
-/// 应用组合后的业务能力集合。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
 #[ts(export)]
@@ -80,7 +76,6 @@ pub struct ApplicationCapabilities {
     pub geodata_management: bool,
     pub autostart: bool,
     pub locale_switching: bool,
-    /// 应用自身更新检查（Tauri 更新链）；与内核更新无关。
     pub application_update_check: bool,
 }
 
@@ -104,8 +99,6 @@ impl Default for ApplicationCapabilities {
     }
 }
 
-/// 永久缺失的能力名：Mihomo 内核独立更新（T01 移除后不得恢复）。
-/// 能力矩阵中任何位置出现该名称即视为契约违例（见守卫测试）。
 pub const MIHOMO_CORE_UPDATE_CAPABILITY: &str = "mihomo_core_update";
 
 #[cfg(test)]

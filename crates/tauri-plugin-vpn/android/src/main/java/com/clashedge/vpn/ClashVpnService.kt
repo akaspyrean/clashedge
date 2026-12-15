@@ -16,17 +16,6 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
 
-/**
- * Owns the TUN interface and hands its file descriptor to the embedded Mihomo
- * core. All proxy logic stays inside Mihomo; this service only performs the
- * Android platform duties (permission, foreground, fd lifetime, network
- * recovery).
- *
- * The last config is persisted so an OS-initiated restart (START_STICKY after
- * the process was killed) can reconnect instead of silently giving up. A
- * network change re-establishes the tunnel and restarts the core, because the
- * old fd and DNS state are tied to the previous network.
- */
 class ClashVpnService : VpnService() {
 
     private var tun: ParcelFileDescriptor? = null
@@ -34,7 +23,6 @@ class ClashVpnService : VpnService() {
     private var homeDir: String? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var coreStarted = false
-    // Android per-app routing. Mutually exclusive in VpnService.Builder.
     private var allowedApps: List<String> = emptyList()
     private var disallowedApps: List<String> = emptyList()
 
@@ -50,13 +38,9 @@ class ClashVpnService : VpnService() {
         }
         persistConfig(this, config)
         currentConfig = config
-        // The Rust shell passes its data dir so mihomo sees the same geodata and
-        // rule files the app manages; a JS-initiated start falls back to filesDir.
         val requestedHome = intent?.getStringExtra(EXTRA_HOME_DIR)?.takeIf { it.isNotBlank() }
         if (requestedHome != null) persistHomeDir(this, requestedHome)
         homeDir = requestedHome ?: persistedHomeDir(this) ?: filesDir.absolutePath
-        // The Rust shell always sends both lists (possibly empty), so a null
-        // extra only happens on an OS restart: reuse the persisted filters.
         val requestedAllowed = intent?.getStringArrayListExtra(EXTRA_ALLOWED_APPS)
         if (requestedAllowed != null) {
             allowedApps = requestedAllowed
@@ -102,8 +86,6 @@ class ClashVpnService : VpnService() {
         val builder = Builder()
             .setSession("ClashEdge")
             .setMtu(MTU)
-            // Same interface shape as the previously shipped Android app: the
-            // public DNS servers are hijacked by mihomo inside the tunnel.
             .addAddress("172.19.0.1", 24)
             .addRoute("0.0.0.0", 0)
             .addAddress("fd00::1", 64)
@@ -120,8 +102,6 @@ class ClashVpnService : VpnService() {
                 Log.w(TAG, "Both per-app lists set; using the allow list")
             }
             for (pkg in allowedApps) {
-                // Allowing our own package would route ClashEdge's subscription
-                // and controller traffic into its own tunnel.
                 if (pkg == packageName) {
                     Log.w(TAG, "Ignoring the VPN app itself in the allow list: $pkg")
                     continue
@@ -173,18 +153,11 @@ class ClashVpnService : VpnService() {
         isRunning = false
     }
 
-    /**
-     * Network identity changed (Wi-Fi <-> mobile, VPN underlying network):
-     * rebuild the TUN interface and restart the core so DNS, fake-IP and
-     * connections bind to the new network. Debounced; only runs while the
-     * service is supposed to be connected.
-     */
     private fun restartAfterNetworkChange() {
         val config = currentConfig ?: return
         if (!isRunning) return
         val connectivity = getSystemService(ConnectivityManager::class.java)
         if (connectivity?.activeNetwork == null) {
-            // Offline: wait for the next onAvailable instead of tearing down.
             return
         }
         stopCore()
@@ -224,12 +197,10 @@ class ClashVpnService : VpnService() {
         try {
             getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
         } catch (ignored: RuntimeException) {
-            // Already unregistered by the system.
         }
     }
 
     override fun onRevoke() {
-        // Permission revoked or another VPN took over: do not fight the system.
         clearPersistedConfig(this)
         release()
         stopSelf()
@@ -281,11 +252,9 @@ class ClashVpnService : VpnService() {
         private const val KEY_DISALLOWED_APPS = "disallowedApps"
         private const val NETWORK_SETTLE_MS = 3_000L
 
-        /** True while the TUN interface is established and the core is serving. */
         @Volatile
         var isRunning: Boolean = false
 
-        /** Last core start failure, for diagnostics in the UI. */
         @Volatile
         var lastError: String? = null
 

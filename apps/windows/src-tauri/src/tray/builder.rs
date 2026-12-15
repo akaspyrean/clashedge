@@ -1,18 +1,9 @@
-// src-tauri/src/tray/builder.rs
-//! System tray menu with dynamic proxy groups, modes, and speed indicator
-//!
-//! This module builds the system tray menu for ClashEdge.
-//! It dynamically constructs the proxy group submenu based on the current
-//! proxy groups configuration, and includes mode selection, connection info,
-//! and speed indicator in the tray icon.
-
 use tauri::{menu::*, tray::TrayIconBuilder, AppHandle, Manager};
 
 use crate::config::model::Config;
 use crate::core::manager::CoreStatus;
 use crate::i18n::loader::I18n;
 
-/// Proxy group info for tray menu
 #[derive(Debug, Clone)]
 pub struct ProxyGroupInfo {
     pub name: String,
@@ -57,16 +48,11 @@ pub fn build_tray_menu(
     config: &Config,
     i18n: &I18n,
 ) -> crate::util::error::Result<(Menu<tauri::Wry>, crate::tray::TrayMenuMap)> {
-    // --- Fixed items ---
-
     let mut items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = vec![
-        // Control panel
         Box::new(
             MenuItemBuilder::with_id("control_panel", i18n.t("tray.control_panel")).build(app)?,
         ),
         Box::new(PredefinedMenuItem::separator(app)?),
-        // System proxy / TUN / autostart check items
-        // 系统代理勾选状态来自独立的 system_proxy 状态（非 allow-lan）。
         Box::new(
             CheckMenuItemBuilder::with_id("system_proxy", i18n.t("tray.system_proxy"))
                 .checked(config.general.system_proxy)
@@ -115,9 +101,6 @@ pub fn build_tray_menu(
 
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
 
-    // Proxy groups (dynamic)
-    // 每次重建菜单时生成新的 ID → 名称 映射；映射替换由调用方在 set_menu
-    // 成功之后执行（保证窗口期内的点击落在「旧菜单 + 旧映射」的一致组合上）。
     let (group_items, id_map) = build_proxy_group_items(app, proxies)?;
     let group_refs: Vec<&dyn IsMenuItem<tauri::Wry>> =
         group_items.iter().map(|b| b.as_ref()).collect();
@@ -129,7 +112,6 @@ pub fn build_tray_menu(
 
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
 
-    // Connections submenu
     let conn_items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = vec![Box::new(
         MenuItemBuilder::with_id("close_all", i18n.t("tray.close_all")).build(app)?,
     )];
@@ -169,14 +151,12 @@ pub fn build_tray_menu(
 
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
 
-    // Geo data update
     items.push(Box::new(
         MenuItemBuilder::with_id("geodata_update", i18n.t("tray.geodata_update")).build(app)?,
     ));
 
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
 
-    // Quit
     items.push(Box::new(
         MenuItemBuilder::with_id("quit", i18n.t("tray.quit")).build(app)?,
     ));
@@ -186,35 +166,20 @@ pub fn build_tray_menu(
     Ok((menu, id_map))
 }
 
-/// Build the proxy groups submenu items dynamically
-///
-/// This creates the items to be placed inside the "proxy_groups" submenu.
-/// A group without subgroups becomes a single checkable item; a group with
-/// subgroups becomes a nested submenu whose children are one checkable item
-/// per subgroup.
-///
-/// MenuId 不编码真实组名/节点名（含 `_` 时反解歧义、中文进 ID），
-/// 改用按构建顺序分配的稳定序号 ID（`proxy-item-0001`），真实名称写入返回的
-/// 映射（ID → (组名, 节点名)；节点名为空串表示组本身，无可选节点）。
-///
-/// 代理组子菜单条目 + 不透明序号 ID → (组名, 节点名) 映射。
 type GroupItemsAndMap = (
     Vec<Box<dyn IsMenuItem<tauri::Wry>>>,
     crate::tray::TrayMenuMap,
 );
 
-/// 托盘菜单名显示上限（字符数）。菜单是纯文本、不换行，超长会撑宽/裁切。
 const TRAY_NAME_MAX_CHARS: usize = 40;
 
-/// 超长名称「中间省略」：保留头尾、中间替换为 `…`。
-/// 仅影响显示文本；ID 映射中的真实名称不变，选择语义不受影响。
 fn elide_middle(name: &str, max_chars: usize) -> String {
     let total = name.chars().count();
     if total <= max_chars {
         return name.to_string();
     }
-    let keep = max_chars - 1; // 一个字符留给省略号
-    let head = keep - keep / 2; // 头部略长：地区/序号前缀区分度更高
+    let keep = max_chars - 1;
+    let head = keep - keep / 2;
     let tail = keep / 2;
     let mut out: String = name.chars().take(head).collect();
     out.push('…');
@@ -230,7 +195,6 @@ fn build_proxy_group_items(
     let mut id_map: crate::tray::TrayMenuMap = std::collections::HashMap::new();
     let mut next_id: usize = 0;
 
-    // 分配下一个不透明序号 ID，并登记其真实名称。
     macro_rules! alloc_id {
         ($entry:expr) => {{
             let id = format!("proxy-item-{:04}", next_id);
@@ -244,7 +208,6 @@ fn build_proxy_group_items(
         let group_name = &group.name;
 
         if group.subgroups.is_empty() {
-            // Simple proxy group - a single checkable item（无子节点，点击不触发 select）
             let id = alloc_id!((group_name.clone(), String::new()));
             let item =
                 CheckMenuItemBuilder::with_id(id, elide_middle(group_name, TRAY_NAME_MAX_CHARS))
@@ -252,7 +215,6 @@ fn build_proxy_group_items(
                     .build(app)?;
             items.push(Box::new(item));
         } else {
-            // Complex group with subgroups - a nested submenu
             let mut subgroup_items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
             for subgroup in &group.subgroups {
                 let id = alloc_id!((group_name.clone(), subgroup.name.clone()));
@@ -267,7 +229,6 @@ fn build_proxy_group_items(
 
             let subgroup_refs: Vec<&dyn IsMenuItem<tauri::Wry>> =
                 subgroup_items.iter().map(|b| b.as_ref()).collect();
-            // 子菜单自身 ID 仅作容器标识，不参与事件分发，同样使用不透明序号。
             let submenu_id = format!("proxy-group-sub-{:04}", next_id);
             next_id += 1;
             let submenu = SubmenuBuilder::with_id(
@@ -323,15 +284,12 @@ pub fn build_tray_icon(
     let (w, h) = img.dimensions();
 
     let light_taskbar = crate::util::autostart::is_light_taskbar();
-    // 目标色：开=绿，关=蓝。浅色任务栏用深色系，深色任务栏用浅色系。
-    // 浅色开=深绿 #0A5A2A（eye-vs-body 8.37:1 ≥ AAA 7:1，旧值 #0F6E33 仅 6.37:1 不达标）。
     let (body_r, body_g, body_b, _) = match (config.general.system_proxy, light_taskbar) {
         (true, true) => crate::design_tokens::TRAY_ON_LIGHT,
         (false, true) => crate::design_tokens::TRAY_OFF_LIGHT,
         (true, false) => crate::design_tokens::TRAY_ON_DARK,
         (false, false) => crate::design_tokens::TRAY_OFF_DARK,
     };
-    // 眼睛色与猫身相反：浅色任务栏=白眼，深色任务栏=深眼。
     let (eye_r, eye_g, eye_b, _) = if light_taskbar {
         crate::design_tokens::TRAY_EYE_LIGHT
     } else {
@@ -362,8 +320,6 @@ pub fn build_tray_icon(
 const TRAY_APP_NAME: &str = "ClashEdge";
 const TRAY_PROFILE_TOOLTIP_MAX_CHARS: usize = 72;
 
-/// Windows may show an empty tooltip surface when the tray icon has no text.
-/// Always provide the app name; append the active profile when one is selected.
 fn tray_tooltip(config: &Config) -> String {
     let profile = config.general.profile.trim();
     if profile.is_empty() || profile.eq_ignore_ascii_case("DIRECT") {
@@ -376,16 +332,12 @@ fn tray_tooltip(config: &Config) -> String {
     )
 }
 
-/// Create the tray icon, set the initial menu, install the on_menu_event handler,
-/// and store the TrayIcon into AppState.tray. Called from main.rs setup.
 pub fn build_tray(app: &AppHandle) -> crate::util::error::Result<()> {
     let config = {
         let state = app.state::<crate::AppState>();
         let cfg_mgr = state.config_manager.lock().unwrap();
         cfg_mgr.get_config()
     };
-    // Follow the configured locale so the startup tooltip matches the UI;
-    // fall back to the default locale when the setting is empty.
     let locale = if config.locale.trim().is_empty() {
         crate::i18n::loader::default_locale()
     } else {
@@ -407,8 +359,6 @@ pub fn build_tray(app: &AppHandle) -> crate::util::error::Result<()> {
             });
         });
 
-    // 初始图标按真实系统代理状态着色（config_mgr 已在 setup 中 init；
-    // 启动 async 恢复系统代理阶段会再刷新一次，保证最终态一致）。
     builder = builder.icon(build_tray_icon(&config)?);
 
     let tray = builder
@@ -418,13 +368,11 @@ pub fn build_tray(app: &AppHandle) -> crate::util::error::Result<()> {
     let state = app.state::<crate::AppState>();
     *state.tray.lock().unwrap() = Some(tray);
 
-    // 初始菜单已随 builder 挂载成功，此时才登记映射（先 set_menu 后换映射）
     crate::tray::replace_tray_menu_map(id_map);
 
     Ok(())
 }
 
-/// Rebuild the menu and apply it to an existing tray icon.
 pub fn update_tray_menu(
     app: &AppHandle,
     tray: &tauri::tray::TrayIcon,
@@ -434,13 +382,9 @@ pub fn update_tray_menu(
     i18n: &I18n,
 ) -> crate::util::error::Result<()> {
     let (menu, id_map) = build_tray_menu(app, core_status, proxies, config, i18n)?;
-    // 先 set_menu 成功，再原子替换 ID 映射。窗口期内的点击落在
-    // 「旧菜单 + 旧映射」的一致组合上；set_menu 后到换映射前极小窗口内
-    // 点击新菜单项只会查不到映射（debug 日志忽略），绝不会选错节点。
     tray.set_menu(Some(menu))
         .map_err(crate::util::error::Error::from)?;
     crate::tray::replace_tray_menu_map(id_map);
-    // 图标随系统代理状态着色（refresh_tray 每次调用都会刷新）。
     tray.set_icon(Some(build_tray_icon(config)?))
         .map_err(crate::util::error::Error::from)?;
     let tooltip = tray_tooltip(config);
@@ -471,7 +415,7 @@ mod tests {
 
     #[test]
     fn multibyte_counts_chars_not_bytes() {
-        let name = "\u{4e2d}".repeat(60); // 180 bytes / 60 chars
+        let name = "\u{4e2d}".repeat(60);
         let out = elide_middle(&name, 40);
         assert_eq!(out.chars().count(), 40);
         assert!(out.starts_with('\u{4e2d}'));

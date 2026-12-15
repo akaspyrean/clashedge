@@ -1,16 +1,3 @@
-//! ClashEdge portable launcher.
-//!
-//! The launcher owns the portable package boundary only: data directory
-//! seeding, the Data junction, the package mutex, applying signed updates and
-//! starting the inner Tauri application. Business logic stays in `clashedge-core`
-//! and the shared UI.
-//!
-//! Arguments (compatible with the historical launcher):
-//! - `--clash-edge-autostart`: silent start (no message boxes)
-//! - `--wait-pid <pid>`: wait for an old app process before swapping files
-//! - `--test-recovery`: fault-injection checks for the update transaction
-//! - everything else is forwarded to the inner application.
-
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod data;
@@ -57,8 +44,6 @@ fn windows_main() -> i32 {
         index += 1;
     }
     if wait_pid > 0 {
-        // In-app "restart and install": the old process must be gone before the
-        // update swaps App/.
         platform::wait_for_pid(wait_pid, 30_000);
     }
 
@@ -90,14 +75,8 @@ fn run(root: &std::path::Path, passthrough: &[String], silent: bool) -> anyhow::
     let default_data = root.join("App").join("DefaultData");
 
     {
-        // One launcher per package root may recover / sync / swap at a time.
-        // Two instances (double click, autostart + manual) would corrupt App/
-        // and the staging area. Released before starting the inner app, which
-        // has its own single-instance protection.
         let gate = platform::acquire_launcher_gate(root, 60_000);
         if !gate.held() {
-            // Another launcher is stuck: degrade to the old behaviour instead of
-            // blocking the user forever.
             update::log_launcher_error(root, "launcher gate timeout; continuing without it");
         }
 

@@ -1,7 +1,3 @@
-// src-tauri/src/geodata/download.rs
-//! GeoData / 规则集共用的受限下载助手：流式落盘 + 同步计算 SHA256 + 大小上限 +
-//! 整体 deadline。所有请求都走 `util::fetch`（SSRF 防护、直连优先 + 本地代理兜底）。
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -14,7 +10,6 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-/// 文件 SHA256（小写十六进制）；文件不存在 / 读取失败返回 None。
 pub fn sha256_of_file(path: &Path) -> Option<String> {
     use std::io::Read;
     let mut f = std::fs::File::open(path).ok()?;
@@ -30,7 +25,6 @@ pub fn sha256_of_file(path: &Path) -> Option<String> {
     Some(hex(&h.finalize()))
 }
 
-/// 下载小文件（清单 / 签名）到内存，超过 `max` 字节即中止。
 pub async fn fetch_small(app: &tauri::AppHandle, url: &str, max: u64) -> Result<Vec<u8>> {
     let mut resp = crate::util::fetch::get_direct_first(app, url).await?;
     if !resp.status().is_success() {
@@ -50,7 +44,6 @@ pub async fn fetch_small(app: &tauri::AppHandle, url: &str, max: u64) -> Result<
     Ok(out)
 }
 
-/// 流式下载到 `dest`，返回 `(字节数, sha256)`。任何失败都会删除 `dest`。
 pub async fn download_to_file(
     app: &tauri::AppHandle,
     url: &str,
@@ -112,9 +105,6 @@ async fn download_inner(
     Ok((total, hex(&hasher.finalize())))
 }
 
-/// 事务式替换一组文件：每个目标先备份为 `<name>.backup`，再 rename 新文件就位；
-/// 任一步失败则把已替换的目标全部恢复，返回 Err。成功后清理备份。
-/// `pairs` 为 `(新文件, 目标文件)`。
 pub fn replace_all(pairs: &[(std::path::PathBuf, std::path::PathBuf)]) -> Result<()> {
     let mut done: Vec<(std::path::PathBuf, Option<std::path::PathBuf>)> = Vec::new();
     for (new, target) in pairs {
@@ -135,7 +125,6 @@ pub fn replace_all(pairs: &[(std::path::PathBuf, std::path::PathBuf)]) -> Result
         match step {
             Ok(()) => done.push((target.clone(), had.then_some(backup))),
             Err(e) => {
-                // 当前目标：若备份已移走而新文件未就位，先恢复它
                 let cur_backup = {
                     let mut n = target.file_name().unwrap_or_default().to_os_string();
                     n.push(".backup");
@@ -144,7 +133,6 @@ pub fn replace_all(pairs: &[(std::path::PathBuf, std::path::PathBuf)]) -> Result
                 if had && !target.exists() && cur_backup.exists() {
                     let _ = std::fs::rename(&cur_backup, target);
                 }
-                // 已完成的目标：回滚
                 for (t, b) in done.iter().rev() {
                     if let Some(b) = b {
                         let _ = std::fs::remove_file(t);
@@ -186,7 +174,7 @@ mod tests {
         let d = scratch("ok");
         std::fs::write(d.join("a.dat"), "old-a").unwrap();
         std::fs::write(d.join("a.new"), "new-a").unwrap();
-        std::fs::write(d.join("b.new"), "new-b").unwrap(); // b 原本不存在
+        std::fs::write(d.join("b.new"), "new-b").unwrap();
         replace_all(&[
             (d.join("a.new"), d.join("a.dat")),
             (d.join("b.new"), d.join("b.dat")),

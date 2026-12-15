@@ -6,8 +6,6 @@ use tauri_plugin_notification::NotificationExt;
 
 static SENT_KEYS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
-/// Show a native system notification. Callers should log failures without failing
-/// the subscription refresh or core-recovery operation that triggered it.
 pub fn send(app: &AppHandle, title: &str, body: &str) -> std::result::Result<(), String> {
     app.notification()
         .builder()
@@ -17,7 +15,6 @@ pub fn send(app: &AppHandle, title: &str, body: &str) -> std::result::Result<(),
         .map_err(|error| error.to_string())
 }
 
-/// Deduplicate repeated threshold notices within one application session.
 pub fn send_once(
     app: &AppHandle,
     key: String,

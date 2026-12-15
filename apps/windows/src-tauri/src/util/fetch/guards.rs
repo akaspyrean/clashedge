@@ -1,7 +1,3 @@
-// src-tauri/src/util/fetch/guards.rs
-//! URL 校验与 SSRF 白名单规则：`validate_url`（异步，含 DNS 检查）、
-//! 同步字面量预检、全球可路由地址白名单判定、URL 脱敏。
-
 use std::net::{IpAddr, SocketAddr};
 
 use clashedge_core::validate::{is_globally_routable, parse_host_ip};
@@ -9,13 +5,6 @@ use reqwest::Url;
 
 use crate::util::error::{Error, Result};
 
-/// 统一 URL 脱敏（唯一实现，日志与前端展示共用）：只保留 scheme://host[:port]，
-/// 删除 userinfo、query、fragment 与**完整 path**。
-///
-/// 为什么删 path：很多机场/订阅服务把 token 放在 path（如
-/// `/api/v1/client/<token>`），而不仅是 query；保留 path 会把这类凭证原样泄露
-/// 到日志/前端。有非根路径时以 `/…` 占位提示存在路径，避免误以为 URL 无路径。
-/// 解析失败返回 "***"。
 pub fn redact_url_for_log(url: &str) -> String {
     match Url::parse(url) {
         Ok(parsed) => {
@@ -29,7 +18,6 @@ pub fn redact_url_for_log(url: &str) -> String {
                 out.push(':');
                 out.push_str(&port.to_string());
             }
-            // path 可能携带 token，一律不保留；仅用占位标记提示原 URL 含路径。
             if !parsed.path().is_empty() && parsed.path() != "/" {
                 out.push_str("/…");
             }
@@ -66,14 +54,11 @@ pub async fn validate_url_with(
         .port()
         .unwrap_or(if parsed.scheme() == "https" { 443 } else { 80 });
 
-    // 字面 IP 已在 sync 阶段校验；这里返回单元素列表供钉定
     if let Some(ip) = parse_host_ip(host) {
         return Ok(vec![SocketAddr::new(ip, port)]);
     }
 
-    // 非 IP 主机名：DNS 解析后逐个校验
     let addrs = tokio::net::lookup_host((host, port)).await.map_err(|e| {
-        // DNS 解析失败不得默认放行——防止 DNS 故障/劫持时放行内网地址
         Error::InvalidArgument(format!(
             "URL host '{}' DNS lookup failed ({}); rejected (fail-closed)",
             host, e
@@ -99,10 +84,7 @@ pub async fn validate_url_with(
         verify_real_addrs(host, &real, port)?;
         return Ok(Vec::new());
     }
-    // DNS rebinding / 混合解析防护：只要存在任一非全球可路由地址即整体拒绝
     ensure_all_globally_routable(host, &addrs)?;
-    // Windows/代理链对 IPv4 的可用性通常更稳定；优先尝试 IPv4，但保留全部
-    // 已验证地址供连接层故障转移。排序不改变 SSRF 结论（所有地址已逐一通过）。
     addrs.sort_by_key(|addr| addr.is_ipv6());
     addrs.dedup();
     Ok(addrs)
@@ -120,8 +102,6 @@ fn verify_real_addrs(host: &str, real: &[IpAddr], port: u16) -> Result<()> {
     ensure_all_globally_routable(host, &socks)
 }
 
-/// 解析结果是否**全部**落在 fake-ip 段内（纯函数，便于单测）。
-/// `fake_ip` 为 None（未启用 TUN + fake-ip）时恒为 false。
 fn all_in_fake_ip_range(addrs: &[SocketAddr], fake_ip: Option<&ipnet::IpNet>) -> bool {
     match fake_ip {
         Some(net) => !addrs.is_empty() && addrs.iter().all(|a| net.contains(&a.ip())),
@@ -129,8 +109,6 @@ fn all_in_fake_ip_range(addrs: &[SocketAddr], fake_ip: Option<&ipnet::IpNet>) ->
     }
 }
 
-/// DNS 校验循环（独立成函数便于单测）：解析结果中只要存在任一非全球可路由
-/// 地址即整体拒绝（DNS rebinding / 混合解析防护），纯公网结果放行。
 pub(crate) fn ensure_all_globally_routable(host: &str, addrs: &[SocketAddr]) -> Result<()> {
     for a in addrs {
         if !is_globally_routable(a.ip()) {
@@ -144,9 +122,6 @@ pub(crate) fn ensure_all_globally_routable(host: &str, addrs: &[SocketAddr]) -> 
     Ok(())
 }
 
-/// 同步 URL 校验（scheme / 主机名 / 字面 IP 白名单）。
-/// 供重定向目标预检与 `validate_url` 的字面量阶段调用（策略回调是同步的，
-/// 无法 await DNS，因此只做字面量校验）。
 pub fn validate_url_sync(url: &str) -> Result<()> {
     let parsed =
         Url::parse(url).map_err(|e| Error::InvalidArgument(format!("Invalid URL: {}", e)))?;
@@ -160,11 +135,6 @@ pub fn validate_url_sync(url: &str) -> Result<()> {
     let Some(host) = parsed.host_str() else {
         return Err(Error::InvalidArgument("URL has no host".to_string()));
     };
-    // Canonicalize the *host string used for policy checks*: a trailing dot is a
-    // valid absolute-FQDN marker, so `localhost.` / `printer.local.` / `10.0.0.1.`
-    // must hit the same blocklist as their undotted forms. Without this trim,
-    // `http://localhost./` bypassed the localhost check and (for rule-provider
-    // imports) could be handed to mihomo, which would resolve it successfully.
     let host_lower = host.trim_end_matches('.').to_ascii_lowercase();
     if host_lower == "localhost"
         || host_lower.ends_with(".localhost")
@@ -186,7 +156,6 @@ pub fn validate_url_sync(url: &str) -> Result<()> {
     Ok(())
 }
 
-/// 节点服务器预检委托给共享业务核：Windows / Android / iOS 使用同一份规则。
 pub(crate) fn validate_node_server(server: &str) -> Result<()> {
     clashedge_core::validate::validate_node_server(server)
         .map_err(|e| Error::InvalidArgument(e.to_string()))
@@ -197,7 +166,6 @@ mod tests {
     use super::*;
     use std::net::Ipv4Addr;
 
-    /// SSRF：字面 IP 禁段（回环 / 私网 / 链路本地 / 未指定）一律拒绝。
     #[test]
     fn validate_url_rejects_blocked_literal_ips() {
         for url in [
@@ -219,29 +187,19 @@ mod tests {
         }
     }
 
-    /// SSRF 白名单：0.0.0.0/8、基准测试 198.18.0.0/15、保留 240.0.0.0/4、
-    /// 广播、TEST-NET 文档段、192.0.0.0/24（除 .9/.10）等非全球可路由地址
-    /// 一律拒绝（旧黑名单放行了其中多数）。
     #[test]
     fn validate_url_rejects_non_globally_routable_literals() {
         for url in [
-            // 0.0.0.0/8
             "http://0.1.2.3/x",
             "http://0.0.0.0/x",
-            // 198.18.0.0/15 两个端点
             "http://198.18.0.1/x",
             "http://198.19.255.255/x",
-            // 240.0.0.0/4
             "http://240.0.0.1/x",
-            // 受限广播
             "http://255.255.255.255/x",
-            // RFC 5737 文档段（TEST-NET）
             "http://192.0.2.1/x",
             "http://198.51.100.7/x",
             "http://203.0.113.9/x",
-            // 192.0.0.0/24（IETF 协议指派段，除 .9/.10）
             "http://192.0.0.1/x",
-            // IPv4-mapped 形式的非全球地址同样按内嵌 V4 拒绝
             "http://[::ffff:0.1.2.3]/x",
             "http://[::ffff:198.18.0.1]/x",
             "http://[::ffff:240.0.0.1]/x",
@@ -276,9 +234,6 @@ mod tests {
                 url
             );
         }
-        // A public host with a trailing dot is a valid absolute FQDN and is not
-        // in the literal blocklist; DNS/private-range validation still happens
-        // in the async validate_url path.
         assert!(
             validate_url_sync("http://example.com./x").is_ok(),
             "public FQDN with a trailing dot must remain valid"
@@ -293,14 +248,10 @@ mod tests {
     fn validate_url_allows_public_literals() {
         for url in [
             "http://8.8.8.8/x",
-            // CGNAT 100.64.0.0/10 边界外
             "http://100.63.255.255/x",
             "http://100.128.0.0/x",
-            // 多播/保留段之前最后一个公网单播
             "http://223.255.255.255/x",
-            // 公网 IPv6 单播
             "http://[2606:4700:4700::1111]/x",
-            // IPv4-mapped 公网
             "http://[::ffff:8.8.8.8]/x",
         ] {
             assert!(
@@ -348,7 +299,6 @@ mod tests {
         for url in [
             "http://[::10.0.0.5]/x",
             "http://[::127.0.0.1]/x",
-            // 同段的等价 hex 书写形式（url crate 规范化后同形）
             "http://[::0a00:5]/x",
             "http://[::7f00:1]/x",
         ] {
@@ -365,18 +315,14 @@ mod tests {
     #[test]
     fn validate_url_rejects_cgnat_broadcast_and_multicast() {
         for url in [
-            // CGNAT 段内 + 两个边界
             "http://100.64.0.0/x",
             "http://100.64.0.1/x",
             "http://100.127.255.254/x",
             "http://100.127.255.255/x",
-            // IPv4 受限广播
             "http://255.255.255.255/x",
-            // 多播段边界：224.0.0.0（下界）与 239.255.255.255（上界）
             "http://224.0.0.0/x",
             "http://224.0.0.1/x",
             "http://239.255.255.255/x",
-            // IPv4-mapped 形式的多播同样拒绝
             "http://[::ffff:224.0.0.1]/x",
             "http://[::ffff:100.64.0.1]/x",
         ] {
@@ -390,7 +336,6 @@ mod tests {
             // CGNAT 下界前一个 / 上界后一个：属公网，必须放行
             "http://100.63.255.255/x",
             "http://100.128.0.0/x",
-            // 多播上界之后（223.x 为公网）与 240.x（保留但非多播/非本应用禁段）
             "http://223.255.255.255/x",
             "http://8.8.8.8/x",
         ] {
@@ -402,14 +347,13 @@ mod tests {
         }
     }
 
-    /// SSRF：IPv6 多播 ff00::/8 一律拒绝；边界外单播放行。
     #[test]
     fn validate_url_rejects_ipv6_multicast() {
         for url in [
             "http://[ff00::1]/x",
             "http://[ff01::1]/x",
-            "http://[ff02::1]/x",                                 // 所有节点多播
-            "http://[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]/x", // ff 上界附近
+            "http://[ff02::1]/x",
+            "http://[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]/x",
         ] {
             assert!(
                 validate_url_sync(url).is_err(),
@@ -427,14 +371,11 @@ mod tests {
         );
     }
 
-    /// 混合 DNS rebinding（可测函数级验证）：解析结果中只要混入任一非全球
-    /// 可路由地址即整体拒绝；纯公网结果放行。
     #[test]
     fn ensure_all_globally_routable_rejects_mixed_dns_answers() {
         let host = "mixed.example.test";
         let public_1 = SocketAddr::new(Ipv4Addr::new(8, 8, 8, 8).into(), 80);
         let public_2 = SocketAddr::new(Ipv4Addr::new(1, 1, 1, 1).into(), 80);
-        // 基准测试段（198.18.0.0/15）：旧黑名单放行、白名单拒绝
         let benchmark = SocketAddr::new(Ipv4Addr::new(198, 18, 0, 1).into(), 80);
 
         assert!(
@@ -450,7 +391,6 @@ mod tests {
         );
     }
 
-    /// A3：fake-ip 判定只在显式传入 fake-ip 段且解析结果全部落入时成立。
     #[test]
     fn fake_ip_range_detection() {
         let net: ipnet::IpNet = "198.18.0.1/16".parse().unwrap();
@@ -458,17 +398,14 @@ mod tests {
         let real = SocketAddr::new(Ipv4Addr::new(8, 8, 8, 8).into(), 443);
         let private = SocketAddr::new(Ipv4Addr::new(10, 0, 0, 5).into(), 443);
         assert!(all_in_fake_ip_range(&[fake], Some(&net)));
-        // 未启用 fake-ip：198.18.x.x 仍按"非全球可路由"拒绝
         assert!(!all_in_fake_ip_range(&[fake], None));
         assert!(ensure_all_globally_routable("h", &[fake]).is_err());
-        // 混入真实/内网地址：不算 fake-ip，走严格校验
         assert!(!all_in_fake_ip_range(&[fake, real], Some(&net)));
         assert!(!all_in_fake_ip_range(&[private], Some(&net)));
         assert!(ensure_all_globally_routable("h", &[fake, private]).is_err());
         assert!(!all_in_fake_ip_range(&[], Some(&net)));
     }
 
-    /// fake-ip 下 DoH 真实地址校验：内网 / 混合 / 空答案一律拒绝，纯公网放行。
     #[test]
     fn real_addr_verification_rejects_private_mixed_and_empty() {
         let ip = |s: &str| -> IpAddr { s.parse().unwrap() };

@@ -1,14 +1,6 @@
-// src-tauri/src/util/temp.rs
-//! 临时文件 RAII 守卫（审计 B2）：离开作用域时自动删除，
-//! 杜绝"下载/归一化中途 `?` 返回导致 `.tmp.*` 文件堆积"。
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// 持有临时文件路径；`Drop` 时尽力删除该路径。
-///
-/// 成功提交的流程会先把临时文件 rename 到正式位置，此时 Drop 面对的是一个已不存在的
-/// 路径，删除是无害的空操作；任何提前返回（含 `?`）则会清理残留文件。
 pub struct TempFile {
     path: PathBuf,
 }
@@ -25,8 +17,6 @@ impl Drop for TempFile {
     }
 }
 
-/// 清理目录下的陈旧残留：文件名含 `.tmp.` 或以 `.pending-delete` 结尾，
-/// 且修改时间早于 `max_age` 的文件。启动时调用一次即可。
 pub fn sweep_stale(dir: &Path, max_age: Duration) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
@@ -81,11 +71,9 @@ mod tests {
         let keep = d.join("sub.yaml");
         std::fs::write(&tmp, b"x").unwrap();
         std::fs::write(&keep, b"y").unwrap();
-        // max_age=0 → 一切 tmp 都"足够旧"
         assert_eq!(sweep_stale(&d, Duration::ZERO), 1);
         assert!(!tmp.exists());
         assert!(keep.exists());
-        // 很长的 max_age → 不删
         std::fs::write(&tmp, b"x").unwrap();
         assert_eq!(sweep_stale(&d, Duration::from_secs(3600)), 0);
         let _ = std::fs::remove_dir_all(&d);

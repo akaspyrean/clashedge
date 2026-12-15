@@ -1,4 +1,3 @@
-// src/stores/geodata.ts - GeoIP / GeoSite 文件状态与更新。
 
 import { defineStore } from "pinia";
 import { geodataApi, type GeoDataStatus } from "@/api/geodata";

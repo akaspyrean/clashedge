@@ -1,9 +1,3 @@
-//! 运行时配置合成（MihomoConfig）：平台无关纯逻辑。
-//!
-//! 与平台无关的确定性合成：`ApplicationConfig` + 激活 Profile → 只含
-//! mihomo 顶层合法键的运行时配置。结构化错误经 `ApplicationError` 上抛，
-//! 平台壳层负责落盘（原子写入）与进程下发。
-
 use serde_norway::{Mapping, Value};
 
 use crate::contracts::configuration::model::{
@@ -24,16 +18,8 @@ use crate::config::constants::{
 static SNIFFER_VAL: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
 static PROFILE_SECTION_VAL: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
 
-/// Suffix of the per-scenario url-test group created at runtime.
 pub const SCENARIO_AUTO_SUFFIX: &str = " · 自动优选";
 
-/// Give every traffic scenario (AI, media) its own url-test group.
-///
-/// One shared `自动优选` is not enough for real scenario routing: the fastest
-/// node for AI traffic and for media traffic can differ, and a `select` group
-/// has no health logic of its own. Each scenario gets a dedicated, `lazy`
-/// url-test child (probes only while that scenario is in use, so the extra
-/// groups don't multiply background probes), inserted as its first member.
 fn add_scenario_auto_groups(groups: &mut Vec<Value>, node_names: &[String]) {
     use std::collections::HashSet;
 
@@ -113,11 +99,6 @@ fn ser<T: serde::Serialize>(value: &T) -> Result<Value, ApplicationError> {
     })
 }
 
-/// 生成 mihomo 运行时配置（平台无关纯函数）。
-///
-/// `external_controller_pipe` 由平台壳层提供（Windows：named pipe 名；
-/// 其他平台：回环 TCP 地址）。其余输入全部来自 `ApplicationConfig`，
-/// 保证跨平台合成结果字节一致。
 pub fn build_runtime_config(
     app: &ApplicationConfig,
     profile_content: Option<&str>,
@@ -157,11 +138,6 @@ fn parse_profile_proxies(
         .cloned())
 }
 
-/// Build the runtime config from an already merged / de-duplicated node list.
-///
-/// The platform shell owns subscription I/O and pooling; this function keeps
-/// the single Mihomo config shape (groups, whitelist, zero-node fallback)
-/// identical for one subscription or many.
 pub fn build_runtime_config_with_proxies(
     app: &ApplicationConfig,
     profile_proxies: Option<Vec<Value>>,
@@ -174,7 +150,6 @@ pub fn build_runtime_config_with_proxies(
         };
     }
 
-    // 1) AppConfig 受控运行时设置（订阅不得覆盖）
     put!("mixed-port", Value::from(app.general.mixed_port));
     put!("allow-lan", Value::from(app.general.allow_lan));
     if app.general.allow_lan {
@@ -228,8 +203,6 @@ pub fn build_runtime_config_with_proxies(
         put!("sniffer", sniffer_val().clone());
     }
 
-    // 2) DNS：应用级 disable-doh 兜底（不透传 mihomo）；TUN 开启时强制
-    //    DNS + 保全 NCSI/STUN 域名（防连通性误报与 WebRTC 假 IP）。
     let mut dns_val = ser(&app.dns)?;
     if let Some(dns_map) = dns_val.as_mapping_mut() {
         dns_map.remove(Value::String("disable-doh".to_string()));
@@ -269,19 +242,13 @@ pub fn build_runtime_config_with_proxies(
     }
     put!("dns", dns_val);
 
-    // 3) 高级开关显式写出（false 也写出：防订阅/用户配置渗透顶层键）
     put!("tcp-concurrent", Value::from(app.advanced.tcp_concurrent));
     put!("unified-delay", Value::from(app.advanced.unified_delay));
-    // P0-1 选择持久化（store-selected / store-fake-ip）
     put!("profile", profile_section_val().clone());
-    // P0-5 TCP keep-alive：显式固定，防默认随 mihomo 版本漂移
     put!("keep-alive-interval", Value::from(15));
     put!("keep-alive-idle", Value::from(60));
-    // P0-5 TLS Client Hello 统一伪装 Chrome 指纹，降低节点侧风控误杀
     put!("global-client-fingerprint", Value::from("chrome"));
 
-    // 4) geodata-mode：仅透传 mihomo 语义值（bool / "metax" / "v2ray"）；
-    //    应用级值（manual / use-external / remote）与空值不写给 mihomo。
     let geodata_is_app_level = app
         .general
         .geodata_mode
@@ -296,8 +263,6 @@ pub fn build_runtime_config_with_proxies(
         put!("geodata-mode", app.general.geodata_mode.clone());
     }
 
-    // 5) 订阅顶层键严格白名单：仅 `proxies` 进入（hosts/sniffer/script/listeners
-    //    等一律不透传——防止订阅改写控制器或绕过应用分流结构）。
     let mut groups = app.proxy_groups.clone();
     let effective_proxies = profile_proxies.or_else(|| {
         app.extra
@@ -324,8 +289,6 @@ pub fn build_runtime_config_with_proxies(
                     continue;
                 };
                 if gname == GROUP_AUTO {
-                    // 自动优选（url-test）：只放真实节点（DIRECT 不是代理节点，
-                    // 注入会让 url-test 把直连当零延迟最优节点永久霸占）
                     if let Some(plist) = gmap.get_mut("proxies").and_then(|p| p.as_sequence_mut()) {
                         plist.clear();
                         for n in &node_names {
@@ -333,7 +296,6 @@ pub fn build_runtime_config_with_proxies(
                         }
                     }
                 } else if gname == GROUP_MANUAL {
-                    // 人工优选（select）：全部有效节点扁平注入，纯手动选择
                     if let Some(plist) = gmap.get_mut("proxies").and_then(|p| p.as_sequence_mut()) {
                         plist.clear();
                         for n in &node_names {
@@ -341,7 +303,6 @@ pub fn build_runtime_config_with_proxies(
                         }
                     }
                 } else if matches!(gname.as_str(), GROUP_LADDER | GROUP_AI | GROUP_MEDIA) {
-                    // 非叶子分流组：保留原选项，追加全部节点供独立直选（分流隔离）
                     if let Some(plist) = gmap.get_mut("proxies").and_then(|p| p.as_sequence_mut()) {
                         for n in &node_names {
                             if !plist.iter().any(|v| v.as_str() == Some(n)) {
@@ -351,16 +312,11 @@ pub fn build_runtime_config_with_proxies(
                     }
                 }
             }
-            // Each scenario gets its own health-based choice instead of sharing
-            // the single 自动优选 group.
             add_scenario_auto_groups(&mut groups, &node_names);
         }
         put!("proxies", Value::Sequence(proxies.clone()));
     }
 
-    // 7) 零节点兜底：mihomo 拒绝 proxies 为空的代理组。
-    //    自动优选（url-test）零节点时整组删除并剔除全部引用；
-    //    人工优选（select）补 DIRECT 兜底。
     let mut drop_auto_group = false;
     let has_real_nodes = effective_proxies.as_ref().is_some_and(|proxies| {
         proxies
@@ -421,8 +377,6 @@ pub fn build_runtime_config_with_proxies(
         }
     }
     if has_real_nodes {
-        // 人工兜底（fallback 组）：真实节点存在时接管"人工优选"引用，
-        // 人工优选全挂时自动回退自动优选（确定性故障切换，非无限重试）。
         groups.retain(|group| {
             group.get("name").and_then(|name| name.as_str()) != Some(MANUAL_FALLBACK_GROUP)
         });
@@ -477,7 +431,6 @@ pub fn build_runtime_config_with_proxies(
     put!("proxy-groups", ser(&groups)?);
     put!("rules", ser(&app.rules)?);
 
-    // 8) rule-providers 兜底：订阅未提供时用 AppConfig 内置 5 组（本地 file）
     if !map.contains_key("rule-providers") {
         put!("rule-providers", ser(&default_rule_providers())?);
     }
@@ -485,28 +438,17 @@ pub fn build_runtime_config_with_proxies(
     Ok(Value::Mapping(map))
 }
 
-/// Host IPv6 capability detected by the platform shell.
-///
-/// A Wi-Fi router often advertises IPv6 router advertisements while the
-/// upstream IPv6 is broken; blindly handing mihomo IPv6 DNS servers and AAAA
-/// resolution then produces timeouts and black-holed connections.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ipv6Support {
     pub available: bool,
 }
 
 impl Ipv6Support {
-    /// No evidence about the host: keep every user setting untouched.
     pub fn unknown() -> Self {
         Self { available: true }
     }
 }
 
-/// Whether a DNS server entry points at an IPv6 address.
-///
-/// Accepts the shapes mihomo accepts: bare literals (`2606:...`), bracketed
-/// host:port (`[2606:...]:53`) and URLs (`tls://[2606:...]:853`,
-/// `https://[2606:...]/dns-query`). Domain names and IPv4 stay.
 pub fn is_ipv6_dns_server(entry: &str) -> bool {
     let entry = entry.trim();
     let rest = entry
@@ -520,16 +462,9 @@ pub fn is_ipv6_dns_server(entry: &str) -> bool {
     {
         return inner.parse::<std::net::Ipv6Addr>().is_ok();
     }
-    // A bare IPv6 literal, optionally followed by a port - the two are
-    // indistinguishable without brackets, and both mean "IPv6 endpoint".
     authority.parse::<std::net::Ipv6Addr>().is_ok()
 }
 
-/// Adapt IPv6 switches and DNS servers to the host's IPv6 capability.
-///
-/// Without an IPv6 route both mihomo IPv6 switches are forced off and
-/// IPv6-only nameservers are dropped; with IPv6 available the user's settings
-/// are left untouched. Returns whether anything changed (for logging).
 pub fn adapt_ipv6(app: &mut ApplicationConfig, support: Ipv6Support) -> bool {
     if support.available {
         return false;
@@ -555,13 +490,7 @@ pub fn adapt_ipv6(app: &mut ApplicationConfig, support: Ipv6Support) -> bool {
     changed
 }
 
-/// 运行时语义校验与归一（配置加载/保存路径共用）。
-///
-/// - proxy_mode / find_process_mode / tun.stack / log_level 非法值归一为默认；
-/// - geodata_mode 应用级空串回退 "manual"；
-/// - 激活 Profile 名为空时回退内置 "DIRECT"。
 pub fn merge_rules(mut config: ApplicationConfig) -> ApplicationConfig {
-    // 旧版配置迁移：内置 http provider → 本地 file；内置代理组骨架更新；TUN/DNS 兼容性自愈。
     migrate_builtin_rule_providers(&mut config.rule_providers);
     migrate_builtin_proxy_groups(&mut config.proxy_groups);
     migrate_tun_and_dns(&mut config);
@@ -587,13 +516,10 @@ pub fn merge_rules(mut config: ApplicationConfig) -> ApplicationConfig {
     if config.general.profile.is_empty() {
         config.general.profile = "DIRECT".to_string();
     }
-    // Android per-app routing: unknown modes / invalid package ids must never
-    // reach VpnService.Builder (an empty allow list would mean "all apps").
     config.per_app = normalize_per_app(&config.per_app.mode, &config.per_app.packages);
     config
 }
 
-/// 内置规则集名称（单一来源 shared/product.json，与平台壳层同源）。
 pub fn builtin_rule_sets() -> &'static [&'static str] {
     crate::contracts::configuration::BUILTIN_RULE_SETS
 }
@@ -703,8 +629,6 @@ mod tests {
         let app = test_app();
         let mut other = ss_node("Other");
         if let Some(map) = other.as_mapping_mut() {
-            // ss_node shares every connection parameter; change one so the pool
-            // has two distinct identities.
             map.insert(Value::String("port".into()), Value::from(9999));
         }
         let pool = crate::node_pool::build_node_pool(&[
@@ -812,7 +736,6 @@ mod tests {
             .and_then(Value::as_str)
             .unwrap();
         assert_eq!(first, format!("{collision} (2)"));
-        // The user's group is untouched.
         assert!(groups.iter().any(|g| {
             g.get("name").and_then(Value::as_str) == Some(collision.as_str())
                 && g.get("type").and_then(Value::as_str) == Some("select")
@@ -955,13 +878,11 @@ mod tests {
         app.dns.proxy_server_nameserver =
             vec!["[2606:4700:4700::1111]:53".into(), "119.29.29.29".into()];
 
-        // With IPv6 available nothing changes.
         let untouched = app.clone();
         assert!(!adapt_ipv6(&mut app, Ipv6Support { available: true }));
         assert_eq!(app.general.ipv6, untouched.general.ipv6);
         assert_eq!(app.dns.nameserver, untouched.dns.nameserver);
 
-        // Without IPv6 both switches and every IPv6-only server go.
         assert!(adapt_ipv6(&mut app, Ipv6Support { available: false }));
         assert!(!app.general.ipv6);
         assert!(!app.dns.ipv6);

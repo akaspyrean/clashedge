@@ -22,19 +22,15 @@ use std::time::{Duration, Instant};
 use crate::util::error::{Error, Result};
 use once_cell::sync::Lazy;
 
-/// DoH JSON 端点（IP 字面量，证书含 IP SAN）。依次尝试（默认值，可被运行时覆盖）。
 const DEFAULT_DOH_ENDPOINTS: &[&str] = &[
     "https://120.53.53.53/dns-query",
     "https://1.12.12.12/dns-query",
     "https://223.5.5.5/resolve",
     "https://1.1.1.1/dns-query",
 ];
-/// 单次 DoH 查询超时（端点内 A/AAAA 并行，两者取最长）。从 4s 收紧到 2s。
 const DOH_TIMEOUT: Duration = Duration::from_secs(2);
-/// 缓存 TTL：60s。只缓存成功结果，失败不缓存（保证网络恢复后立即可重试）。
 const CACHE_TTL: Duration = Duration::from_secs(60);
 
-/// 解析 DoH JSON（RFC 8484 JSON 变体：`Answer[].{type,data}`）里的 A / AAAA 记录。
 pub(super) fn parse_answers(body: &serde_json::Value) -> Vec<IpAddr> {
     body.get("Answer")
         .and_then(|a| a.as_array())
@@ -48,15 +44,11 @@ pub(super) fn parse_answers(body: &serde_json::Value) -> Vec<IpAddr> {
         .unwrap_or_default()
 }
 
-/// 缓存条目：(缓存写入时间, 地址列表)。
 type CacheEntry = (Instant, Vec<IpAddr>);
 
-/// 进程内 TTL 缓存：host -> CacheEntry。
-/// 只用于 SSRF 校验（verify_real_addrs 的输入），不得用于连接钉定。
 static DOH_CACHE: Lazy<Mutex<std::collections::HashMap<String, CacheEntry>>> =
     Lazy::new(|| Mutex::new(std::collections::HashMap::new()));
 
-/// 可配置的 DoH 端点列表（默认两个内置 IP 端点，支持运行时覆盖）。
 static DOH_ENDPOINTS: Lazy<Mutex<Vec<String>>> = Lazy::new(|| {
     Mutex::new(
         DEFAULT_DOH_ENDPOINTS
@@ -66,7 +58,6 @@ static DOH_ENDPOINTS: Lazy<Mutex<Vec<String>>> = Lazy::new(|| {
     )
 });
 
-/// 更新 DoH 端点列表（供配置热重载调用）。空列表 → 恢复默认。
 pub fn set_doh_endpoints(endpoints: Vec<String>) {
     let mut guard = DOH_ENDPOINTS.lock().unwrap();
     if endpoints.is_empty() {
@@ -98,7 +89,6 @@ async fn query(
     Ok(parse_answers(&body))
 }
 
-/// 端点内 A/AAAA 并行查询：两个请求并发发起，任一成功且非空即接受（A 优先）。
 async fn query_endpoint(
     client: &reqwest::Client,
     endpoint: &str,
@@ -113,16 +103,12 @@ async fn query_endpoint(
             v4.extend(v6);
             Ok(v4)
         }
-        // A 记录成功且非空即可；AAAA 失败（部分端点不支持）不否决结果
         (Ok(v4), Err(_)) if !v4.is_empty() => Ok(v4),
-        // A 失败但 AAAA 成功：按 AAAA 返回（极少见，保底）
         (Err(_), Ok(v6)) if !v6.is_empty() => Ok(v6),
         (Err(e), _) | (_, Err(e)) => Err(e),
     }
 }
 
-/// 取 `host` 的真实 A + AAAA 地址。全部端点失败 → Err（fail-closed）。
-/// 命中缓存（≤60s）直接返回，不再发起网络请求。
 pub async fn resolve_real_addrs(host: &str) -> Result<Vec<IpAddr>> {
     let endpoints = {
         let guard = DOH_ENDPOINTS.lock().unwrap();
@@ -131,27 +117,21 @@ pub async fn resolve_real_addrs(host: &str) -> Result<Vec<IpAddr>> {
     resolve_with_endpoints(host, &endpoints).await
 }
 
-/// 核心实现（可测）：按顺序回退尝试 `endpoints`，端点内 A/AAAA 并行。
-/// 端点间串行：避免双端点同时打不可达网络。
 async fn resolve_with_endpoints(host: &str, endpoints: &[String]) -> Result<Vec<IpAddr>> {
     resolve_with_endpoints_timeout(host, endpoints, DOH_TIMEOUT).await
 }
 
-/// 与 `resolve_with_endpoints` 相同，但允许测试注入更短的超时，避免用真实
-/// 2s 超时做墙钟断言（CI 负载下会误报）。
 async fn resolve_with_endpoints_timeout(
     host: &str,
     endpoints: &[String],
     timeout: Duration,
 ) -> Result<Vec<IpAddr>> {
-    // 缓存查找
     {
         let mut cache = DOH_CACHE.lock().unwrap();
         if let Some((cached_at, addrs)) = cache.get(host) {
             if cached_at.elapsed() < CACHE_TTL {
                 return Ok(addrs.clone());
             }
-            // 过期移除
             cache.remove(host);
         }
     }
@@ -166,13 +146,11 @@ async fn resolve_with_endpoints_timeout(
         let res = query_endpoint(&client, ep, host).await;
         match res {
             Ok(addrs) if !addrs.is_empty() => {
-                // 写入缓存（只缓存成功结果）
                 let mut cache = DOH_CACHE.lock().unwrap();
                 cache.insert(host.to_string(), (Instant::now(), addrs.clone()));
                 return Ok(addrs);
             }
             Ok(_) => {
-                // 空结果不缓存，继续尝试下一端点
                 last = Some(Error::Other("DoH empty response".into()));
             }
             Err(e) => last = Some(e),
@@ -181,7 +159,6 @@ async fn resolve_with_endpoints_timeout(
     Err(last.unwrap_or_else(|| Error::Other("no DoH endpoint available".into())))
 }
 
-/// 仅供测试：清空缓存。
 #[cfg(test)]
 fn clear_cache() {
     DOH_CACHE.lock().unwrap().clear();
@@ -213,8 +190,6 @@ mod tests {
         assert!(parse_answers(&serde_json::json!({"Status": 3})).is_empty());
     }
 
-    /// 端点内 A/AAAA 并行：两个查询并发发起，总耗时≈max(单查耗时) 而非 sum。
-    /// 用本地 mock TCP listener 模拟延迟：A 延迟 100ms，AAAA 延迟 150ms → 并行应在 ~200ms 内完成。
     #[tokio::test]
     async fn endpoint_parallel_a_aaaa() {
         clear_cache();
@@ -231,7 +206,6 @@ mod tests {
                 // 注意 "type=A" 是 "type=AAAA" 的子串，必须先判 AAAA
                 let is_aaaa = req.contains("type=AAAA");
                 let is_a = !is_aaaa && req.contains("type=A");
-                // A 延迟 100ms，AAAA 延迟 150ms
                 let delay = if is_a {
                     100
                 } else if is_aaaa {

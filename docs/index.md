@@ -26,8 +26,7 @@
 | 文档 | 适用人群 | 说明 |
 |------|---------|------|
 | [架构设计](architecture.md) | 后端/全栈开发者 | 核心架构、模块职责、数据流 |
-| [设计系统](design-system.md) | 前端/设计师 | Clear Edge v2 设计规范 |
-| [UI 重构执行指令](redesign/AI_DEV_INSTRUCTIONS.md) | AI 编码代理 / 前端开发 | 逐卡任务分解、验收标准 |
+| [设计系统](design-system.md) | 前端/设计师 | Clear Edge v3 设计规范与 Token 工作流 |
 | [源码审计报告](audit/AUDIT-2026-10-08.md) | 安全/架构评审 | 完整代码审计、风险评级、修复状态 |
 | [构建与发布流程](build-release.md) | 维护者/贡献者 | 本地构建、CI、签名、发布 |
 

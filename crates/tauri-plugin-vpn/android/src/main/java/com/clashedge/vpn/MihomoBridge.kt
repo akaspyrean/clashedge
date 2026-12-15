@@ -19,13 +19,6 @@ internal object MihomoBridge {
             null
         }
 
-    /**
-     * Returns null on success, otherwise an error message.
-     *
-     * [homeDir] is the app-private writable directory the core uses for its
-     * geodata, cache and generated files; passing an empty string makes the core
-     * fall back to an unusable working directory.
-     */
     fun start(config: String, tunFd: Int, homeDir: String): String? {
         val core = coreClass() ?: return "Mihomo core is not bundled in this build"
         return try {
@@ -47,7 +40,6 @@ internal object MihomoBridge {
         try {
             core.getMethod("stop").invoke(null)
         } catch (_: Throwable) {
-            // Nothing to tear down if the core never started.
         }
     }
 }

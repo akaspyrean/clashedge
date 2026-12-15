@@ -1,21 +1,8 @@
-//! Structured IPC error contract (T05.6).
-//!
-//! Built on top of the existing `thiserror`-based `util::error::Error` of the
-//! Windows shell: the shell keeps its internal error enum (with its platform
-//! variants) and converts into this structured shape at the IPC boundary.
-//! The error chain is preserved inside `details` (`cause` key) after
-//! sanitization.
-//!
-//! Hard rule: errors crossing the IPC boundary never contain subscription
-//! tokens, controller secrets or proxy passwords. `details` is scrubbed by
-//! [`sanitize_details`] and tested for it.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// 错误类别：前端据此选择展示与恢复策略，而不是解析原始字符串。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
 #[ts(export)]
@@ -25,19 +12,12 @@ pub enum ErrorCategory {
     InvalidState,
     Configuration,
     Network,
-    /// 平台不支持该能力（不得伪造成功）。
     PlatformUnsupported,
-    /// Mihomo 内核运行时错误。
     Core,
     Io,
     Internal,
 }
 
-/// 结构化 IPC 错误。
-///
-/// - `code`：稳定的机器可读码（snake_case，如 `network.port_in_use`）。
-/// - `message_key`：i18n 键；原始错误文本永不进入该字段。
-/// - `details`：经 [`sanitize_details`] 脱敏的补充键值（含 `cause` 错误链）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
 #[ts(export)]
@@ -62,7 +42,6 @@ const SECRET_KEY_FRAGMENTS: &[&str] = &[
     "apikey",
 ];
 
-/// 从值中脱敏 URL userinfo / 常见凭据查询参数 / Bearer 头。
 pub fn sanitize_value(key: &str, value: &str) -> String {
     let key_lower = key.to_ascii_lowercase();
     if SECRET_KEY_FRAGMENTS.iter().any(|f| key_lower.contains(f)) {
@@ -71,11 +50,8 @@ pub fn sanitize_value(key: &str, value: &str) -> String {
     sanitize_text(value)
 }
 
-/// 对自由文本脱敏：`scheme://user:pass@host` 的 userinfo、
-/// `token=...` / `secret=...` / `password=...` 查询参数 / 路径中的裸键值、`Bearer ...` 头。
 pub fn sanitize_text(text: &str) -> String {
     let mut out = text.to_string();
-    // URL userinfo：scheme://anything@ -> scheme://***@（多行文本逐行处理）
     if out.contains("://") {
         let mut scrubbed = String::with_capacity(out.len());
         for (i, line) in out.split('\n').enumerate() {
@@ -88,7 +64,6 @@ pub fn sanitize_text(text: &str) -> String {
     }
     for param in ["token", "secret", "password", "access_token", "api_key"] {
         out = scrub_query_param(&out, param);
-        // 兼容 URL 路径中的裸 key=value（如 /d/token=abc&x=1）
         out = scrub_bare_key_value(&out, param);
     }
     out = scrub_bearer(&out);
@@ -101,12 +76,11 @@ fn scrub_bare_key_value(text: &str, param: &str) -> String {
     let mut search_from = 0;
     while let Some(pos) = out[search_from..].find(&pattern) {
         let start = search_from + pos;
-        let value_start = start + param.len() + 1; // param + '='
+        let value_start = start + param.len() + 1;
         let value_end = out[value_start..]
             .find(['&', '?', ' ', '\n', '/'])
             .map(|i| value_start + i)
             .unwrap_or(out.len());
-        // 仅在非字母数字字符前或开头处匹配，避免误伤单词
         let is_bare = start == 0
             || matches!(
                 out.chars().nth(start - 1),
@@ -127,7 +101,6 @@ fn scrub_userinfo(line: &str) -> String {
     let (scheme, rest) = line.split_at(scheme_end + 3);
     match rest.split_once('@') {
         Some((_userinfo, host_part)) => {
-            // userinfo 中可能再含 ':'（user:pass）
             format!("{scheme}***@{host_part}")
         }
         None => line.to_string(),
@@ -140,7 +113,7 @@ fn scrub_query_param(text: &str, param: &str) -> String {
         let mut search_from = 0;
         while let Some(pos) = out[search_from..].find(&format!("{sep}{param}=")) {
             let start = search_from + pos;
-            let value_start = start + param.len() + 1 + 1; // sep + param + '='
+            let value_start = start + param.len() + 1 + 1;
             let value_end = out[value_start..]
                 .find(['&', '\n'])
                 .map(|i| value_start + i)
@@ -166,7 +139,6 @@ fn scrub_bearer(text: &str) -> String {
     out
 }
 
-/// 构建 `ApplicationError` 时对 details 统一脱敏。
 pub fn sanitize_details(
     details: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
 ) -> BTreeMap<String, String> {
@@ -199,7 +171,6 @@ impl ApplicationError {
         }
     }
 
-    /// 平台不支持某能力（T05.4：明确返回 UnsupportedCapability，禁止伪造成功）。
     pub fn unsupported_capability(capability: &str) -> Self {
         Self::new(
             "platform.unsupported_capability",

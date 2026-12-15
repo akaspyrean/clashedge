@@ -1,24 +1,3 @@
-// src-tauri/src/commands/config.rs
-//! 配置命令：获取/更新/重置/导入/导出配置
-//!
-//! 事务化设计：
-//! update / reset / import 的变更统一经 `core::app_controller::AppController`
-//! 提交（事务串行锁在控制器内部获取，调用方无法绕过），事务链为：
-//!
-//! ```text
-//! 快照旧配置 → 快照 Windows 代理状态 → 校验新配置 → 持久化(disk-first)
-//!   → 重写 runtime-config → 热重载/重启运行中的核心（含健康检查）
-//!   → 同步 Windows 系统代理副作用 → commit
-//! ```
-//!
-//! Windows 系统代理纳入同一事务——
-//! 任何一步失败都会把磁盘、内存、Mihomo 运行时、Windows 注册表恢复到
-//! 操作前状态；成功返回等价于「UI = Config = runtime-config =
-//! Mihomo 实际监听 = Windows 系统代理」五态一致。
-//!
-//! 更新/重置/导入都会改变托盘菜单展示的配置项（模式/系统代理/TUN/混合/
-//! 激活 Profile/语言），因此命令完成后再刷新托盘菜单勾选态与文案。
-
 use crate::config::model::Config;
 use crate::core::controller::controller_pipe_name;
 use crate::util::error::{Error, Result};
@@ -30,11 +9,6 @@ use tracing::info;
 pub async fn get_config(state: State<'_, crate::AppState>) -> Result<serde_json::Value> {
     let config_guard = state.config_manager.lock().unwrap();
     let mut value = serde_json::to_value(config_guard.get_config())?;
-    // 控制器密钥不得返回 WebView。
-    // 内部配置继续保存真实 secret，Rust 调用 Mihomo API 的 Bearer 鉴权
-    // 直接读共享配置 Arc（api_headers），不受此处脱敏影响。
-    // 前端拿到的 secret 替换为脱敏占位符；update_config 见到脱敏值时保留
-    // 现有真实密钥，不轮换（避免每次保存都换密钥导致运行中 mihomo 鉴权失效）。
     if let Some(obj) = value.as_object_mut() {
         if obj.contains_key("secret") {
             obj.insert(
@@ -73,9 +47,6 @@ pub async fn get_config_degraded(state: State<'_, crate::AppState>) -> Result<se
     }))
 }
 
-/// 降级模式下普通保存的守卫：未显式确认（acknowledge_corrupt_config=true）
-/// 时拒绝保存，防止静默覆盖损坏的原配置。整包替换语义的命令
-/// （reset_config / import_config）是用户的显式破坏性操作，不在此守卫范围。
 fn require_save_allowed_when_degraded(
     state: &State<'_, crate::AppState>,
     acknowledge_corrupt_config: Option<bool>,
@@ -92,7 +63,6 @@ fn require_save_allowed_when_degraded(
     Ok(())
 }
 
-/// 降级横幅上的"确认覆盖损坏的配置文件"：持久化当前（默认）配置并退出降级模式。
 #[command]
 pub async fn confirm_overwrite_corrupt_config(
     app: AppHandle,
@@ -111,7 +81,6 @@ pub async fn update_config(
     config: serde_json::Value,
     acknowledge_corrupt_config: Option<bool>,
 ) -> Result<()> {
-    // 降级守卫：损坏配置未经确认不得被普通保存静默覆盖。
     require_save_allowed_when_degraded(&state, acknowledge_corrupt_config)?;
     let new_config = {
         let config_guard = state.config_manager.lock().unwrap();
@@ -138,7 +107,6 @@ pub async fn update_config_fields(
     patch: serde_json::Value,
     acknowledge_corrupt_config: Option<bool>,
 ) -> Result<()> {
-    // 降级守卫：损坏配置未经确认不得被普通保存静默覆盖。
     require_save_allowed_when_degraded(&state, acknowledge_corrupt_config)?;
     let obj = patch
         .as_object()
@@ -152,7 +120,6 @@ pub async fn update_config_fields(
 
 #[command]
 pub async fn reset_config(app: AppHandle, state: State<'_, crate::AppState>) -> Result<()> {
-    // set_config 内部会把默认占位密钥轮换为随机值
     state
         .controller
         .update_config(&app, Config::default())
@@ -160,10 +127,6 @@ pub async fn reset_config(app: AppHandle, state: State<'_, crate::AppState>) -> 
     crate::core::runtime::refresh_tray(&app).await
 }
 
-/// 设置页「从文件导入 YAML」的文件选择与读取全部收口到 Rust 侧。
-/// 前端不再传任意绝对路径（WebView 被攻破时可借此遍历读磁盘 YAML），
-/// 改为由 Rust 侧弹出系统文件对话框，用户选定后立即校验扩展名与大小上限
-/// 并读取内容返回；取消选择返回 None。
 #[command]
 pub async fn pick_import_file(app: AppHandle) -> Result<Option<String>> {
     // blocking_pick_file 会阻塞当前线程，不能在 async 上下文/主线程调用，
@@ -179,13 +142,12 @@ pub async fn pick_import_file(app: AppHandle) -> Result<Option<String>> {
     .map_err(|e| Error::Other(format!("文件对话框任务失败：{}", e)))?;
 
     let Some(path) = picked else {
-        return Ok(None); // 用户取消
+        return Ok(None);
     };
     let path = path
         .into_path()
         .map_err(|e| Error::Other(format!("无效的文件路径：{}", e)))?;
 
-    // 对话框已按扩展名过滤，仍需防御性校验（对话框可被绕过输入任意路径）
     let ext_ok = path
         .extension()
         .and_then(|e| e.to_str())
@@ -211,15 +173,8 @@ pub async fn pick_import_file(app: AppHandle) -> Result<Option<String>> {
         .map_err(|e| Error::InvalidArgument(format!("读取文件失败：{}", e)))
 }
 
-/// 导出当前完整配置为一份可直接使用的 mihomo 配置文件。
-///
-/// 产物 = `build_runtime_config`（应用设置 + 激活 Profile 合并），而非应用内部
-/// AppConfig——用户期望「导出配置」得到的是能拿去给其他 Clash 客户端加载的
-/// 配置文件（含节点 / 分组 / 规则）。文件自动生成到数据目录 config-export.yaml，
-/// 返回文件路径（前端提示即可，不再弹保存对话框）。
 #[command]
 pub async fn export_config(app: AppHandle, state: State<'_, crate::AppState>) -> Result<String> {
-    // 读共享配置与激活 Profile 内容
     let (config, profile_content) = {
         let config_guard = state.config_manager.lock().unwrap();
         let config = config_guard.get_config();
@@ -237,7 +192,6 @@ pub async fn export_config(app: AppHandle, state: State<'_, crate::AppState>) ->
         (config, content)
     };
 
-    // 生成运行时配置并落盘
     let mut runtime = app_build_runtime_config(
         &config,
         profile_content.as_deref(),
@@ -253,8 +207,6 @@ pub async fn export_config(app: AppHandle, state: State<'_, crate::AppState>) ->
         );
     }
     let yaml = serde_norway::to_string(&runtime)?;
-    // 文件头警示：导出文件包含节点密码 / UUID 等敏感信息（secret 已脱敏，
-    // 但 proxies 仍明文），用户误分享或上传公开仓库会泄露节点凭据。
     let yaml = format!(
         "# ⚠️ Warning: this file contains proxy node passwords/UUIDs — do not share publicly.\n\
          # 注意：本文件包含节点密码 / UUID 等敏感信息，请勿外传或上传到公开仓库。\n{yaml}"
@@ -265,14 +217,6 @@ pub async fn export_config(app: AppHandle, state: State<'_, crate::AppState>) ->
     Ok(export_path.to_string_lossy().to_string())
 }
 
-/// 从 YAML 导入配置并使其生效：解析 → 校验 → 落盘 → 重建运行时 → 重载核心
-/// （全程事务，任一步失败回滚到操作前状态并返回 Err）。
-///
-/// 导入语义修正（"导入配置不起效"）：build_runtime_config 中激活 Profile 的
-/// `proxies` 优先于 AppConfig.extra 的 `proxies`——若用户此前激活过任何
-/// 订阅 Profile，导入的完整 mihomo 配置节点会被旧订阅静默遮蔽，界面无任何
-/// 变化。因此当导入 YAML 自带非空顶层 `proxies` 且未显式携带 `profile:` 键时，
-/// 视为用户显式更换节点来源，重置激活 Profile 为内置 DIRECT，让导入节点生效。
 #[command]
 pub async fn import_config(
     app: AppHandle,
@@ -289,18 +233,12 @@ pub async fn import_config(
              so imported nodes take effect",
             new_config.general.profile
         );
-        // 空 profile → read_active_profile 返回 None → build_runtime_config
-        // 走 extra.proxies 分支；下次启动 init/merge_rules 会归一为 "DIRECT"。
         new_config.general.profile = String::new();
     }
     state.controller.update_config(&app, new_config).await?;
     crate::core::runtime::refresh_tray(&app).await
 }
 
-/// 判断导入配置是否自带生效节点来源：
-/// - 顶层 `proxies` 非空列表 → true；
-/// - 显式携带 `profile:` 键 → false（尊重导入配置自身的 Profile 指向，
-///   例如 ClashEdge 导出的完整状态），由该 Profile 提供节点。
 fn import_supplies_nodes(config: &Config) -> bool {
     if !config.general.profile.is_empty() {
         return false;
@@ -339,11 +277,8 @@ mod tests {
             m.init(&dir).unwrap();
             m
         }));
-        // 模拟 AppController 内部的事务串行锁：跨 await 持有、串行所有配置事务。
         let tx = Arc::new(tokio::sync::Mutex::new(()));
 
-        // 事务内"重读最新配置 + 合并 patch + 校验"——与修复后的
-        // commit_config_fields_transaction 逻辑一致。
         async fn apply_field(
             mgr: &Arc<std::sync::Mutex<ConfigManager>>,
             tx: &Arc<tokio::sync::Mutex<()>>,
@@ -362,7 +297,6 @@ mod tests {
             mgr.lock().unwrap().set_config(merged).unwrap();
         }
 
-        // 两个不同字段的并发更新（乱序完成也互不覆盖）
         let mgr_a = Arc::clone(&mgr);
         let tx_a = Arc::clone(&tx);
         let patch_a = serde_json::json!({ "mixed-port": 7899 });
@@ -398,8 +332,6 @@ mod tests {
         config
     }
 
-    /// 导入配置自带非空顶层 proxies 且无 profile 键 → 视为节点来源，
-    /// 应重置激活 Profile 让导入节点生效（"导入配置不起效"修复）。
     #[test]
     fn import_supplies_nodes_true_for_bare_proxies() {
         let config = config_with_extra(
@@ -419,10 +351,8 @@ mod tests {
 
     #[test]
     fn import_supplies_nodes_false_for_empty_or_missing_proxies() {
-        // 空 proxies 列表：无生效节点，不触发 Profile 重置
         let config = config_with_extra("proxies: []\n");
         assert!(!import_supplies_nodes(&config));
-        // 无 proxies 键
         assert!(!import_supplies_nodes(&Config::default()));
     }
 }

@@ -1,8 +1,3 @@
-//! Contracts absorbed into the single business core (formerly clashedge-contracts).
-//!
-//! Re-exported at this module root so callers use one path:
-//! crate::contracts::{ApplicationConfig, ApplicationError, ...}.
-
 pub mod capability;
 pub mod command;
 pub mod configuration;

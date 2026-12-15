@@ -1,8 +1,3 @@
-//! Network route identity & fingerprint for wake/resume detection.
-//!
-//! mihomo 的 fake-IP 缓存和 url-test 分组在网络切换/休眠唤醒后需要重新探测。
-//! 本模块提供轻量级指纹采集，仅读取系统路由表 + DNS 可达性，不发起外部请求。
-
 #[cfg(windows)]
 mod windows {
     use std::net::Ipv4Addr;
@@ -14,7 +9,6 @@ mod windows {
 
     pub(super) fn ipv4_route_identity() -> Option<String> {
         let mut route: MIB_IPFORWARDROW = unsafe { std::mem::zeroed() };
-        // 1.1.1.1 in network byte order; source 0 asks Windows to select the route.
         let status = unsafe { GetBestRoute(u32::from_ne_bytes([1, 1, 1, 1]), 0, &mut route) };
         if status != 0 {
             return None;
@@ -81,22 +75,13 @@ fn ipv6_route_source() -> Option<String> {
     Some(addr.ip().to_string())
 }
 
-/// Whether the host currently has an IPv6 source address / route.
-///
-/// A UDP connect sends no packets; it only asks the route table, so this is
-/// safe to call while building the runtime config. Offline hosts report false,
-/// which only disables IPv6 for the config generated in that moment.
 pub fn ipv6_available() -> bool {
     ipv6_route_source().is_some()
 }
 
-/// Cheap route-only identity: no DNS lookup, no external traffic.
 fn route_identity() -> (Option<String>, Option<String>, Option<String>) {
     #[cfg(windows)]
     let (ipv4_route, ipv4_defaults) = {
-        // TUN can make GetBestRoute report the virtual adapter, so also track the
-        // IPv4 default route table (physical interface + gateway), which stays
-        // stable across ordinary CDN DNS rotation.
         (
             windows::ipv4_route_identity(),
             windows::ipv4_default_routes_identity(),
@@ -107,10 +92,6 @@ fn route_identity() -> (Option<String>, Option<String>, Option<String>) {
     (ipv4_route, ipv4_defaults, ipv6_route_source())
 }
 
-/// Route-only fingerprint for per-network memory keys.
-///
-/// Returns None while offline so callers never record a "network" that is
-/// really just the absence of one.
 pub fn network_fingerprint_fast() -> Option<String> {
     let (ipv4_route, ipv4_defaults, ipv6_source) = route_identity();
     if ipv4_route.is_none() && ipv4_defaults.is_none() && ipv6_source.is_none() {
@@ -123,8 +104,6 @@ pub fn network_fingerprint_fast() -> Option<String> {
     }
 }
 
-/// 网络指纹：IPv4 路由身份 + IPv4 默认路由表 + IPv6 源地址 + DNS 可达性。
-/// 任一维度存在即返回 Some；全部缺失返回 None（离线时不触发恢复）。
 pub async fn network_fingerprint() -> Option<String> {
     let (ipv4_route, ipv4_defaults, ipv6_source) = route_identity();
     // DNS is used only as a reachability bit. Its load-balanced answer set is

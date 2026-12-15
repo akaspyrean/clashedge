@@ -1,17 +1,3 @@
-// src-tauri/src/util/node_servers.rs
-//! 节点名 → 服务器地址（用于 GeoIP 国家推断）。
-//!
-//! 订阅里的节点名经常是匿名主机名（例如 Just My Socks 的
-//! `JMS-1416430@c37s1...`），名称本身不含国家信息。此时只能拿节点真实
-//! `server` 的 IP 查本地 `Country.mmdb`。
-//!
-//! 数据来源是 mihomo 实际加载的 `runtime-config.yaml`（由
-//! `core::config::build_runtime_config` 生成，`proxy-providers` 已展开为
-//! 顶层 `proxies`），因此这里看到的名字与控制器 `/proxies` 返回的完全一致。
-//!
-//! 结果按文件 mtime 缓存：运行时配置在订阅刷新 / 节点切换后会重写，
-//! 下一次查询自动重建，不会读到旧节点。
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -24,7 +10,6 @@ type Cached = (PathBuf, SystemTime, HashMap<String, String>);
 
 static CACHE: Lazy<Mutex<Option<Cached>>> = Lazy::new(|| Mutex::new(None));
 
-/// 读取 `name -> server`。文件缺失 / 解析失败时返回空表（调用方静默回退）。
 pub fn load(path: &Path) -> HashMap<String, String> {
     let Ok(meta) = std::fs::metadata(path) else {
         return HashMap::new();
@@ -48,7 +33,6 @@ pub fn load(path: &Path) -> HashMap<String, String> {
     map
 }
 
-/// 从 runtime-config YAML 中抽取 `proxies[].name -> proxies[].server`。
 fn parse(text: &str) -> HashMap<String, String> {
     let Ok(Value::Mapping(root)) = serde_norway::from_str::<Value>(text) else {
         return HashMap::new();

@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Build the shared Mihomo Go core as an iOS static library and package it as
-# an XCFramework (device + arm64 simulator slices).
-#
-# Runs on macOS with Xcode. The Go lifecycle code is the same package Android
-# uses (packaging/android/mihomo-wrapper); packaging/ios/mihomo-wrapper only
-# adds the C ABI the PacketTunnel extension links against.
-#
-# Usage: packaging/ios/build-mihomo-xcframework.sh [output-dir]
-#   MIHOMO_SOURCE     optional path to a mihomo checkout (CI sets it when the
-#                     source is not a sibling of the repository)
-#   IPHONEOS_DEPLOYMENT_TARGET  minimum iOS version (default 14.0)
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -24,14 +13,9 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 BUILD_DIR=$(mktemp -d)
-# MIHOMO_SOURCE rewrites the replace for CI; restore the committed go.mod even
-# if the build fails so a developer's checkout is never left dirty.
 cp "$WRAPPER_DIR/go.mod" "$BUILD_DIR/go.mod.committed"
 trap 'cp "$BUILD_DIR/go.mod.committed" "$WRAPPER_DIR/go.mod"; rm -rf "$BUILD_DIR"' EXIT
 
-# The committed go.mod points at a sibling mihomo checkout (same convention as
-# the Android wrapper). CI checks the source out elsewhere, so rewrite the
-# replace locally for this build only (go.mod is ephemeral in a CI workspace).
 if [[ -n "${MIHOMO_SOURCE:-}" ]]; then
   ( cd "$WRAPPER_DIR" && go mod edit -replace "github.com/metacubex/mihomo=$MIHOMO_SOURCE" )
 fi

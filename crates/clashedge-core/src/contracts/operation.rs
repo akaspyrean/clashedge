@@ -1,15 +1,8 @@
-// `OperationResult` — the IPC result envelope (T05.1).
-//
-// Every capability call returns this shape so the frontend can branch on
-// structured errors instead of parsing strings.
-// Serialization uses serde's internally tagged format: `{"ok": "ok", "value": ...}` / `{"ok": "err", "value": {...error}}`.
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::contracts::error::ApplicationError;
 
-/// 业务操作结果：`Ok` 携带载荷，`Err` 携带结构化 [`ApplicationError`]。
-/// 序列化形式：`{"ok": "ok", "value": ...}` / `{"ok": "err", "value": {...error}}`。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "ok", content = "value", rename_all = "snake_case")]
 #[ts(export)]
@@ -49,7 +42,6 @@ mod tests {
     fn operation_result_serialization_shape() {
         let ok: OperationResult<u32> = OperationResult::ok(7);
         let json = serde_json::to_value(&ok).unwrap();
-        // serde internally tagged enum: variant name "ok" -> "ok"
         assert_eq!(json["ok"], serde_json::json!("ok"));
         assert_eq!(json["value"], serde_json::json!(7));
 
