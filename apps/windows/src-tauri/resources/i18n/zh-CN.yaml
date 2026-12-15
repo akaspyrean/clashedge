@@ -36,6 +36,7 @@ titlebar:
 
 dashboard:
   status_idle: "核心运行中 · 尚未接管流量"
+  status_link_degraded: "代理链路异常 · 正在自动恢复"
   version_port: "{version} · 混合端口 {port}"
   tun_enabled: "TUN 模式已开启（需要管理员权限）"
   tun_disabled: "TUN 模式已关闭"

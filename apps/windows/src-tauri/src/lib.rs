@@ -88,6 +88,9 @@ pub struct AppState {
     /// 主窗口"隐藏代数"：每次隐藏到托盘 / 重新显示都会递增，延迟销毁任务据此判断
     /// 自己是否已过期（窗口在等待期间又被唤起则不销毁）。
     pub hide_gen: std::sync::atomic::AtomicU64,
+    /// 代理链路健康（节点池巡检写入，状态轮询读取）：区分"进程在跑"与
+    /// "链路真的可用"，不额外产生探测流量。
+    pub link_health: crate::core::link_health::LinkHealthCache,
 }
 
 impl AppState {
@@ -102,6 +105,7 @@ impl AppState {
             core_pid_cache: std::sync::atomic::AtomicU32::new(0),
             verified_update: std::sync::Mutex::new(None),
             hide_gen: std::sync::atomic::AtomicU64::new(0),
+            link_health: crate::core::link_health::LinkHealthCache::default(),
         }
     }
 }
