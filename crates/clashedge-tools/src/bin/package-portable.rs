@@ -244,7 +244,8 @@ fn copy_dir(source: &Path, destination: &Path) -> Result<()> {
 fn write_licenses(root: &Path, out: &Path) -> Result<()> {
     let licenses = out.join("Other").join("Licenses");
     fs::create_dir_all(&licenses)?;
-    fs::copy(root.join("LICENSE"), licenses.join("ClashEdge-MIT.txt"))?;
+    // The portable template already ships the full GPL-3.0 text as GPL-3.0.txt.
+    // ClashEdge is GPL-3.0 too, so copying LICENSE here would duplicate that text.
     fs::copy(
         root.join("THIRD_PARTY_NOTICES.md"),
         licenses.join("THIRD_PARTY_NOTICES.md"),

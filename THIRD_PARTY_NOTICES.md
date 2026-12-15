@@ -1,6 +1,7 @@
 # Third-Party Notices
 
-ClashEdge itself is licensed under GPL-3.0 (see `LICENSE`). The
+ClashEdge itself is licensed under GPL-3.0 (see `LICENSE` in the source tree;
+the portable package carries the same text as `Other/Licenses/GPL-3.0.txt`). The
 following third-party components are bundled in the portable distribution
 and/or referenced by the source tree. Each component retains its own license
 and copyright. This notice does not change or relicense any third-party

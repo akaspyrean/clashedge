@@ -3,7 +3,7 @@ name = "clashedge-core"
 version = "0.1.0"
 edition = "2021"
 publish = false
-license = "MIT"
+license.workspace = true
 description = "Platform-independent business core shared by every ClashEdge shell"
 
 [lib]

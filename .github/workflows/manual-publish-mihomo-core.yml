@@ -111,7 +111,7 @@ jobs:
       - name: Install signer and verifier
         working-directory: apps/windows
         run: |
-          npm ci --ignore-scripts
+          pnpm install --frozen-lockfile --ignore-scripts
           sudo apt-get update
           sudo apt-get install --yes minisign
 
