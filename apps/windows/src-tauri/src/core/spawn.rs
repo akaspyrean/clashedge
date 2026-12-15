@@ -119,13 +119,25 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
     } else {
         Some(pool.proxies())
     };
+    // A host whose network has no IPv6 route cannot use IPv6 nameservers or
+    // AAAA answers (routers often advertise IPv6 RA without working upstream).
+    // Adapt the runtime copy only: the persisted user settings are untouched.
+    let mut effective_config = config.clone();
+    if clashedge_core::config::adapt_ipv6(
+        &mut effective_config,
+        clashedge_core::config::Ipv6Support {
+            available: crate::util::route_watch::ipv6_available(),
+        },
+    ) {
+        debug!("No IPv6 route on this host; IPv6 disabled in the runtime config");
+    }
     // Windows uses a named pipe for the controller; other platforms use the
     // loopback TCP `external-controller` from AppConfig and must not carry one.
     #[cfg(windows)]
-    let pipe = controller_pipe_name(&config.proxy.secret);
+    let pipe = controller_pipe_name(&effective_config.proxy.secret);
     #[cfg(not(windows))]
     let pipe = String::new();
-    let runtime = app_build_runtime_config_with_proxies(config, proxies, &pipe)
+    let runtime = app_build_runtime_config_with_proxies(&effective_config, proxies, &pipe)
         .map_err(|e| Error::Other(format!("build runtime config: {}", e)))?;
     let yaml = serde_norway::to_string(&runtime)?;
     let digest = Sha256::digest(yaml.as_bytes());
