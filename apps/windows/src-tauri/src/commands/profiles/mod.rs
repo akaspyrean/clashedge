@@ -44,7 +44,8 @@ use subscription::{
     append_etag, append_last_modified, apply_header_user_agent, build_header,
     download_subscription_streaming, extract_subscribe_url, extract_subscribe_user_agent,
     extract_subscription_userinfo, normalize_subscription_body, read_profile_head,
-    redact_subscribe_url, redact_url, sanitize_user_agent, strip_subscribe_header,
+    redact_subscribe_url, redact_url, same_subscription_url, sanitize_user_agent,
+    strip_subscribe_header,
 };
 use validate::{validate_profile_strict, validate_subscription_content};
 
@@ -397,6 +398,26 @@ pub async fn export_profile(app: AppHandle, name: String) -> Result<String> {
     Ok(content)
 }
 
+/// 已导入同一订阅地址的 Profile 名（地址按请求语义归一化比较）。
+fn find_profile_by_url(profiles_dir: &Path, url: &str) -> Option<String> {
+    for entry in std::fs::read_dir(profiles_dir).ok()?.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("yaml") {
+            continue;
+        }
+        let Some(existing) = extract_subscribe_url(&read_profile_head(&path)) else {
+            continue;
+        };
+        if same_subscription_url(&existing, url) {
+            return path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .map(str::to_string);
+        }
+    }
+    None
+}
+
 #[command]
 pub async fn import_profile_from_url(
     app: AppHandle,
@@ -439,6 +460,13 @@ pub async fn import_profile_from_url(
     };
 
     let profiles_dir = get_profiles_dir(&app)?;
+    // 同一订阅地址只允许一条记录（地址归一化不改变请求语义）。
+    if let Some(existing) = find_profile_by_url(&profiles_dir, &url) {
+        return Err(Error::InvalidArgument(format!(
+            "This subscription URL is already imported as '{}'",
+            existing
+        )));
+    }
     let file_path = profile_path(&profiles_dir, &name)?;
 
     if file_path.exists() {
