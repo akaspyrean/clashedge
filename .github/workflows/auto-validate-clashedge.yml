@@ -243,6 +243,9 @@ jobs:
       - name: Initialize the Tauri iOS project
         working-directory: apps/windows
         run: pnpm exec tauri ios init --ci
+      # Mobile launch visuals come from the same token source as the shared UI.
+      - name: Apply design tokens to the iOS launch screen
+        run: python3 scripts/tokens/apply-native.py --platform ios --project-dir apps/windows/src-tauri/gen/apple
       # Add the PacketTunnel Network Extension (Mihomo host) to the generated
       # XcodeGen spec and regenerate the project before building.
       - name: Prepare the Xcode project injector
@@ -406,6 +409,8 @@ jobs:
       - name: Initialize the Tauri Android project
         working-directory: apps/windows
         run: pnpm exec tauri android init --ci
+      - name: Apply design tokens to the Android launch theme
+        run: python3 scripts/tokens/apply-native.py --platform android --project-dir apps/windows/src-tauri/gen/android
 
       - name: Download the Mihomo AAR
         if: needs.mihomo-aar.result == 'success'
