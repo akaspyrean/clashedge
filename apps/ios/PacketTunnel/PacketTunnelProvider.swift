@@ -60,7 +60,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 completionHandler(Self.error(failure))
                 return
             }
-            self.log.info("mihomo started on the packet tunnel")
+            self.log.info("mihomo \(self.bridge.version, privacy: .public) started on the packet tunnel")
             completionHandler(nil)
         }
     }

@@ -64,6 +64,8 @@ export interface ClashConfig {
   "auto-check-update": boolean;
   /** 域名嗅探（TLS / HTTP / QUIC）：TUN 下纯 IP 连接也能按域名规则分流。 */
   sniffer: boolean;
+  /** Android 分应用代理：off / allow / disallow + Android 包名。 */
+  "per-app": { mode: string; packages: string[] };
   "find-process-mode": string;
   mode: string;
   profile: string;

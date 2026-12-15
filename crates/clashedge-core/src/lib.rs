@@ -7,11 +7,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod backup;
 pub mod capabilities;
 pub mod config;
 pub mod contracts;
 pub mod node_pool;
 pub mod normalize;
+pub mod quota;
 pub mod subscription;
 pub mod subscription_payload;
 pub mod uri_list;

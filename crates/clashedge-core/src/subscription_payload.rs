@@ -176,6 +176,30 @@ fn parse_uri_or_reject(text: &str) -> Result<NormalizedSubscription, PayloadErro
     .map_err(PayloadError::Normalize)
 }
 
+/// One decoded payload, shared between byte-identical inputs.
+pub type SharedPayload = Result<std::sync::Arc<NormalizedSubscription>, PayloadError>;
+
+/// Decode a batch of subscription bodies, parsing each distinct content once.
+///
+/// Multi-subscription merges call `parse_payload` for every enabled profile;
+/// byte-identical bodies (the same subscription imported under two names, a
+/// copied local profile) must not be decoded twice. The result keeps input
+/// order and equal payloads share one `Arc`, so callers can also tell cheaply
+/// whether two sources are the same content.
+pub fn parse_payloads<'a>(payloads: impl IntoIterator<Item = &'a str>) -> Vec<SharedPayload> {
+    let mut cache: std::collections::HashMap<&'a str, SharedPayload> =
+        std::collections::HashMap::new();
+    payloads
+        .into_iter()
+        .map(|payload| {
+            cache
+                .entry(payload)
+                .or_insert_with(|| parse_payload(payload).map(std::sync::Arc::new))
+                .clone()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,6 +211,34 @@ mod tests {
             .filter_map(|node| node.get("name").and_then(|value| value.as_str()))
             .map(str::to_string)
             .collect()
+    }
+
+    #[test]
+    fn batch_parses_identical_content_once_and_shares_it() {
+        let body = "proxies:\n  - { name: A, type: ss, server: 1.1.1.1, port: 1, cipher: aes-128-gcm, password: p }\n";
+        let other = "proxies:\n  - { name: B, type: ss, server: 2.2.2.2, port: 2, cipher: aes-128-gcm, password: p }\n";
+        let results = parse_payloads([body, other, body]);
+        assert_eq!(results.len(), 3);
+        // Same bytes -> the exact same decoded value, no second parse.
+        assert!(std::sync::Arc::ptr_eq(
+            results[0].as_ref().unwrap(),
+            results[2].as_ref().unwrap()
+        ));
+        assert!(!std::sync::Arc::ptr_eq(
+            results[0].as_ref().unwrap(),
+            results[1].as_ref().unwrap()
+        ));
+        // Input order is preserved.
+        assert_eq!(names(results[0].as_ref().unwrap()), vec!["A"]);
+        assert_eq!(names(results[1].as_ref().unwrap()), vec!["B"]);
+    }
+
+    #[test]
+    fn batch_shares_errors_for_identical_content_too() {
+        let results = parse_payloads(["not a subscription", "not a subscription"]);
+        let first = results[0].as_ref().unwrap_err().clone();
+        let second = results[1].as_ref().unwrap_err().clone();
+        assert_eq!(first, second);
     }
 
     #[test]

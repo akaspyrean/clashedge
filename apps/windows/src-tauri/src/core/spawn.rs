@@ -57,18 +57,48 @@ pub fn read_profile(data_dir: &Path, name: &str) -> Option<String> {
 /// 返回 `(yaml, 内容 sha256 前 16 位)`；单个订阅损坏只跳过该订阅。
 pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, String)> {
     let enabled = crate::config::profile_state::enabled_profiles(data_dir, &config.general.profile);
-    let mut inputs: Vec<(String, Vec<serde_norway::Value>)> = Vec::new();
+    // Read every enabled body first so byte-identical subscriptions are
+    // decoded once (parse_payloads) instead of once per profile.
+    let mut contents: Vec<(String, String)> = Vec::new();
     for name in &enabled {
-        let Some(content) = read_profile(data_dir, name) else {
-            warn!("Enabled subscription '{}' is missing; skipped", name);
-            continue;
-        };
-        match clashedge_core::subscription_payload::parse_payload(&content) {
+        match read_profile(data_dir, name) {
+            Some(content) => contents.push((name.clone(), content)),
+            None => warn!("Enabled subscription '{}' is missing; skipped", name),
+        }
+    }
+    let parsed = clashedge_core::subscription_payload::parse_payloads(
+        contents.iter().map(|(_, content)| content.as_str()),
+    );
+    // Traffic-aware source order: when several subscriptions are enabled, the
+    // one with the most remaining quota owns duplicate display names and leads
+    // the pool. Expired/exhausted subscriptions go last instead of silently
+    // keeping priority. (Live per-connection rebalancing still needs the
+    // controller's traffic counters.)
+    let quotas: Vec<Option<clashedge_core::quota::TrafficQuota>> = contents
+        .iter()
+        .map(|(_, content)| {
+            clashedge_core::subscription::extract_subscription_userinfo(content)
+                .and_then(|value| clashedge_core::quota::parse_userinfo(&value))
+        })
+        .collect();
+    let weights =
+        clashedge_core::quota::allocation_weights(&quotas, clashedge_core::now_ms() / 1000);
+    let mut order: Vec<usize> = (0..contents.len()).collect();
+    order.sort_by(|a, b| {
+        weights[*b]
+            .partial_cmp(&weights[*a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.cmp(b))
+    });
+    let mut inputs: Vec<(String, Vec<serde_norway::Value>)> = Vec::new();
+    for index in order {
+        let (name, _) = &contents[index];
+        match &parsed[index] {
             Ok(normalized) => {
                 for warning in &normalized.warnings {
                     debug!("Subscription '{}': {}", name, warning);
                 }
-                inputs.push((name.clone(), normalized.proxies));
+                inputs.push((name.clone(), normalized.proxies.clone()));
             }
             Err(error) => warn!(
                 "Enabled subscription '{}' could not be parsed and was skipped: {}",
@@ -619,6 +649,78 @@ mod tests {
             std::env::temp_dir().join(format!("clashedge-spawn-{}-{}", tag, std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn runtime_config_reuses_identical_subscription_content() {
+        let d = scratch("dedup");
+        std::fs::create_dir_all(d.join("profiles")).unwrap();
+        let body = "proxies:\n  - { name: Shared, type: ss, server: 1.1.1.1, port: 8388, cipher: aes-128-gcm, password: p }\n";
+        std::fs::write(d.join("profiles").join("a.yaml"), body).unwrap();
+        std::fs::write(d.join("profiles").join("b.yaml"), body).unwrap();
+        std::fs::write(
+            d.join("subscriptions.json"),
+            br#"{"version":1,"enabled":["a","b"]}"#,
+        )
+        .unwrap();
+
+        let (yaml, hash) = runtime_config_yaml(&d, &Config::default()).unwrap();
+        assert_eq!(hash.len(), 16);
+        let value: serde_norway::Value = serde_norway::from_str(&yaml).unwrap();
+        let proxies = value
+            .get("proxies")
+            .and_then(|value| value.as_sequence())
+            .expect("proxies section");
+        // Both profiles contribute the same node; the pool keeps it once.
+        assert_eq!(proxies.len(), 1);
+        assert_eq!(
+            proxies[0].get("name").and_then(|name| name.as_str()),
+            Some("Shared")
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn runtime_config_prefers_the_subscription_with_more_remaining_traffic() {
+        let d = scratch("quota-order");
+        std::fs::create_dir_all(d.join("profiles")).unwrap();
+        let node = "  - { name: %NAME%, type: ss, server: 1.1.1.1, port: 8388, cipher: aes-128-gcm, password: p }\n";
+        std::fs::write(
+            d.join("profiles").join("a.yaml"),
+            format!(
+                "# subscription-userinfo: upload=0; download=100; total=100\nproxies:\n{}",
+                node.replace("%NAME%", "Exhausted")
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("profiles").join("b.yaml"),
+            format!(
+                "# subscription-userinfo: upload=0; download=10; total=100\nproxies:\n{}",
+                node.replace("%NAME%", "Healthy")
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("subscriptions.json"),
+            br#"{"version":1,"enabled":["a","b"]}"#,
+        )
+        .unwrap();
+
+        let (yaml, _) = runtime_config_yaml(&d, &Config::default()).unwrap();
+        let value: serde_norway::Value = serde_norway::from_str(&yaml).unwrap();
+        let proxies = value
+            .get("proxies")
+            .and_then(|value| value.as_sequence())
+            .expect("proxies section");
+        // Same connection parameters -> one node; the 90%-remaining source
+        // owns the display name instead of the exhausted one.
+        assert_eq!(proxies.len(), 1);
+        assert_eq!(
+            proxies[0].get("name").and_then(|name| name.as_str()),
+            Some("Healthy")
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

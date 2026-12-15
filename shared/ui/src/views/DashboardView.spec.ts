@@ -32,6 +32,7 @@ function baseConfig(extra: Partial<Record<string, unknown>> = {}): ClashConfig {
     advanced: { "geoip-url": "", "geosite-url": "", "tcp-concurrent": false, "unified-delay": false },
     "auto-check-update": true,
     sniffer: false,
+    "per-app": { mode: "off", packages: [] },
     locale: "zh-CN",
     "rule-providers": {},
     ...extra,

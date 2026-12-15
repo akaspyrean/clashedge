@@ -48,11 +48,18 @@ pub struct VpnStatus {
 
 #[cfg(mobile)]
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct StartArgs {
     config: String,
     /// Writable home for mihomo (geodata, cache) and the tunnel service.
     /// Empty means "use the platform files dir".
     home: String,
+    /// Android per-app routing. Empty lists keep the default (all apps).
+    /// iOS ignores them: the Network Extension has no per-app API.
+    #[serde(default)]
+    allowed_apps: Vec<String>,
+    #[serde(default)]
+    disallowed_apps: Vec<String>,
 }
 
 /// Empty payload/response for commands that only report success.
@@ -77,7 +84,22 @@ pub fn start<R: Runtime>(
     config: String,
     home_dir: String,
 ) -> Result<(), Error> {
-    mobile_start(app, config, home_dir)
+    start_with_apps(app, config, home_dir, Vec::new(), Vec::new())
+}
+
+/// Start the platform VPN with Android per-app routing.
+///
+/// `allowed_apps` / `disallowed_apps` are Android `VpnService.Builder` filters;
+/// at most one list is used (allowed wins when both are non-empty) and both are
+/// empty by default. Other platforms ignore them.
+pub fn start_with_apps<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    config: String,
+    home_dir: String,
+    allowed_apps: Vec<String>,
+    disallowed_apps: Vec<String>,
+) -> Result<(), Error> {
+    mobile_start(app, config, home_dir, allowed_apps, disallowed_apps)
 }
 
 /// Stop the platform VPN.
@@ -116,6 +138,8 @@ fn mobile_start<R: Runtime>(
     app: &tauri::AppHandle<R>,
     config: String,
     home_dir: String,
+    allowed_apps: Vec<String>,
+    disallowed_apps: Vec<String>,
 ) -> Result<(), Error> {
     use tauri::Manager;
     let handle = app.state::<VpnHandle<R>>();
@@ -124,6 +148,8 @@ fn mobile_start<R: Runtime>(
         StartArgs {
             config,
             home: home_dir,
+            allowed_apps,
+            disallowed_apps,
         },
     )?;
     Ok(())
@@ -158,6 +184,8 @@ fn mobile_start<R: Runtime>(
     _app: &tauri::AppHandle<R>,
     _config: String,
     _home_dir: String,
+    _allowed_apps: Vec<String>,
+    _disallowed_apps: Vec<String>,
 ) -> Result<(), Error> {
     Err(Error::NotMobile)
 }

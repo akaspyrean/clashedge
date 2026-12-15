@@ -8,6 +8,7 @@ use serde_norway::{Mapping, Value};
 
 use crate::contracts::configuration::model::{
     migrate_builtin_proxy_groups, migrate_builtin_rule_providers, migrate_tun_and_dns,
+    normalize_per_app,
 };
 use crate::contracts::configuration::product_data::{
     GROUP_AI, GROUP_AUTO, GROUP_GLOBAL, GROUP_LADDER, GROUP_MANUAL, GROUP_MEDIA,
@@ -22,6 +23,72 @@ use crate::config::constants::{
 
 static SNIFFER_VAL: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
 static PROFILE_SECTION_VAL: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+
+/// Suffix of the per-scenario url-test group created at runtime.
+pub const SCENARIO_AUTO_SUFFIX: &str = " · 自动优选";
+
+/// Give every traffic scenario (AI, media) its own url-test group.
+///
+/// One shared `自动优选` is not enough for real scenario routing: the fastest
+/// node for AI traffic and for media traffic can differ, and a `select` group
+/// has no health logic of its own. Each scenario gets a dedicated, `lazy`
+/// url-test child (probes only while that scenario is in use, so the extra
+/// groups don't multiply background probes), inserted as its first member.
+fn add_scenario_auto_groups(groups: &mut Vec<Value>, node_names: &[String]) {
+    use std::collections::HashSet;
+
+    let mut used: HashSet<String> = groups
+        .iter()
+        .filter_map(|group| {
+            group
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .collect();
+    let mut children = Vec::new();
+    for scenario in [GROUP_AI, GROUP_MEDIA] {
+        let Some(group) = groups
+            .iter_mut()
+            .find(|group| group.get("name").and_then(Value::as_str) == Some(scenario))
+        else {
+            continue;
+        };
+        let mut name = format!("{scenario}{SCENARIO_AUTO_SUFFIX}");
+        let mut suffix = 2;
+        while used.contains(&name) {
+            name = format!("{scenario}{SCENARIO_AUTO_SUFFIX} ({suffix})");
+            suffix += 1;
+        }
+        used.insert(name.clone());
+
+        let mut child = Mapping::new();
+        for (key, value) in [
+            ("name", Value::from(name.clone())),
+            ("type", Value::from("url-test")),
+            ("url", Value::from("https://cp.cloudflare.com/generate_204")),
+            ("interval", Value::from(120)),
+            ("max-failed-times", Value::from(2)),
+            ("tolerance", Value::from(100)),
+            ("expected-status", Value::from(204)),
+            ("timeout", Value::from(5000)),
+            ("lazy", Value::Bool(true)),
+        ] {
+            child.insert(Value::String(key.to_string()), value);
+        }
+        child.insert(
+            Value::String("proxies".to_string()),
+            Value::Sequence(node_names.iter().cloned().map(Value::from).collect()),
+        );
+        children.push(Value::Mapping(child));
+
+        if let Some(proxies) = group.get_mut("proxies").and_then(Value::as_sequence_mut) {
+            proxies.retain(|value| value.as_str() != Some(name.as_str()));
+            proxies.insert(0, Value::from(name));
+        }
+    }
+    groups.extend(children);
+}
 
 fn sniffer_val() -> &'static Value {
     SNIFFER_VAL.get_or_init(|| serde_norway::from_str(SNIFFER_YAML).expect("SNIFFER_YAML"))
@@ -284,6 +351,9 @@ pub fn build_runtime_config_with_proxies(
                     }
                 }
             }
+            // Each scenario gets its own health-based choice instead of sharing
+            // the single 自动优选 group.
+            add_scenario_auto_groups(&mut groups, &node_names);
         }
         put!("proxies", Value::Sequence(proxies.clone()));
     }
@@ -447,6 +517,9 @@ pub fn merge_rules(mut config: ApplicationConfig) -> ApplicationConfig {
     if config.general.profile.is_empty() {
         config.general.profile = "DIRECT".to_string();
     }
+    // Android per-app routing: unknown modes / invalid package ids must never
+    // reach VpnService.Builder (an empty allow list would mean "all apps").
+    config.per_app = normalize_per_app(&config.per_app.mode, &config.per_app.packages);
     config
 }
 
@@ -476,6 +549,7 @@ mod tests {
             proxy_groups: default_proxy_groups(),
             rules: default_rules(),
             extra: Mapping::new(),
+            per_app: Default::default(),
         }
     }
 
@@ -582,6 +656,97 @@ mod tests {
             .filter_map(|p| p.get("name").and_then(|n| n.as_str()))
             .collect();
         assert_eq!(names, vec!["Shared", "Other"]);
+    }
+
+    #[test]
+    fn scenarios_get_independent_lazy_auto_groups() {
+        let app = test_app();
+        let profile =
+            serde_norway::to_string(&Value::Sequence(vec![ss_node("Node1"), ss_node("Node2")]))
+                .unwrap();
+        let profile = format!("proxies:\n{profile}");
+        let runtime = build_runtime_config(&app, Some(&profile), "pipe:x").unwrap();
+        let groups = runtime
+            .as_mapping()
+            .unwrap()
+            .get("proxy-groups")
+            .unwrap()
+            .as_sequence()
+            .unwrap();
+        let group = |name: &str| {
+            groups
+                .iter()
+                .find(|g| g.get("name").and_then(Value::as_str) == Some(name))
+                .unwrap_or_else(|| panic!("missing group {name}"))
+        };
+
+        let first_member = |name: &str| {
+            group(name)
+                .get("proxies")
+                .and_then(Value::as_sequence)
+                .and_then(|proxies| proxies.first())
+                .and_then(Value::as_str)
+                .unwrap()
+                .to_string()
+        };
+        let ai_child = first_member(GROUP_AI);
+        let media_child = first_member(GROUP_MEDIA);
+        assert_eq!(ai_child, format!("{GROUP_AI}{SCENARIO_AUTO_SUFFIX}"));
+        assert_eq!(media_child, format!("{GROUP_MEDIA}{SCENARIO_AUTO_SUFFIX}"));
+        assert_ne!(ai_child, media_child, "each scenario needs its own group");
+
+        let child = group(&ai_child);
+        assert_eq!(child.get("type").and_then(Value::as_str), Some("url-test"));
+        assert_eq!(child.get("lazy").and_then(Value::as_bool), Some(true));
+        let names: Vec<&str> = child
+            .get("proxies")
+            .unwrap()
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(names, vec!["Node1", "Node2"]);
+    }
+
+    #[test]
+    fn scenario_auto_group_name_avoids_custom_group_collision() {
+        let mut app = test_app();
+        let collision = format!("{GROUP_AI}{SCENARIO_AUTO_SUFFIX}");
+        app.proxy_groups.push(
+            serde_norway::from_str(&format!(
+                "name: {collision}\ntype: select\nproxies: [DIRECT]\n"
+            ))
+            .unwrap(),
+        );
+        let profile = format!(
+            "proxies:\n{}",
+            serde_norway::to_string(&Value::Sequence(vec![ss_node("Node1")])).unwrap()
+        );
+        let runtime = build_runtime_config(&app, Some(&profile), "pipe:x").unwrap();
+        let groups = runtime
+            .as_mapping()
+            .unwrap()
+            .get("proxy-groups")
+            .unwrap()
+            .as_sequence()
+            .unwrap();
+        let ai = groups
+            .iter()
+            .find(|g| g.get("name").and_then(Value::as_str) == Some(GROUP_AI))
+            .unwrap();
+        let first = ai
+            .get("proxies")
+            .and_then(Value::as_sequence)
+            .and_then(|p| p.first())
+            .and_then(Value::as_str)
+            .unwrap();
+        assert_eq!(first, format!("{collision} (2)"));
+        // The user's group is untouched.
+        assert!(groups.iter().any(|g| {
+            g.get("name").and_then(Value::as_str) == Some(collision.as_str())
+                && g.get("type").and_then(Value::as_str) == Some("select")
+        }));
     }
 
     #[test]

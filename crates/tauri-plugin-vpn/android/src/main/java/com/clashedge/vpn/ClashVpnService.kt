@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
@@ -33,6 +34,9 @@ class ClashVpnService : VpnService() {
     private var homeDir: String? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var coreStarted = false
+    // Android per-app routing. Mutually exclusive in VpnService.Builder.
+    private var allowedApps: List<String> = emptyList()
+    private var disallowedApps: List<String> = emptyList()
 
     private val handler = Handler(Looper.getMainLooper())
     private val restartTunnel = Runnable { restartAfterNetworkChange() }
@@ -51,6 +55,22 @@ class ClashVpnService : VpnService() {
         val requestedHome = intent?.getStringExtra(EXTRA_HOME_DIR)?.takeIf { it.isNotBlank() }
         if (requestedHome != null) persistHomeDir(this, requestedHome)
         homeDir = requestedHome ?: persistedHomeDir(this) ?: filesDir.absolutePath
+        // The Rust shell always sends both lists (possibly empty), so a null
+        // extra only happens on an OS restart: reuse the persisted filters.
+        val requestedAllowed = intent?.getStringArrayListExtra(EXTRA_ALLOWED_APPS)
+        if (requestedAllowed != null) {
+            allowedApps = requestedAllowed
+            persistAllowedApps(this, requestedAllowed)
+        } else {
+            allowedApps = persistedAllowedApps(this)
+        }
+        val requestedDisallowed = intent?.getStringArrayListExtra(EXTRA_DISALLOWED_APPS)
+        if (requestedDisallowed != null) {
+            disallowedApps = requestedDisallowed
+            persistDisallowedApps(this, requestedDisallowed)
+        } else {
+            disallowedApps = persistedDisallowedApps(this)
+        }
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -79,7 +99,7 @@ class ClashVpnService : VpnService() {
     }
 
     private fun establishTunnel(): Boolean {
-        val descriptor = Builder()
+        val builder = Builder()
             .setSession("ClashEdge")
             .setMtu(MTU)
             // Same interface shape as the previously shipped Android app: the
@@ -90,10 +110,39 @@ class ClashVpnService : VpnService() {
             .addRoute("::", 0)
             .addDnsServer("223.5.5.5")
             .addDnsServer("119.29.29.29")
-            // Exempt our own traffic (subscription/geodata fetches, controller)
-            // so it cannot loop back into a tunnel that is not serving yet.
-            .addDisallowedApplication(packageName)
-            .establish()
+
+        // Android accepts either an allow list or a deny list, never both.
+        // Allow mode excludes ClashEdge itself implicitly (it is not listed),
+        // so its subscription/controller traffic stays outside the tunnel and
+        // cannot loop. Deny mode must explicitly exempt our own package.
+        if (allowedApps.isNotEmpty()) {
+            if (disallowedApps.isNotEmpty()) {
+                Log.w(TAG, "Both per-app lists set; using the allow list")
+            }
+            for (pkg in allowedApps) {
+                // Allowing our own package would route ClashEdge's subscription
+                // and controller traffic into its own tunnel.
+                if (pkg == packageName) {
+                    Log.w(TAG, "Ignoring the VPN app itself in the allow list: $pkg")
+                    continue
+                }
+                try {
+                    builder.addAllowedApplication(pkg)
+                } catch (e: PackageManager.NameNotFoundException) {
+                    Log.w(TAG, "Allowed app not installed: $pkg", e)
+                }
+            }
+        } else {
+            for (pkg in (disallowedApps + packageName).distinct()) {
+                try {
+                    builder.addDisallowedApplication(pkg)
+                } catch (e: PackageManager.NameNotFoundException) {
+                    Log.w(TAG, "Disallowed app not installed: $pkg", e)
+                }
+            }
+        }
+
+        val descriptor = builder.establish()
         if (descriptor == null) {
             Log.e(TAG, "VpnService.Builder.establish() returned null")
             return false
@@ -218,6 +267,8 @@ class ClashVpnService : VpnService() {
     companion object {
         const val EXTRA_CONFIG = "config"
         const val EXTRA_HOME_DIR = "homeDir"
+        const val EXTRA_ALLOWED_APPS = "allowedApps"
+        const val EXTRA_DISALLOWED_APPS = "disallowedApps"
         private const val TAG = "ClashVpnService"
         private const val MTU = 1400
         private const val NOTIFICATION_ID = 0x5647
@@ -225,6 +276,8 @@ class ClashVpnService : VpnService() {
         private const val PREFS = "clashedge_vpn"
         private const val KEY_CONFIG = "config"
         private const val KEY_HOME_DIR = "homeDir"
+        private const val KEY_ALLOWED_APPS = "allowedApps"
+        private const val KEY_DISALLOWED_APPS = "disallowedApps"
         private const val NETWORK_SETTLE_MS = 3_000L
 
         /** True while the TUN interface is established and the core is serving. */
@@ -251,6 +304,24 @@ class ClashVpnService : VpnService() {
         fun persistHomeDir(context: Context, homeDir: String) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putString(KEY_HOME_DIR, homeDir).apply()
+        }
+
+        fun persistedAllowedApps(context: Context): List<String> =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getStringSet(KEY_ALLOWED_APPS, emptySet())?.toList() ?: emptyList()
+
+        fun persistAllowedApps(context: Context, packages: List<String>) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putStringSet(KEY_ALLOWED_APPS, packages.toSet()).apply()
+        }
+
+        fun persistedDisallowedApps(context: Context): List<String> =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getStringSet(KEY_DISALLOWED_APPS, emptySet())?.toList() ?: emptyList()
+
+        fun persistDisallowedApps(context: Context, packages: List<String>) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putStringSet(KEY_DISALLOWED_APPS, packages.toSet()).apply()
         }
 
         fun clearPersistedConfig(context: Context) {

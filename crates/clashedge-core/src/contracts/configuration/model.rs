@@ -71,6 +71,10 @@ pub struct ApplicationConfig {
     /// 这是 AppConfig 与 MihomoConfig 分离的字段保真基石。
     #[serde(default, flatten)]
     pub extra: serde_norway::Mapping,
+
+    /// 分应用代理（Android VpnService）。仅移动端 VPN 服务消费，桌面/iOS 忽略。
+    #[serde(default)]
+    pub per_app: PerAppConfig,
 }
 
 impl Default for ApplicationConfig {
@@ -86,12 +90,95 @@ impl Default for ApplicationConfig {
             proxy_groups: default_proxy_groups(),
             rules: default_rules(),
             extra: serde_norway::Mapping::new(),
+            per_app: PerAppConfig::default(),
         }
     }
 }
 
 pub fn default_locale() -> String {
     "zh-CN".to_string()
+}
+
+/// 分应用代理（Android `VpnService` 的 allowed/disallowed apps）。
+///
+/// 仅移动端 VPN 服务消费；桌面/iOS 忽略。`mode` 为空或未知一律视为关闭，
+/// 且没有有效包名时也视为关闭（空 allow 列表在 Android 上意味着"全部应用"，
+/// 与用户意图相反，必须显式归一）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub struct PerAppConfig {
+    /// "off" | "allow" | "disallow"
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub packages: Vec<String>,
+}
+
+/// Android application id hard limits.
+pub const PER_APP_MAX_PACKAGES: usize = 200;
+pub const PER_APP_MAX_PACKAGE_CHARS: usize = 128;
+
+/// Whether `raw` looks like an Android application id (`com.example.app`):
+/// dot-separated Java identifiers, bounded length.
+pub fn is_valid_package_name(raw: &str) -> bool {
+    let raw = raw.trim();
+    !raw.is_empty()
+        && raw.chars().count() <= PER_APP_MAX_PACKAGE_CHARS
+        && raw.split('.').all(|segment| {
+            let mut chars = segment.chars();
+            matches!(chars.next(), Some(first) if first.is_ascii_alphabetic() || first == '_')
+                && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+}
+
+/// Android VPN app filter derived from [`PerAppConfig`].
+///
+/// `VpnService.Builder` accepts either an allow list or a deny list, never
+/// both; an empty allow list would mean "all apps", so empty always maps to
+/// [`AppRoute::All`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppRoute {
+    All,
+    Allow(Vec<String>),
+    Disallow(Vec<String>),
+}
+
+impl PerAppConfig {
+    pub fn route(&self) -> AppRoute {
+        match self.mode.as_str() {
+            "allow" if !self.packages.is_empty() => AppRoute::Allow(self.packages.clone()),
+            "disallow" if !self.packages.is_empty() => AppRoute::Disallow(self.packages.clone()),
+            _ => AppRoute::All,
+        }
+    }
+}
+
+/// Normalize the stored per-app settings: known mode, de-duplicated valid
+/// package ids in input order, bounded count. Empty package set disables it.
+pub fn normalize_per_app(mode: &str, packages: &[String]) -> PerAppConfig {
+    let mode = match mode.trim().to_ascii_lowercase().as_str() {
+        "allow" => "allow",
+        "disallow" => "disallow",
+        _ => "off",
+    };
+    let mut seen = std::collections::HashSet::new();
+    let packages: Vec<String> = packages
+        .iter()
+        .map(|package| package.trim().to_string())
+        .filter(|package| is_valid_package_name(package))
+        .filter(|package| seen.insert(package.clone()))
+        .take(PER_APP_MAX_PACKAGES)
+        .collect();
+    if packages.is_empty() {
+        return PerAppConfig {
+            mode: "off".to_string(),
+            packages,
+        };
+    }
+    PerAppConfig {
+        mode: mode.to_string(),
+        packages,
+    }
 }
 
 /// --- GeneralConfig ---
@@ -1112,6 +1199,56 @@ advanced:
     }
 
     /// 旧配置缺这两个字段时反序列化自动补默认 false（不炸、不误开）。
+    /// 分应用代理：只接受合法 Android 包名，去重限量；空集合自动关闭
+    /// （空 allow 列表在 VpnService 上意味着"全部应用"，绝不能透传）。
+    #[test]
+    fn per_app_normalization_filters_and_disables_empty() {
+        let packages = vec![
+            "com.example.app".to_string(),
+            " com.example.app ".to_string(),
+            "bad/name".to_string(),
+            "1com.invalid".to_string(),
+            "com.example.other".to_string(),
+        ];
+        let normalized = normalize_per_app(" ALLOW ", &packages);
+        assert_eq!(normalized.mode, "allow");
+        assert_eq!(
+            normalized.packages,
+            vec![
+                "com.example.app".to_string(),
+                "com.example.other".to_string()
+            ]
+        );
+
+        // Unknown mode falls back to off; empty package set always disables.
+        assert_eq!(normalize_per_app("bogus", &packages).mode, "off");
+        let empty = normalize_per_app("allow", &["bad/name".to_string()]);
+        assert_eq!(empty.mode, "off");
+        assert!(empty.packages.is_empty());
+
+        // Roundtrips through the persisted config shape without leaking to mihomo.
+        let config = ApplicationConfig {
+            per_app: normalize_per_app("disallow", &["com.example.app".to_string()]),
+            ..ApplicationConfig::default()
+        };
+        let yaml = serde_norway::to_string(&config).unwrap();
+        let again: ApplicationConfig = serde_norway::from_str(&yaml).unwrap();
+        assert_eq!(again.per_app.mode, "disallow");
+        assert_eq!(again.per_app.packages, vec!["com.example.app".to_string()]);
+
+        // The Android builder gets exactly one list, and never an empty allow list.
+        assert_eq!(
+            normalize_per_app("allow", &["com.example.app".to_string()]).route(),
+            AppRoute::Allow(vec!["com.example.app".to_string()])
+        );
+        assert_eq!(
+            normalize_per_app("disallow", &["com.example.app".to_string()]).route(),
+            AppRoute::Disallow(vec!["com.example.app".to_string()])
+        );
+        assert_eq!(normalize_per_app("allow", &[]).route(), AppRoute::All);
+        assert_eq!(PerAppConfig::default().route(), AppRoute::All);
+    }
+
     #[test]
     fn advanced_missing_switches_default_false() {
         let cfg: ApplicationConfig =

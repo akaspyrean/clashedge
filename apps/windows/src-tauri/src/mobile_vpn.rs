@@ -57,8 +57,27 @@ pub async fn start(app: &AppHandle) -> Result<()> {
     // Same merged node pool and runtime generator as the desktop core.
     let (yaml, _) = crate::core::spawn::runtime_config_yaml(&data_dir, &config)?;
 
-    tauri_plugin_vpn::start(app, yaml, data_dir.to_string_lossy().into_owned())
-        .map_err(|error| Error::Other(error.to_string()))?;
+    // Android per-app routing is a VpnService concern, not a mihomo one.
+    // `allow` and `disallow` are mutually exclusive in the Android builder, so
+    // only one list is ever sent (normalized by the shared core).
+    let (allowed_apps, disallowed_apps) = match config.per_app.route() {
+        clashedge_core::contracts::configuration::AppRoute::Allow(packages) => {
+            (packages, Vec::new())
+        }
+        clashedge_core::contracts::configuration::AppRoute::Disallow(packages) => {
+            (Vec::new(), packages)
+        }
+        clashedge_core::contracts::configuration::AppRoute::All => (Vec::new(), Vec::new()),
+    };
+
+    tauri_plugin_vpn::start_with_apps(
+        app,
+        yaml,
+        data_dir.to_string_lossy().into_owned(),
+        allowed_apps,
+        disallowed_apps,
+    )
+    .map_err(|error| Error::Other(error.to_string()))?;
 
     let deadline = tokio::time::Instant::now() + START_TIMEOUT;
     loop {

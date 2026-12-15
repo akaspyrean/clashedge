@@ -51,6 +51,7 @@ function baseConfig(): ClashConfig {
     },
     "auto-check-update": true,
     sniffer: false,
+    "per-app": { mode: "off", packages: [] },
     locale: "zh-CN",
     "rule-providers": {},
   };
