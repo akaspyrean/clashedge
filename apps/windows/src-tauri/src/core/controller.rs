@@ -123,13 +123,26 @@ pub(crate) struct ControllerClient {
 
 impl ControllerClient {
     pub(crate) fn new(config: Arc<RwLock<Config>>) -> Result<Self> {
-        let pipe_config = config.clone();
+        let controller_override = Arc::new(RwLock::new(None));
+        let client_config = config.clone();
+        #[cfg(not(windows))]
+        let client_override = controller_override.clone();
+        let api_client = PipeHttpClient::new_dynamic(move || {
+            #[cfg(windows)]
+            {
+                controller_pipe_name(&client_config.read().proxy.secret)
+            }
+            #[cfg(not(windows))]
+            {
+                // Non-Windows has no named pipe: the transport connects to the
+                // loopback TCP controller instead.
+                effective_controller_addr(&client_config, &client_override)
+            }
+        });
         Ok(Self {
             config,
-            controller_override: Arc::new(RwLock::new(None)),
-            api_client: PipeHttpClient::new_dynamic(move || {
-                controller_pipe_name(&pipe_config.read().proxy.secret)
-            }),
+            controller_override,
+            api_client,
         })
     }
 
@@ -153,11 +166,19 @@ impl ControllerClient {
         }
     }
 
-    /// Named-pipe requests are authorized by the Windows pipe ACL; Mihomo does
-    /// not validate the HTTP secret on this transport, so do not send a misleading
-    /// Bearer header.
     pub(crate) fn api_headers(&self) -> Result<HeaderMap> {
-        Ok(HeaderMap::new())
+        #[cfg(windows)]
+        {
+            // Named-pipe requests are authorized by the Windows pipe ACL;
+            // Mihomo does not validate the HTTP secret on this transport, so
+            // do not send a misleading Bearer header.
+            Ok(HeaderMap::new())
+        }
+        #[cfg(not(windows))]
+        {
+            // Loopback TCP has no pipe ACL: Mihomo validates the shared secret.
+            authorization_headers(&self.config.read().proxy.secret)
+        }
     }
 
     /// Named-pipe HTTP client shared by lifecycle, manager and supervisor probes.

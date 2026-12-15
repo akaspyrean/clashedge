@@ -192,9 +192,29 @@ impl CoreManager {
         self.status.lock().unwrap().clone()
     }
 
-    /// 是否正在运行
+    /// 是否正在运行。
+    ///
+    /// Android 没有外部子进程：VPN 服务持有内嵌内核，运行态由服务状态投影
+    /// 到 `status`（见 `mobile_vpn`）。
     pub fn is_running(&self) -> bool {
-        self.child.lock().unwrap().is_some()
+        #[cfg(target_os = "android")]
+        {
+            return matches!(self.status(), CoreStatus::Running);
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            self.child.lock().unwrap().is_some()
+        }
+    }
+
+    /// 由平台运行时投影内核服务状态（Android VPN 启动/停止后调用）。
+    /// 桌面端的状态只由生命周期与 supervisor 维护，不存在此入口。
+    #[cfg(target_os = "android")]
+    pub fn set_runtime_status(&self, status: CoreStatus) {
+        *self
+            .status
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = status;
     }
 
     /// 当前 mihomo 子进程 PID（同步读取，供退出清理使用）

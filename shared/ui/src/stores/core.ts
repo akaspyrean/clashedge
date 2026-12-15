@@ -9,6 +9,9 @@ const IDLE: CoreStatus = {
   status: "stopped",
   version: null,
   link: "unknown",
+  vpn_supported: false,
+  vpn_running: false,
+  vpn_error: null,
   errorMessage: null,
 };
 

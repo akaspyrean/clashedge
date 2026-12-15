@@ -35,12 +35,18 @@ impl From<tauri::plugin::mobile::PluginInvokeError> for Error {
 pub struct VpnStatus {
     pub running: bool,
     pub platform: &'static str,
+    /// Last platform-reported start failure, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[cfg(target_os = "android")]
 #[derive(Debug, Clone, Serialize)]
 struct StartArgs {
     config: String,
+    /// Writable home for mihomo (geodata, cache) and the TUN service.
+    /// Empty means "use the Android files dir".
+    home: String,
 }
 
 /// Empty payload/response for commands that only report success.
@@ -52,34 +58,68 @@ struct Empty {}
 #[derive(Debug, Clone, Deserialize)]
 struct MobileStatus {
     running: bool,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+/// Start the platform VPN with the given Mihomo runtime config.
+///
+/// `home_dir` is the writable directory mihomo uses for geodata and cache;
+/// pass an empty string to let the platform fall back to its files dir.
+pub fn start<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    config: String,
+    home_dir: String,
+) -> Result<(), Error> {
+    mobile_start(app, config, home_dir)
+}
+
+/// Stop the platform VPN.
+pub fn stop<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<(), Error> {
+    mobile_stop(app)
+}
+
+/// Current platform VPN state.
+pub fn status<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<VpnStatus, Error> {
+    mobile_status(app)
 }
 
 /// Frontend command surface: runs the VPN with the given Mihomo config.
 #[tauri::command]
 async fn start_vpn<R: Runtime>(app: tauri::AppHandle<R>, config: String) -> Result<(), String> {
-    mobile_start(&app, config).map_err(|error| error.to_string())
+    // The JS surface does not choose a home dir: the platform default is correct
+    // for a direct invocation, while the Rust shell passes its data dir.
+    start(&app, config, String::new()).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 async fn stop_vpn<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
-    mobile_stop(&app).map_err(|error| error.to_string())
+    stop(&app).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 async fn vpn_status<R: Runtime>(app: tauri::AppHandle<R>) -> Result<VpnStatus, String> {
-    mobile_status(&app).map_err(|error| error.to_string())
+    status(&app).map_err(|error| error.to_string())
 }
 
 #[cfg(target_os = "android")]
 struct VpnHandle<R: Runtime>(PluginHandle<R>);
 
 #[cfg(target_os = "android")]
-fn mobile_start<R: Runtime>(app: &tauri::AppHandle<R>, config: String) -> Result<(), Error> {
+fn mobile_start<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    config: String,
+    home_dir: String,
+) -> Result<(), Error> {
     use tauri::Manager;
     let handle = app.state::<VpnHandle<R>>();
-    handle
-        .0
-        .run_mobile_plugin::<Empty>("startVpn", StartArgs { config })?;
+    handle.0.run_mobile_plugin::<Empty>(
+        "startVpn",
+        StartArgs {
+            config,
+            home: home_dir,
+        },
+    )?;
     Ok(())
 }
 
@@ -99,11 +139,16 @@ fn mobile_status<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<VpnStatus, Err
     Ok(VpnStatus {
         running: status.running,
         platform: "android",
+        error: status.error,
     })
 }
 
 #[cfg(not(target_os = "android"))]
-fn mobile_start<R: Runtime>(_app: &tauri::AppHandle<R>, _config: String) -> Result<(), Error> {
+fn mobile_start<R: Runtime>(
+    _app: &tauri::AppHandle<R>,
+    _config: String,
+    _home_dir: String,
+) -> Result<(), Error> {
     Err(Error::NotMobile)
 }
 
@@ -121,6 +166,7 @@ fn mobile_status<R: Runtime>(_app: &tauri::AppHandle<R>) -> Result<VpnStatus, Er
         } else {
             "desktop"
         },
+        error: None,
     })
 }
 

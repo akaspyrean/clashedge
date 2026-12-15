@@ -16,6 +16,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWri
 
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
+#[cfg(windows)]
 const PIPE_BUSY_ERROR: Option<i32> = Some(231); // Win32 ERROR_PIPE_BUSY
 
 /// HTTP response returned by [`request`]. Header names are lowercase.
@@ -264,17 +265,25 @@ pub(crate) async fn request(
     read_response(&mut pipe, method).await
 }
 
+/// Non-Windows: the controller is a loopback TCP HTTP endpoint. Reuse the
+/// same HTTP/1.1 codec; only the byte stream differs from the Windows pipe.
 #[cfg(not(windows))]
 pub(crate) async fn request(
-    _pipe_name: &str,
-    _method: &str,
-    _path: &str,
-    _headers: &[(String, String)],
-    _body: &[u8],
+    addr: &str,
+    method: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: &[u8],
 ) -> Result<PipeHttpResponse, PipeHttpError> {
-    Err(PipeHttpError::InvalidRequest(
-        "named-pipe HTTP is only available on Windows",
-    ))
+    let request = encode_request(method, path, headers, body)?;
+    let addr = addr
+        .trim_start_matches("http://")
+        .trim_start_matches("https://")
+        .trim_end_matches('/');
+    let mut stream = tokio::net::TcpStream::connect(addr).await?;
+    stream.write_all(&request).await?;
+    stream.flush().await?;
+    read_response(&mut stream, method).await
 }
 
 #[cfg(windows)]
