@@ -1,15 +1,15 @@
 // src-tauri/src/mobile_vpn.rs
-//! Android VPN runtime bridge.
+//! Mobile VPN runtime bridge (Android `VpnService`, iOS Network Extension).
 //!
-//! Android has no external mihomo process: the `VpnService` owns the TUN fd
-//! and the embedded Mihomo AAR runs inside it. This module maps the existing
-//! core command surface onto that service so the shared UI keeps one
-//! start/stop/status contract on every platform.
+//! Mobile platforms have no external mihomo process: the tunnel service owns
+//! the TUN fd (Android) or packet flow (iOS) and the embedded Mihomo core runs
+//! inside it. This module maps the existing core command surface onto that
+//! service so the shared UI keeps one start/stop/status contract everywhere.
 //!
-//! Everything here is Android-only; desktop builds keep the process-based
+//! Everything here is mobile-only; desktop builds keep the process-based
 //! [`crate::core::manager::CoreManager`] path untouched.
 
-#![cfg(target_os = "android")]
+#![cfg(mobile)]
 
 use std::time::Duration;
 

@@ -18,7 +18,7 @@ mod config;
 mod core;
 mod geodata;
 mod i18n;
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 mod mobile_vpn;
 mod proxy;
 #[cfg(desktop)]
