@@ -508,7 +508,6 @@ impl CoreManager {
     ) -> Result<crate::core::node_health::NodeHealthSummary> {
         use crate::core::node_health::{NodeProbePoint, PROBE_ENDPOINTS};
 
-        let profile = self.config.read().general.profile.clone();
         let (first, second, third) = tokio::join!(
             self.controller
                 .test_proxy_latency(node.clone(), Some(PROBE_ENDPOINTS[0].to_string()),),
@@ -538,7 +537,7 @@ impl CoreManager {
                 delay_ms: probe_delay(third),
             },
         ];
-        self.node_health.record(&profile, &node, points)
+        self.node_health.record(&node, points)
     }
 
     /// 读取所有节点或给定节点的滚动健康摘要。
@@ -546,8 +545,7 @@ impl CoreManager {
         &self,
         names: Option<&[String]>,
     ) -> Vec<crate::core::node_health::NodeHealthSummary> {
-        let profile = self.config.read().general.profile.clone();
-        self.node_health.summaries(&profile, names)
+        self.node_health.summaries(names)
     }
 
     /// 智能调度建议：自适应检测间隔 + 更优候选节点（基于本地健康历史）。
@@ -556,8 +554,7 @@ impl CoreManager {
         node: String,
         candidates: Vec<String>,
     ) -> crate::core::node_health::ProbeAdvice {
-        let profile = self.config.read().general.profile.clone();
-        self.node_health.advice(&profile, &node, &candidates)
+        self.node_health.advice(&node, &candidates)
     }
 
     /// 获取活动连接（GET /connections）
