@@ -37,6 +37,7 @@ titlebar:
 dashboard:
   status_idle: "Core running · not carrying traffic yet"
   status_link_degraded: "Proxy chain degraded · automatic recovery in progress"
+  vpn_managed: "The main switch above manages the VPN tunnel (the system asks for permission the first time)."
   version_port: "{version} · mixed port {port}"
   tun_enabled: "TUN mode on (requires administrator rights)"
   tun_disabled: "TUN mode off"

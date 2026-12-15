@@ -113,7 +113,10 @@ const running = computed(() => core.status.running);
 
 // ---- 状态核心 ----
 const coreError = computed(() => (core.status.status ?? "").startsWith("error:"));
-const carrying = computed(() => config.systemProxy || config.tunEnabled);
+/** Android/iOS 由 VPN 通道承载流量；桌面端是系统代理 / TUN。 */
+const vpnSupported = computed(() => core.status.vpn_supported === true);
+const vpnRunning = computed(() => core.status.vpn_running === true);
+const carrying = computed(() => config.systemProxy || config.tunEnabled || vpnRunning.value);
 const coreState = computed<CoreState>(() => {
   if (core.starting) return "starting";
   if (coreError.value) return "error";
@@ -222,14 +225,15 @@ const sessionLine = computed(() =>
               @update:model-value="(v) => onModeChange(String(v))"
             />
           </div>
-          <div class="set-row">
+          <div v-if="!vpnSupported" class="set-row">
             <span class="set-label">{{ $t("dashboard.system_proxy") }}</span>
             <input type="checkbox" role="switch" class="ce-switch" :checked="config.systemProxy" :aria-label="$t('dashboard.system_proxy')" :disabled="systemProxy.busy.value" @change="onSystemProxyChange(($event.target as HTMLInputElement).checked)" />
           </div>
-          <div class="set-row">
+          <div v-if="!vpnSupported" class="set-row">
             <span class="set-label">{{ $t("dashboard.tun_mode") }}</span>
             <input type="checkbox" role="switch" class="ce-switch" :checked="config.tunEnabled" :aria-label="$t('dashboard.tun_mode')" :disabled="tun.busy.value" @change="onTunChange(($event.target as HTMLInputElement).checked)" />
           </div>
+          <p v-if="vpnSupported" class="vpn-hint">{{ $t("dashboard.vpn_managed") }}</p>
         </div>
 
         <!-- 自动更新状态 -->
@@ -442,6 +446,14 @@ const sessionLine = computed(() =>
   justify-content: space-between;
   gap: var(--ce-space-3);
   min-width: 0;
+}
+
+/* 移动端：系统代理/TUN 不适用，说明 VPN 由主开关管理。 */
+.vpn-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  font: var(--ce-type-caption);
+  color: var(--ce-text-secondary);
 }
 
 /* 代理模式只读展示当前模式（切换入口在代理页工具栏）。 */

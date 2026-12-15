@@ -13,6 +13,12 @@ export interface CoreStatus {
   version?: string | null;
   /** 进程在跑但链路是否真实可用的最近结论；旧后端可能不返回。 */
   link?: LinkHealth;
+  /** 本平台是否由 VPN 通道承载（Android/iOS）。 */
+  vpn_supported?: boolean;
+  /** VPN 隧道是否已建立并由内核服务。 */
+  vpn_running?: boolean;
+  /** 最近一次 VPN/内核启动失败原因。 */
+  vpn_error?: string | null;
   errorMessage?: string | null;
 }
 

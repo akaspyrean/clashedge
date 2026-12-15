@@ -128,14 +128,14 @@ describe("Dashboard 状态核心 / 模式 / 快捷切换", () => {
     { name: "GLOBAL", type: "Selector", now: "DIRECT", all: ["DIRECT"] },
   ];
 
-  function mockBackend(opts: { running: boolean; systemProxy?: boolean; tun?: boolean; link?: string; status?: string }) {
+  function mockBackend(opts: { running: boolean; systemProxy?: boolean; tun?: boolean; link?: string; status?: string; vpnSupported?: boolean; vpnRunning?: boolean }) {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "get_config") {
         const c = baseConfig({ "system-proxy": opts.systemProxy ?? false });
         c.tun.enable = opts.tun ?? false;
         return Promise.resolve(c);
       }
-      if (cmd === "get_status") return Promise.resolve({ running: opts.running, status: opts.status ?? (opts.running ? "running" : "stopped"), version: "v1.19.2", link: opts.link ?? "unknown" });
+      if (cmd === "get_status") return Promise.resolve({ running: opts.running, status: opts.status ?? (opts.running ? "running" : "stopped"), version: "v1.19.2", link: opts.link ?? "unknown", vpn_supported: opts.vpnSupported ?? false, vpn_running: opts.vpnRunning ?? false });
       if (cmd === "get_proxy_groups") return Promise.resolve(groups);
       return Promise.resolve(undefined);
     });
@@ -174,6 +174,13 @@ describe("Dashboard 状态核心 / 模式 / 快捷切换", () => {
     const w = await mountDashboard({ running: false, status: "starting" });
     expect(w.find(".ce-core").attributes("data-state")).toBe("starting");
     expect(w.find(".ce-core__button").attributes("disabled")).toBeDefined();
+  });
+
+  it("VPN 通道（Android/iOS）：隐藏系统代理与 TUN 开关，VPN 运行即已连接", async () => {
+    const w = await mountDashboard({ running: true, vpnSupported: true, vpnRunning: true });
+    expect(w.findAll(".set-row input[type=checkbox]")).toHaveLength(0);
+    expect(w.find(".vpn-hint").exists()).toBe(true);
+    expect(w.find('[role="status"]').text()).toBe("ui.core.running");
   });
 
   it("核心停止时主按钮启动核心；运行时停止核心", async () => {

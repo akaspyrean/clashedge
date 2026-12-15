@@ -18,6 +18,8 @@ mod config;
 mod core;
 mod geodata;
 mod i18n;
+#[cfg(target_os = "android")]
+mod mobile_vpn;
 mod proxy;
 #[cfg(desktop)]
 mod tray;
@@ -25,7 +27,9 @@ mod update;
 mod util;
 
 use crate::config::persistence::ConfigManager;
-use crate::core::manager::{CoreManager, CoreStatus};
+use crate::core::manager::CoreManager;
+#[cfg(desktop)]
+use crate::core::manager::CoreStatus;
 #[cfg(desktop)]
 use crate::tray::builder::build_tray;
 use crate::util::logging::init as init_logging;
@@ -35,7 +39,8 @@ use tauri::Manager;
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 use tracing::{error, info, warn};
 
-// Network route fingerprint in util/route_watch.rs
+// Network route fingerprint in util/route_watch.rs (desktop watchdog only).
+#[cfg(desktop)]
 use crate::util::route_watch::network_fingerprint;
 
 /// Tray handle type: real on desktop, never constructed on mobile.
@@ -197,87 +202,93 @@ pub fn run() {
 
             // Detect wake/resume gaps and effective route/DNS changes; Mihomo's
             // fake-IP cache and url-test group both need a fresh network probe.
-            let watchdog_app = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                let interval = std::time::Duration::from_secs(30);
-                let mut ticker = tokio::time::interval(interval);
-                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                let mut last_wall_check = std::time::SystemTime::now();
-                let mut previous = network_fingerprint().await;
-                // 局部恢复（清 fake-IP + 重测组）连续失败说明控制器可能已失联；
-                // 升级为一次整进程重启，但有冷却，避免网络抖动时反复重启。
-                let mut recovery_failures: u32 = 0;
-                let mut last_restart: Option<std::time::Instant> = None;
-                loop {
-                    ticker.tick().await;
-                    // 没有运行中的内核就没有可恢复的链路：跳过本轮指纹与
-                    // DNS 探测（空闲期零网络唤醒）。内核重新启动后重新取基线，
-                    // 避免拿旧指纹误判成一次网络切换。
-                    let serving = {
-                        let state = watchdog_app.state::<AppState>();
-                        state
-                            .core_manager
-                            .get()
-                            .map(|core| matches!(core.status(), CoreStatus::Running))
-                            .unwrap_or(false)
-                    };
-                    if !serving {
-                        previous = None;
-                        last_wall_check = std::time::SystemTime::now();
-                        continue;
-                    }
-                    let now = std::time::SystemTime::now();
-                    let resumed = now
-                        .duration_since(last_wall_check)
-                        .unwrap_or_default()
-                        > std::time::Duration::from_secs(90);
-                    last_wall_check = now;
-                    let current = network_fingerprint().await;
-                    let changed = previous.is_some() && current.is_some() && current != previous;
-                    if resumed || changed {
-                        let state = watchdog_app.state::<AppState>();
-                        if let Some(core) = state.core_manager.get() {
-                            if matches!(core.status(), CoreStatus::Running) {
-                                info!("Network watchdog detected resume/network change; refreshing fake-IP and auto selection");
-                                match core.recover_after_network_change().await {
-                                    Ok(()) => recovery_failures = 0,
-                                    Err(error) => {
-                                        recovery_failures += 1;
-                                        warn!(
-                                            "Network recovery probe failed ({} consecutive): {}",
-                                            recovery_failures, error
-                                        );
-                                        let cooldown_elapsed = last_restart
-                                            .map(|at| {
-                                                at.elapsed()
-                                                    >= std::time::Duration::from_secs(300)
-                                            })
-                                            .unwrap_or(true);
-                                        if recovery_failures >= 2 && cooldown_elapsed {
-                                            recovery_failures = 0;
-                                            last_restart = Some(std::time::Instant::now());
+            // Android has no child process to probe: the VpnService owns network
+            // recovery (see ClashVpnService), so this watchdog stays desktop-only.
+            #[cfg(desktop)]
+            {
+                let watchdog_app = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let interval = std::time::Duration::from_secs(30);
+                    let mut ticker = tokio::time::interval(interval);
+                    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                    let mut last_wall_check = std::time::SystemTime::now();
+                    let mut previous = network_fingerprint().await;
+                    // 局部恢复（清 fake-IP + 重测组）连续失败说明控制器可能已失联；
+                    // 升级为一次整进程重启，但有冷却，避免网络抖动时反复重启。
+                    let mut recovery_failures: u32 = 0;
+                    let mut last_restart: Option<std::time::Instant> = None;
+                    loop {
+                        ticker.tick().await;
+                        // 没有运行中的内核就没有可恢复的链路：跳过本轮指纹与
+                        // DNS 探测（空闲期零网络唤醒）。内核重新启动后重新取基线，
+                        // 避免拿旧指纹误判成一次网络切换。
+                        let serving = {
+                            let state = watchdog_app.state::<AppState>();
+                            state
+                                .core_manager
+                                .get()
+                                .map(|core| matches!(core.status(), CoreStatus::Running))
+                                .unwrap_or(false)
+                        };
+                        if !serving {
+                            previous = None;
+                            last_wall_check = std::time::SystemTime::now();
+                            continue;
+                        }
+                        let now = std::time::SystemTime::now();
+                        let resumed = now
+                            .duration_since(last_wall_check)
+                            .unwrap_or_default()
+                            > std::time::Duration::from_secs(90);
+                        last_wall_check = now;
+                        let current = network_fingerprint().await;
+                        let changed =
+                            previous.is_some() && current.is_some() && current != previous;
+                        if resumed || changed {
+                            let state = watchdog_app.state::<AppState>();
+                            if let Some(core) = state.core_manager.get() {
+                                if matches!(core.status(), CoreStatus::Running) {
+                                    info!("Network watchdog detected resume/network change; refreshing fake-IP and auto selection");
+                                    match core.recover_after_network_change().await {
+                                        Ok(()) => recovery_failures = 0,
+                                        Err(error) => {
+                                            recovery_failures += 1;
                                             warn!(
-                                                "Network recovery failed twice; restarting the core once"
+                                                "Network recovery probe failed ({} consecutive): {}",
+                                                recovery_failures, error
                                             );
-                                            if let Err(restart_error) = core.restart().await {
-                                                error!(
-                                                    "Core restart after network recovery failure failed: {}",
-                                                    restart_error
+                                            let cooldown_elapsed = last_restart
+                                                .map(|at| {
+                                                    at.elapsed()
+                                                        >= std::time::Duration::from_secs(300)
+                                                })
+                                                .unwrap_or(true);
+                                            if recovery_failures >= 2 && cooldown_elapsed {
+                                                recovery_failures = 0;
+                                                last_restart = Some(std::time::Instant::now());
+                                                warn!(
+                                                    "Network recovery failed twice; restarting the core once"
                                                 );
-                                            } else {
-                                                info!("Core restarted after network recovery failure");
+                                                if let Err(restart_error) = core.restart().await {
+                                                    error!(
+                                                        "Core restart after network recovery failure failed: {}",
+                                                        restart_error
+                                                    );
+                                                } else {
+                                                    info!("Core restarted after network recovery failure");
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                        if current.is_some() {
+                            previous = current;
+                        }
                     }
-                    if current.is_some() {
-                        previous = current;
-                    }
-                }
-            });
+                });
+            }
 
             // 创建系统托盘（内部会把 TrayIcon 存入 AppState.tray）
             #[cfg(desktop)]
@@ -310,6 +321,8 @@ pub fn run() {
             // （含 WebView2 自身的资源/IPC 回环请求）都会得到 ERR_CONNECTION_REFUSED。
             // 开机自启时系统刚登录、网络/磁盘可能未就绪，首次启动失败很常见——
             // 重试数次，避免开机后内核一直不跑。
+            // Android 上没有外部内核进程：由用户在主界面启动 VPN 服务。
+            #[cfg(desktop)]
             {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
@@ -464,6 +477,9 @@ pub fn run() {
             // 节点池整体失活（死亡率 ≥80% 或全部路由组生效节点死亡）时，触发与
             // 手动测速完全相同的自动恢复链（复用 10 分钟限流与用户开关约束）。
             // 巡检只读测速历史，自身零探测流量。
+            // Android 没有 CoreManager 子进程（VPN 服务持有内核），巡检无法判定，
+            // 链路健康由启动时的一次真实探测填充；不在此空转耗电。
+            #[cfg(desktop)]
             {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {

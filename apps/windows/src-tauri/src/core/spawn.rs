@@ -20,6 +20,7 @@ use tokio::process::{Child, Command};
 use tracing::{debug, info, warn};
 
 use crate::config::model::Config;
+#[cfg(windows)]
 use crate::core::controller::controller_pipe_name;
 use crate::util::error::{Error, Result};
 use crate::util::job::assign_child_to_job;
@@ -71,7 +72,13 @@ pub fn read_active_profile(data_dir: &Path, config: &Config) -> Option<String> {
 /// T12C 优化：内容哈希未变化时跳过磁盘写入（避免重复 I/O）。
 pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf, String)> {
     let profile = read_active_profile(data_dir, config);
+    // Windows uses a named pipe for the controller; Android/macOS/Linux have
+    // no named pipe, so the runtime config must not carry one (the loopback TCP
+    // `external-controller` from AppConfig is the only controller there).
+    #[cfg(windows)]
     let pipe = controller_pipe_name(&config.proxy.secret);
+    #[cfg(not(windows))]
+    let pipe = String::new();
     let runtime = app_build_runtime_config(config, profile.as_deref(), &pipe)
         .map_err(|e| Error::Other(format!("build runtime config: {}", e)))?;
     let yaml = serde_norway::to_string(&runtime)?;
