@@ -81,9 +81,18 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
                 .and_then(|value| clashedge_core::quota::parse_userinfo(&value))
         })
         .collect();
-    let weights =
-        clashedge_core::quota::allocation_weights(&quotas, clashedge_core::now_ms() / 1000);
-    let mut order: Vec<usize> = (0..contents.len()).collect();
+    let now_secs = clashedge_core::now_ms() / 1000;
+    let weights = clashedge_core::quota::allocation_weights(&quotas, now_secs);
+    let retained = clashedge_core::quota::usable_sources(&quotas, now_secs);
+    for (index, (name, _)) in contents.iter().enumerate() {
+        if !retained.contains(&index) {
+            info!(
+                "Subscription '{}' is exhausted or expired; excluded from the node pool",
+                name
+            );
+        }
+    }
+    let mut order = retained;
     order.sort_by(|a, b| {
         weights[*b]
             .partial_cmp(&weights[*a])
@@ -732,6 +741,68 @@ mod tests {
             proxies[0].get("name").and_then(|name| name.as_str()),
             Some("Healthy")
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn runtime_config_excludes_exhausted_subscriptions() {
+        let d = scratch("quota-exclude");
+        std::fs::create_dir_all(d.join("profiles")).unwrap();
+        std::fs::write(
+            d.join("profiles").join("a.yaml"),
+            "# subscription-userinfo: upload=0; download=100; total=100\nproxies:\n  - { name: Exhausted, type: ss, server: 1.1.1.1, port: 1111, cipher: aes-128-gcm, password: p }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("profiles").join("b.yaml"),
+            "# subscription-userinfo: upload=0; download=10; total=100\nproxies:\n  - { name: Healthy, type: ss, server: 2.2.2.2, port: 2222, cipher: aes-128-gcm, password: p }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("subscriptions.json"),
+            br#"{"version":1,"enabled":["a","b"]}"#,
+        )
+        .unwrap();
+
+        let (yaml, _) = runtime_config_yaml(&d, &Config::default()).unwrap();
+        let value: serde_norway::Value = serde_norway::from_str(&yaml).unwrap();
+        let names: Vec<&str> = value
+            .get("proxies")
+            .and_then(|value| value.as_sequence())
+            .unwrap()
+            .iter()
+            .filter_map(|proxy| proxy.get("name").and_then(|name| name.as_str()))
+            .collect();
+        assert_eq!(names, vec!["Healthy"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn runtime_config_skips_a_corrupt_subscription() {
+        let d = scratch("corrupt-sub");
+        std::fs::create_dir_all(d.join("profiles")).unwrap();
+        std::fs::write(d.join("profiles").join("bad.yaml"), "not a subscription").unwrap();
+        std::fs::write(
+            d.join("profiles").join("good.yaml"),
+            "proxies:\n  - { name: Good, type: ss, server: 1.1.1.1, port: 8388, cipher: aes-128-gcm, password: p }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("subscriptions.json"),
+            br#"{"version":1,"enabled":["bad","good"]}"#,
+        )
+        .unwrap();
+
+        let (yaml, _) = runtime_config_yaml(&d, &Config::default()).unwrap();
+        let value: serde_norway::Value = serde_norway::from_str(&yaml).unwrap();
+        let names: Vec<&str> = value
+            .get("proxies")
+            .and_then(|value| value.as_sequence())
+            .unwrap()
+            .iter()
+            .filter_map(|proxy| proxy.get("name").and_then(|name| name.as_str()))
+            .collect();
+        assert_eq!(names, vec!["Good"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 

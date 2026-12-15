@@ -1,64 +1,82 @@
-# ClashEdge 深度重构验收报告（阶段性）
+# ClashEdge 深度重构验收报告
 
-基线：`b11f35e`（tag `baseline/m0-b11f35e`）。持续清单见仓库根 `REFACTOR_TASKS.md`。
-本报告只记录**可复现的真实结果**；未验证事项明确标注，不用测试数量代替功能完成度。
+基线：`b11f35e`（tag `baseline/m0-b11f35e`）；V2 本轮基线 `92e9c28`
+（tag `baseline/v2-92e9c28`）。持续清单见仓库根 `REFACTOR_TASKS.md`。
+
+本报告只记录**可复现的真实结果**：命令、CI 运行或明确的外部阻塞。
+单元测试数量不代表功能完成度，模拟器/桌面构建也不代表真机可用。
 
 ## 实际完成的功能
 
 | 领域 | 结果 |
 | --- | --- |
-| 订阅解析 | `clashedge-core::subscription_payload` 成为唯一入口（分享链接 / Base64 / Clash YAML + 大小与复杂度上限）；FFI 与 JNI 共用 |
-| SSRF 判定 | 三份实现（Windows guards、security、validate）收敛为 `validate::is_globally_routable` 一份，补上 IPv4-mapped、`::/96`、`192.0.0.0/24` 等绕过防护 |
+| 订阅解析 | `clashedge-core::subscription_payload` 是唯一入口（分享链接 / Base64 / Clash YAML + 大小与复杂度上限）；FFI 与 JNI 共用；多订阅内容按字节去重只解析一次 |
+| SSRF 判定 | 三份实现收敛为 `validate::is_globally_routable` 一份，补上 IPv4-mapped、`::/96`、`192.0.0.0/24` 等绕过防护 |
 | 节点服务器校验 | Windows shell 委托共享核心，删除本地副本 |
-| Android 业务核心 | 订阅解析、节点映射、运行时配置生成全部经 JNI 委托 Rust 核心；删除 Kotlin 解析器与重复 golden 测试 |
-| 智能调度 | 原 dead code 的自适应检测间隔与更优节点建议接入 `ProbeAdvice` + Tauri 命令；健康历史模块从 0 测试到 3 测试 |
-| CI/CD | `upstream-check` + `mihomo-auto-update` 合并为 `upstream-update`；修复生成文档时间戳导致的 doc-check 必然漂移 |
-| 依赖精简 | 删除未使用的 `directories`、`tracing-subscriber`；迁移废弃的 `lucide-vue-next` → `@lucide/vue` |
-| iOS | 新增 `apps/ios` 源码脚手架（PacketTunnelProvider、MihomoBridge、AppGroup、entitlements）与 `clashedge_ffi_*` C ABI；Rust 核心/FFI 的 `aarch64-apple-ios` 编译通过，并新增 macOS `ios-core` CI 检查 |
-| 许可证 | 明确 Android/iOS 内嵌 mihomo 的 GPL-3.0 义务，标记为发布前必须确认的法律门禁 |
-| 隐私 | 源码全量扫描 sentry/analytics/telemetry 等关键字：0 命中；CSP 为 `default-src 'self'`、`connect-src 'self'`；Tauri capability 仅窗口所需权限 |
-| iOS C ABI | `clashedge-ffi` 导出 `clashedge_ffi_parse_subscription` / `clashedge_ffi_build_runtime_config` / `clashedge_ffi_free_string`，`aarch64-apple-ios` 编译通过 |
+| 统一节点池 | 多订阅合并、跨订阅节点指纹去重、健康历史按池节点共享、网络环境记忆 |
+| 运行时配置 | 单一生成器：场景独立 `lazy` url-test 组、流量配额权重排序、耗尽订阅排除、无 IPv6 路由时自适应关闭 |
+| Android 业务核心 | 订阅解析、节点映射、运行时配置生成全部经 JNI 委托 Rust 核心 |
+| 移动端 UI | Tauri Android 应用以 `shared/ui` 为唯一 UI，Compose UI 已删除 |
+| VPN 平台层 | Android `VpnService`（前台服务、分应用代理）、iOS PacketTunnel + NETunnelProviderManager 桥 |
+| iOS Mihomo | 与 Android 共用的 Go 核心经 C ABI 静态链接进 PacketTunnel 扩展；XCFramework 在 macOS CI 真实构建 |
+| 备份恢复 | 版本化备份（订阅文件 + 设置 + 启用集合）、导出/恢复命令、设置页入口、失败回滚 |
+| 配置事务 | 校验 → 磁盘优先持久化 → 运行时重写 → 热重载/重启 → 副作用同步 → 失败回滚；代理所有权 journal |
+| 智能调度 | 自适应探测间隔与建议接入 `ProbeAdvice`；页面按建议间隔探测当前节点；Mihomo 原生 url-test 负责组内优选 |
+| CI/CD | 上游版本解析合一；桌面双平台、Android、iOS、Mihomo AAR 均在 CI 真实构建 |
+| 依赖与体积 | 删除未使用依赖；前端 UI dist ≈976 KB → 425.6 KB（−56%） |
+| 许可证 | 已如实记录 mihomo GPL-3.0 的两种集成方式（Windows 独立进程 / Android、iOS 静态链接）；法律结论待维护者确认 |
 
 ## 已删除的重复实现
 
-- Android `SubscriptionParser` 的解析规则（全部 scheme、YAML、去重、保留名）→ Rust 核心
-- Android `RuntimeConfigGenerator` 的配置策略（组名、规则链、YAML 转义）→ Rust 核心
-- Kotlin `SubscriptionGoldenTest`、`RuntimeConfigGeneratorTest`（JVM 无法加载 Android 原生库；逻辑由 Rust 测试覆盖）
-- `security::is_globally_routable`、`guards::is_globally_routable{,_v4,_v6}`、`guards::parse_host_ip`、`guards::validate_node_server`
+- Android `SubscriptionParser` / `RuntimeConfigGenerator` 的解析与配置策略 → Rust 核心
+- `security::is_globally_routable`、`guards::is_globally_routable{,_v4,_v6}`、`guards::validate_node_server`
 - 两个重复的上游版本解析工作流
+- 旧单订阅主备切换（failover）状态机、命令、巡检分支、托盘标记与 UI（统一节点池后失效，净减约 1150 行）
+- `clashedge-contracts` / `clashedge-application` 两个 crate（并入 `clashedge-core`）
 
-## 重构前后量化对比（真实测量）
+## 重构前后量化对比（真实测量，同一台 Windows 机器）
 
-| 指标 | 基线 `b11f35e` | 当前 | 说明 |
-| --- | --- | --- | --- |
-| `clashedge-core` 测试 | 45 | 65（ffi）/ 64（jni） | 新增解析、SSRF、移动配置测试 |
-| Windows shell 测试 | 247 | 250 | 新增调度测试 |
-| UI 测试 | 189 | 189 | 无退化 |
-| SSRF 判定实现份数 | 3 | 1 | 且统一到更严格版本 |
-| 上游版本解析工作流 | 2 | 1 | |
-| `Cargo.lock` 行数 | 基线 | −195 行 | 删除未使用依赖 |
-| UI dist 体积 | ≈976 KB | ≈818 KB | −16.4%；只移除了未使用的 Element Plus 注册项。Element Plus 仍约 503 KB，未达 −30% 目标 |
+| 指标 | 基线 `b11f35e` | V2 基线 `92e9c28` | 当前 |
+| --- | ---: | ---: | ---: |
+| `clashedge-core` 测试 | 45 | - | 121 |
+| Windows shell 测试 | 247 | - | 273（+1 ignored） |
+| UI 测试 | 189 | - | 195 |
+| UI dist 体积 | ≈976 KB | - | 425.6 KB |
+| 订阅管线总耗时中位数 | - | 3041 µs | 3217 µs（P95 4588 → 4447 µs，噪声区间内） |
+
+管线对照的完整数据与复现方式见 `docs/benchmarks/V2_COMPARISON.md`。
+快捷模式、单机、合成输入，不作为发布性能承诺。
 
 ## 各平台真实验证结果
 
 | 平台 | 源码 | 编译 | 运行 |
 | --- | --- | --- | --- |
-| Windows | ✅ | ✅ `cargo test -p clash-edge` 全绿 | ✅ 单元/集成测试真实执行 |
-| Android | ✅ 核心迁移完成 | ⚠️ Rust 侧 `aarch64-linux-android` check 通过；Kotlin/Gradle 未在本机编译（无 JDK/SDK），由 CI 执行 | ❌ 未验证 |
-| iOS | ✅ 脚手架 | ✅ Rust 核心 `cargo check --target aarch64-apple-ios` 通过（本机交叉检查，CI 另有 macOS job）；Swift/Xcode 工程未编译 | ❌ 未验证 |
-| macOS / Linux | ✅ 同一 Tauri 工程 | ✅ CI `desktop-cross`：macos-latest 2m8s、ubuntu-latest 1m37s 通过（PR #188） | ❌ 未在真实设备运行 |
+| Windows | ✅ | ✅ 本地 `cargo test -p clash-edge` / clippy / fmt 全绿 | ⚠️ 仅单元/集成测试；GUI 与内核真实网络未在本轮启动 |
+| Android | ✅ | ✅ CI `android-tauri`：Tauri Android 工程 + APK/AAB（aarch64、armv7）真实构建（PR #224/#225/#226） | ❌ 未验证（无真机） |
+| iOS | ✅ | ✅ CI `ios-tauri`：Mihomo XCFramework 构建、PacketTunnel 扩展注入、模拟器编译链接、`nm`/`otool` 校验（PR #224/#225/#226） | ❌ 未验证（模拟器不跑真实隧道；无设备/签名） |
+| macOS / Linux | ✅ | ✅ CI `desktop-cross`：macOS APP/DMG、Linux DEB/AppImage 真实构建 | ❌ 未在真实系统运行 |
 
 ## 构建及发布结果
 
-- 本地质量门：`scripts/ci/quality.ps1 -Fast` → **15 passed, 0 failed**（真实执行）。
-- 远程：PR #186 已创建，但后续提交未能推送（GitHub 认证在本机不可用），且 `main` 受 PR + 状态检查规则保护，不能直推。
-- 签名与发布：未执行（无签名凭据）。
+- 本地质量门：`cargo test`（core 121 / shell 273）、`clippy -D warnings`、`fmt --check`、
+  `pnpm typecheck`、`pnpm test`（195）、`pnpm run build` 全部通过。
+- 远程：PR #224（iOS + 五项能力）、#225（IPv6 自适应）、#226（删除旧 failover）
+  的 CI 全部通过并已合入 `main`。
+- 签名与发布：未执行（无签名凭据）；发布工作流已统一 pnpm / Rust 1.97.1 / Node 22
+  与平台矩阵，等待凭据。
 
 ## 尚未解决的真实外部阻塞
 
-1. GitHub 推送认证（本机 git 无法取得凭据）。
-2. Android 编译/真机验证需要 JDK 17 + Android SDK + NDK（本机无，CI 可做）。
-3. iOS 工程生成、签名与运行需要 macOS + Xcode + Apple 开发者账号。
-4. macOS / Linux 平台适配与验证需要对应设备/系统。
-5. 移动端 UI 统一需要 Android/iOS 真机功能验证后才能删除 Compose UI。
-6. 移动端 GPL-3.0 合规结论需要维护者/法务确认。
+1. Apple 开发者签名与 provisioning profile（iOS 真机/发布）。
+2. 五平台真机运行验收（Android/iOS/macOS/Linux/Windows 真实网络与 TUN）。
+3. 24 小时零人工干预、后台资源与功耗基线。
+4. 局域网代理共享需要第二台设备实测。
+5. mihomo（GPL-3.0）静态链接分发的合规结论需要维护者/法务确认。
+
+## 验收结论
+
+- **已达成**：单一 UI / 单一 Rust 业务核心 / 单一 Mihomo 实现；桌面、Android、
+  iOS（模拟器）与 Mihomo 核心的真实构建；备份恢复；配置事务与回滚；
+  性能对照；安全边界（SSRF、控制器密钥脱敏、代理所有权 journal）。
+- **未达成（外部阻塞）**：真机运行、签名发布、24 小时资源基线、
+  GPL 合规结论。以上不得以 CI 构建成功替代，故本报告不宣称最终验收完成。

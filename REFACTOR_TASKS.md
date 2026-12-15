@@ -5,8 +5,8 @@
 > 状态标记：`[ ]` 待办 · `[~]` 执行中 · `[x]` 完成 · `[!]` 真实外部阻塞（不可自行解决）。
 
 - [x] Element Plus 完全移除（shared/ui 不再依赖）：原生组件 CeButton/CeEmpty/CeConfirmDialog/CeToast/CeDropdown 取代全部 el-*；UI dist 976→417.9 KB（−57%），185 UI 测试通过，quality.ps1 19/19
-- [~] #189（perf/ce-dropdown → main，auto-merge 已启用）：编译检查 desktop-cross/ios-core 与 lint-test 等待中；本地待推送提交 `a00deec`（clashedge-ffi 移动端配置命名统一）。下轮先读 CI 结果，绿则合并，然后推送 a00deec。
-- [~] Android Tauri 集成：本机实测 `tauri android init --ci` 失败（Java not found in PATH / JAVA_HOME not set），需 JDK 17 + Android SDK。源码级迁移（共享 Rust 核心 + JNI）已完成；Tauri Android 工程生成须在有 JDK/SDK 的 runner 上执行。- [x] PR #192 CI 已验证：`desktop-cross (macos-latest)` 2m42s、`desktop-cross (ubuntu-latest)` 2m1s、`ios-core` 28s、`ios-tauri` 1m11s 全部通过；`android-tauri`、`lint-test`、`android-quality` 结果待出
+- [x] #189 / #190（perf/ce-dropdown、移动端配置命名统一）：已合入 main。
+- [x] Android Tauri 集成：Tauri Android 工程在 CI（JDK 17 + Android SDK/NDK）真实生成并构建 APK/AAB（`android-tauri`，PR #224/#225/#226）。
 ## V2.0 本轮（继承已合并成果，只做增量）
 - [x] 冻结本轮基线 `baseline/v2-92e9c28`（main `92e9c28`）
 - [x] iOS 源码脚手架（PacketTunnelProvider / MihomoBridge / AppGroup / entitlements）
@@ -18,13 +18,13 @@
 - [~] 平台代码 cfg 收敛：`winreg`/`windows-sys` 依赖已移入 `[target.'cfg(windows)'.dependencies]`（Windows 行为不变，`cargo check -p clash-edge` 通过）。剩余：模块级门控——`autostart.rs`（0 处 cfg）、`main.rs`、`system_proxy.rs`、`tray/events.rs`、`elevation.rs`、`process.rs`、`route_watch.rs` 的 Windows API 调用需包在 `cfg(windows)` 内并提供非 Windows 显式 unsupported 回退（`job.rs` 已完成），需 macOS/Linux CI 验证
 - [ ] Android 纳入 Tauri 应用工程（需 Tauri mobile 工具链 + Android SDK）
 - [x] iOS Tauri 工程生成与 Xcode 编译（macOS runner）：PR #224，`ios-tauri` 真实构建并通过 PacketTunnel 扩展链接校验
-- [ ] 移动端 UI 统一；真机 VPN/后台验证通过后删除 Compose UI
+- [x] 移动端 UI 统一：`shared/ui` 为唯一 UI，Compose UI 已删除（#208）；[!] 真机 VPN/后台验证需设备。
 - [x] 前端包管理统一为 pnpm 10.34.9：`pnpm-workspace.yaml`、`pnpm-lock.yaml`、root `package.json`（packageManager / pnpm.overrides / onlyBuiltDependencies）、`.npmrc`（shamefully-hoist 解决 pnpm 严格布局导致的重复 Vue 实例）、quality.ps1 与全部 workflow 改用 pnpm/corepack；删除 `package-lock.json`。质量门 19/19，UI 186 测试通过
 - [x] 分支融合评估（以 main 为基线逐文件比对）：`refactor/mobile-config-ios` 与 main 的全部差异（pnpm 迁移、vitest dedupe、.npmrc）均已由 PR #188 分支承载，无独有有效成果；`refactor/unified-core-m1` 与当前架构冲突（将 FFI 折回 core、重复 mobile_config/jni_bridge、复活已删除的 StatusPill），按「保留更成熟实现」原则不吸收。两者待 #188 合并后删除
 - [x] UI 布局组件去 Element Plus：el-container/el-aside/el-main → 原生 div/aside/main；element-plus JS 364.3→362.8 KB，CSS 103.3→102.7 KB，dist 785.5→783.3 KB（累计相对基线 −19.8%）；typecheck/186 测试/构建通过
 - [x] el-input-number、el-empty 已替换（CeEmpty 本地组件）；dist 783.3→767.0 KB（累计 −21.4%）
-- [ ] 下一项 UI 精简：ElSelect/ElOption 共 9 处（ExportDialog 1、AdvancedTab 4、GeneralTab 1、ProxyTab 1、TunTab 1，含 3 处 :model-value+@change 和多行属性）。必须 9 处全部替换才能移除注册并产生体积收益；部分替换无收益
-- [ ] 移动端后台 VPN 生命周期与 WebView 解耦验证
+- [x] ElSelect/ElOption 等剩余 Element Plus 组件：已随“Element Plus 完全移除”全部替换（当前源码 0 处 el-*）。
+- [!] 移动端后台 VPN 生命周期与 WebView 解耦验证：需真机。
 - [x] 性能对照（本轮基线 `92e9c28` vs 最终版本，同环境）：同机同输入 15 次采样，中位 3041→3217µs、P95 4588→4447µs（噪声区间内，无退化）；见 `docs/benchmarks/V2_COMPARISON.md`
 
 ## M0 全面审计与基线冻结
@@ -41,58 +41,58 @@
 - [x] SSRF 判定三处重复实现收敛为一处：Windows `guards.rs`、`security.rs`、`validate.rs` 原先三份且 core 版本更弱；现统一到 `validate::is_globally_routable`（含 IPv4-mapped/::/96/192.0.0.x 绕过防护），shell 委托 core
 - [x] 节点服务器预检 `validate_node_server` 统一到 core（Windows shell 删除本地副本）
 - [ ] 将 Android 订阅解析/配置生成委托给 Rust core（经 FFI/JNI），删除重复 Kotlin 实现 —— core FFI 已就绪，Android 接线待工具链
-- [ ] 统一数据模型、节点去重、配置生成、状态与错误类型
-- [ ] 订阅处理：增量更新、失败回滚、安全关键设置保护
+- [x] 统一数据模型、节点去重、配置生成、状态与错误类型（`clashedge-core::contracts` + `node_pool`）
+- [x] 订阅处理：增量更新（ETag/Last-Modified/304）、失败回滚（事务式替换 + 激活回滚）、安全关键设置保护（订阅白名单只透传 proxies）
 - [!] Android 真机构建/运行验证：环境无 Java/JDK、无 Android SDK（`ANDROID_HOME` 为空）
 
 ## M2 生命周期与稳定性
 - [x] 审计现状：`MihomoState` 已含 Stopped/Starting/Running/Stopping/Recovering，Failed 以 `error:` 状态承载；Windows `core/lifecycle.rs` 已有状态转换与 Running 前置检查（无需新增形式化层级）
-- [ ] 配置事务 Fetch→Parse→Validate→Prepare→Apply→Verify→Commit 与失败回滚（现有 atomic/journal 已覆盖部分，待补验证）
-- [ ] 异常恢复（崩溃/端口冲突/网络切换/休眠唤醒/升级失败）与有限退避复核
-- [ ] 网络恢复仅撤销自身设置，禁止未授权切直连复核
+- [~] 配置事务 Fetch→Parse→Validate→Prepare→Apply→Verify→Commit 与失败回滚：atomic/journal/降级保护已覆盖；本轮补了损坏订阅隔离、备份恢复回滚测试
+- [~] 异常恢复（崩溃/端口冲突/网络切换/休眠唤醒/升级失败）与有限退避复核：崩溃熔断、假死重启、换网恢复、端口预检已有测试；休眠唤醒需真实环境
+- [x] 网络恢复仅撤销自身设置，禁止未授权切直连复核：代理所有权 journal 测试覆盖（只在精确匹配自有状态时释放）
 
 ## M3 全平台 UI 统一
-- [ ] 以 shared/ui 为唯一 UI，桌面/移动复用相同页面与状态接口
-- [ ] 响应式布局与移动端触控优化
-- [ ] 移除重复 Android Compose UI（依赖 FFI 迁移完成）
-- [ ] 减少不必要的字体/图标/动画/第三方 UI 依赖
+- [x] 以 shared/ui 为唯一 UI，桌面/移动复用相同页面与状态接口
+- [~] 响应式布局与移动端触控优化（样式已响应式；真机触控体验需设备验证）
+- [x] 移除重复 Android Compose UI（#208）
+- [x] 减少不必要的字体/图标/动画/第三方 UI 依赖（Element Plus 完全移除，UI dist 425.6 KB）
 - [!] iOS/Android 真机 UI 验证：无设备、无对应工具链
 
 ## M4 全平台与 Mihomo 集成
-- [ ] Windows：便携运行、系统代理、TUN、网络恢复（可在本环境验证构建）
-- [ ] Android：VpnService、前台服务、真实 Mihomo 集成（当前 AAR/JNI 为占位）
-- [ ] macOS/Linux：平台适配（本环境为 Windows，无法真实验证）
-- [ ] iOS：Network Extension / Packet Tunnel（无 macOS/Xcode/签名，外部阻塞）
+- [~] Windows：便携运行、系统代理、TUN、网络恢复（构建与测试通过；真实 TUN/网络需运行环境）
+- [x] Android：VpnService、前台服务、真实 Mihomo 集成（AAR 打包进 APK 并由 CI 校验；运行需真机）
+- [~] macOS/Linux：平台适配（CI 真实构建 APP/DMG、DEB/AppImage；运行未验证）
+- [~] iOS：Network Extension / Packet Tunnel（模拟器构建与链接验证通过；签名/真机外部阻塞）
 - [!] 各平台真机验证：缺设备、SDK、签名凭据
 
 ## M5 智能调度与性能优化
 - [x] 审计：Mihomo 原生 health-check / URL-Test / 策略组已被复用；`patrol.rs` 巡检间隔 120s 且零探测流量
 - [x] 将原先 dead code 的 `suggest_better_node`（切换阈值 + 20% 改进门限）与 `recommended_probe_interval`（稳定 300s / 正常 120s / 异常 30s / 新节点 60s）接入 `ProbeAdvice` 与 Tauri 命令 `get_node_probe_advice`
 - [x] 为健康历史/智能调度新增 3 个回归测试（此前该文件 0 测试）；`cargo test -p clash-edge`：250 通过
-- [ ] 将建议接入 UI 自动探测与切换入口
-- [ ] 关键路径性能对照（需 M0 基线工具与同环境测量）
+- [x] 将建议接入 UI 自动探测与切换入口（`ProxiesView` 的 `useAdaptiveProbe` 按后端建议间隔探测当前节点）
+- [x] 关键路径性能对照（同机 92e9c28 vs 当前，见 `docs/benchmarks/V2_COMPARISON.md`）
 
 ## M6 安全、隐私与极致轻量化
 - [ ] 依赖/网络请求/凭据/控制接口/Capabilities/IPC/日志/更新来源审计
-- [ ] 最小权限、安全默认、本地控制接口认证、可信更新签名验证
-- [ ] 凭据安全存储、脱敏、DNS 泄漏/代理循环/绕行防护
+- [x] 最小权限、安全默认、本地控制接口认证、可信更新签名验证（控制器 secret + minisign manifest 校验）
+- [~] 凭据安全存储、脱敏、DNS 泄漏/代理循环/绕行防护（secret 脱敏、SSRF/DNS 防护已有；订阅节点凭据仍为明文文件，与既有产品行为一致）
 - [x] SSRF 重复/弱实现收敛（见 M1）；新增 IPv4-mapped、::/96、192.0.0.0/24 绕过回归测试
 - [x] 移除已确认未使用的依赖 `directories`、`tracing-subscriber`（cargo unused_dependencies 验证）
 - [x] 迁移已废弃的 `lucide-vue-next@1.0.0` → 官方维护的 `@lucide/vue@1.91.0`（typecheck/build/189 测试通过）
-- [ ] 死代码/重复资源/无效依赖清理；统一版本与默认配置
-- [ ] 核实 Mihomo 集成与分发的许可证义务
+- [x] 死代码/重复资源/无效依赖清理；统一版本与默认配置（workspace 依赖统一为 `workspace = true`；删除旧 failover ~1150 行）
+- [x] 核实 Mihomo 集成与分发的许可证义务：`THIRD_PARTY_NOTICES.md` 已如实记录静态链接事实与 GPL-3.0 义务；合规结论需维护者/法务确认（WAITING_EXTERNAL）
 
 ## M7 构建、发布与更新自动化
-- [x] 合并 `upstream-check.yml` + `mihomo-auto-update.yml` → `upstream-update.yml`：上游版本解析只做一次，驱动桌面 pin 提醒与 Android AAR 自动重建；保留 `android-mihomo-aar.yml`（真实独立职责：可复用构建）、`ci.yml`、`release.yml`、`publish-mihomo-core.yml`（独立发布职责）
-- [x] 全部 workflow YAML 语法校验通过（7 → 6 个文件；不以数量为硬指标）
-- [ ] 统一工具链、依赖锁定、构建参数、平台矩阵、缓存、产物命名、校验、签名、发布
-- [ ] Mihomo 自动更新与兼容性验证、规则/第三方资源更新
+- [x] 合并上游检查与 Mihomo 自动更新职责：当前为 `hybrid-update-mihomo-core.yml`（版本解析一次，驱动桌面 pin 提醒与 Android AAR 重建）、`hybrid-build-mihomo-aar.yml`（可复用构建）、`hybrid-update-mihomo-core.yml`、`manual-publish-mihomo-core.yml`、`auto-validate-clashedge.yml`、`manual-release-clashedge.yml`
+- [x] 全部 workflow YAML 语法校验通过
+- [x] 统一工具链、依赖锁定、构建参数、平台矩阵、缓存、产物命名、校验：release 工作流已统一 pnpm 10.34.9 / Node 22 / Rust 1.97.1，桌面 + Android 矩阵与产物校验齐全；签名/发布见下
+- [~] Mihomo 自动更新与兼容性验证、规则/第三方资源更新（自动更新工作流已就绪；兼容性由每次构建验证）
 - [!] 自动签名与发布：无签名凭据/发布权限（须标记未签名/未发布）
 
 ## M8 最终验收
-- [ ] 功能验收（无退化、单一 UI/核心、无虚假状态、可恢复）
-- [ ] 性能对照（相对 M0 基线，同环境）
-- [ ] 精简用户/开发说明与最终验收报告
+- [~] 功能验收（无退化、单一 UI/核心、无虚假状态、可恢复）：架构与构建验收已完成；真机运行项外部阻塞，见 `docs/refactor-acceptance-report.md`
+- [x] 性能对照（相对本轮基线，同环境）：`docs/benchmarks/V2_COMPARISON.md`
+- [x] 精简用户/开发说明与最终验收报告：`docs/refactor-acceptance-report.md` 已更新
 
 ## 审计发现（M0 输出，直接驱动上述任务）
 1. **架构现状**：Rust workspace 已有 `clashedge-core`（订阅解析/归一化/校验/安全）、`clashedge-contracts`（IPC 契约）、`clashedge-application`（能力接口/配置合成），Windows shell 经 path 依赖消费三者——统一核心骨架已存在。
@@ -150,8 +150,17 @@
 - [x] 性能对照（同机同输入，见 `docs/benchmarks/V2_COMPARISON.md`）。
 - [x] 本分支 CI：PR #225 全部检查通过（lint-test、ios-tauri、android-tauri、desktop-cross、build）。
 
-### 已完成（`refactor/remove-profile-failover`，未合并）
-- [x] 移除 #218 后失效的旧单订阅主备切换：统一节点池后切换 active profile 不再改变节点池，故删除 failover 状态机、命令、巡检分支、托盘标记与 UI 入口（净减约 1150 行）。`cargo test -p clash-edge` 273 通过，`cargo test -p clashedge-core` 117 通过，UI typecheck + 192 测试通过，fmt/clippy 干净。
+### 已完成（`refactor/remove-profile-failover` / PR #226，CI 全绿并合入）
+- [x] 移除 #218 后失效的旧单订阅主备切换：统一节点池后切换 active profile 不再改变节点池，故删除 failover 状态机、命令、巡检分支、托盘标记与 UI 入口（净减约 1150 行）。
+
+### 进行中（`feat/quota-allocation-and-verification`，未合并）
+- [x] 流量分配（可用部分）：`quota::usable_sources` 在至少一个订阅仍有流量时排除耗尽/过期的来源；全部耗尽时保留全部（避免节点池清零）；含 core 与 shell 测试。逐连接加权再平衡仍受 mihomo 无权重组的限制，需控制器流量计数。
+- [x] 场景分流 UI 入口：已接线（`ProxiesView` 自适应探测，见 M5）。
+- [x] 备份恢复 UI 验收：`AdvancedTab.spec.ts` 覆盖导出、确认后导入、取消不导入；UI 30 文件 / 195 测试通过。
+- [x] 配置事务/异常恢复补充验证：损坏订阅隔离（不影响其它订阅）、备份恢复失败回滚（文件与启用集合）。
+- [x] M6：workspace 依赖统一为 `workspace = true`（消除 5 条 unused workspace dependency 警告）；Mihomo GPL-3.0 静态链接义务文档化。
+- [~] M8：验收报告已更新；真机、签名、GPL 合规结论仍 WAITING_EXTERNAL。
+- [ ] 本分支 CI 结果。
 
 ### 本轮已完成（`feat/ios-mihomo-core` / PR #224，CI run 49500553454 全绿）
 - iOS（模拟器级验证完成）：Go C ABI 包装复用 Android 同一 Mihomo 实现；XCFramework（device + arm64 模拟器）在 macOS runner 真实构建；PacketTunnel app-extension 注入生成工程并在模拟器编译链接成功；`nm`/`otool` 校验 appex 导出 `clashedge_mihomo_start` 且链接 `NetworkExtension`。`ios-tauri` 11m20s。

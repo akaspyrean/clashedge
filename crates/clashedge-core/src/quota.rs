@@ -121,6 +121,31 @@ pub fn allocation_weights(quotas: &[Option<TrafficQuota>], now_secs: u64) -> Vec
         .collect()
 }
 
+/// Indices of the subscriptions that may still carry traffic.
+///
+/// A source is dropped only when its quota proves it is exhausted or expired
+/// *and* at least one other source still has traffic. When every source is
+/// exhausted the full set is kept: an empty node pool would leave the user
+/// with no proxy at all, while mihomo can still use the last nodes until the
+/// provider refreshes the figures.
+pub fn usable_sources(quotas: &[Option<TrafficQuota>], now_secs: u64) -> Vec<usize> {
+    let usable: Vec<usize> = quotas
+        .iter()
+        .enumerate()
+        .filter(|(_, quota)| match quota {
+            Some(quota) => quota.total > 0 && !quota.is_expired(now_secs) && quota.remaining() > 0,
+            // No quota information is never a reason to disable a subscription.
+            None => true,
+        })
+        .map(|(index, _)| index)
+        .collect();
+    if usable.is_empty() {
+        (0..quotas.len()).collect()
+    } else {
+        usable
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,5 +237,46 @@ mod tests {
         assert_eq!(weights, vec![1.0, 1.0]);
         let all_unknown = allocation_weights(&[None, None], 0);
         assert_eq!(all_unknown, vec![1.0, 1.0]);
+    }
+
+    #[test]
+    fn exhausted_or_expired_sources_are_excluded_while_another_source_lives() {
+        let healthy = Some(TrafficQuota {
+            upload: 0,
+            download: 10,
+            total: 100,
+            expire: Some(1000),
+        });
+        let exhausted = Some(TrafficQuota {
+            upload: 60,
+            download: 40,
+            total: 100,
+            expire: Some(1000),
+        });
+        let expired = Some(TrafficQuota {
+            upload: 0,
+            download: 1,
+            total: 100,
+            expire: Some(50),
+        });
+        assert_eq!(
+            usable_sources(&[healthy, exhausted, expired, None], 100),
+            vec![0, 3]
+        );
+        // Expiry alone is enough even with traffic left.
+        assert_eq!(usable_sources(&[healthy, expired], 500), vec![0]);
+    }
+
+    #[test]
+    fn every_source_exhausted_keeps_the_set_instead_of_bricking_the_proxy() {
+        let exhausted = Some(TrafficQuota {
+            upload: 100,
+            download: 0,
+            total: 100,
+            expire: None,
+        });
+        assert_eq!(usable_sources(&[exhausted, exhausted], 0), vec![0, 1]);
+        // Empty input stays empty.
+        assert!(usable_sources(&[], 0).is_empty());
     }
 }

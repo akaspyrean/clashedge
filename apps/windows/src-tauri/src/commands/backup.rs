@@ -318,6 +318,42 @@ mod tests {
     }
 
     #[test]
+    fn rollback_restores_previous_profiles_and_enabled_set() {
+        let dir = scratch("rollback");
+        let profiles_dir = dir.join("profiles");
+        write_profile(&dir, "Old", "proxies: []\n");
+        crate::config::profile_state::set_enabled(&dir, "Old", "Old", true).unwrap();
+
+        // Simulate a restore that already swapped files and the enabled set.
+        let staging = stage_profiles(
+            &dir,
+            &[BackupProfile {
+                name: "New".to_string(),
+                content: "proxies: []\n".to_string(),
+            }],
+        )
+        .unwrap();
+        let previous = swap_profiles(&profiles_dir, &staging).unwrap();
+        let restored_enabled: BTreeSet<String> = ["New".to_string()].into_iter().collect();
+        crate::config::profile_state::replace_enabled(&dir, &restored_enabled).unwrap();
+        assert!(profiles_dir.join("New.yaml").exists());
+
+        // Applying the restored settings failed -> the files must come back.
+        let old_enabled: BTreeSet<String> = ["Old".to_string()].into_iter().collect();
+        rollback_profiles(&profiles_dir, &previous, &old_enabled, &dir);
+
+        assert!(profiles_dir.join("Old.yaml").exists());
+        assert!(!profiles_dir.join("New.yaml").exists());
+        assert_eq!(
+            crate::config::profile_state::enabled_profiles(&dir, "Old")
+                .into_iter()
+                .collect::<Vec<_>>(),
+            vec!["Old".to_string()]
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn staged_names_are_sanitized_again_by_the_shell() {
         let dir = scratch("names");
         let staging = stage_profiles(
