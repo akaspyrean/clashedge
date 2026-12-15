@@ -715,6 +715,9 @@ jobs:
             "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign --ks keystore.jks --ks-pass env:ANDROID_STORE_PASSWORD \
               --ks-key-alias "$ANDROID_KEY_ALIAS" --key-pass env:ANDROID_KEY_PASSWORD \
               --out "$SIGNED" "$UNSIGNED"
+            # Drop the unsigned intermediate so later verify/upload globs see
+            # only signed artifacts.
+            rm -f "$UNSIGNED"
             echo "Signed APK: $SIGNED"
           done
           # AABs are JARs: sign them with jarsigner and the same keystore.
@@ -725,6 +728,7 @@ jobs:
             "$JAVA_HOME/bin/jarsigner" -keystore keystore.jks -storepass "$ANDROID_STORE_PASSWORD" \
               -keypass "$ANDROID_KEY_PASSWORD" -sigalg SHA256withRSA -digestalg SHA-256 \
               -signedjar "$SIGNED" "$UNSIGNED" "$ANDROID_KEY_ALIAS"
+            rm -f "$UNSIGNED"
             echo "Signed AAB: $SIGNED"
           done
 
