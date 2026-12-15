@@ -52,6 +52,7 @@ const outputs = {
     "values",
     "ce_tokens.xml",
   ),
+  nativeJson: resolve(root, "design", "generated", "native-tokens.json"),
 };
 
 // ---- flattening / lookup -------------------------------------------------
@@ -304,11 +305,33 @@ function generateAndroid(): string {
 `;
 }
 
+function generateNativeJson(): string {
+  const pick = (entries: [string, string][], key: string): string => {
+    const found = entries.find(([name]) => name === key);
+    if (!found) throw new Error(`design/tokens.json: missing semantic token "${key}"`);
+    return found[1];
+  };
+  const theme = (entries: [string, string][]) => ({
+    "page-background": pick(entries, "bg-page"),
+    surface: pick(entries, "bg-surface"),
+    "text-primary": pick(entries, "text-primary"),
+    accent: pick(entries, "accent-bg"),
+  });
+  const doc = {
+    $generated: "design/tokens.json via scripts/tokens/build.ts - do not edit",
+    brand: pick(lightEntries, "accent-bg"),
+    light: theme(lightEntries),
+    dark: theme(darkEntries),
+  };
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
 const generated: { path: string; content: string }[] = [
   { path: outputs.css, content: generateCss() },
   { path: outputs.ts, content: generateTs() },
   { path: outputs.rust, content: generateRust() },
   { path: outputs.android, content: generateAndroid() },
+  { path: outputs.nativeJson, content: generateNativeJson() },
 ];
 
 // ---- write or check ------------------------------------------------------

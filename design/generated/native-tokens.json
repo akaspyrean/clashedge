@@ -1,0 +1,16 @@
+{
+  "$generated": "design/tokens.json via scripts/tokens/build.ts - do not edit",
+  "brand": "#3568D4",
+  "light": {
+    "page-background": "#F5F6F8",
+    "surface": "#FFFFFF",
+    "text-primary": "#15171B",
+    "accent": "#3568D4"
+  },
+  "dark": {
+    "page-background": "#0F1115",
+    "surface": "#171A1F",
+    "text-primary": "#ECEEF1",
+    "accent": "#3568D4"
+  }
+}

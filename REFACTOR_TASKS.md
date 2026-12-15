@@ -150,16 +150,19 @@
 - [x] 性能对照（同机同输入，见 `docs/benchmarks/V2_COMPARISON.md`）。
 - [x] 本分支 CI：PR #225 全部检查通过（lint-test、ios-tauri、android-tauri、desktop-cross、build）。
 
-### 进行中（`feat/design-tokens-v3`，未合并）
+### 已完成（`feat/design-tokens-v3` / PR #228，CI 全绿并合入）
 - [x] 品牌色 `#2465F0` → `#3568D4`（hover `#2C59BC`、press `#244BA3`；浅色 soft `#EDF2FC`、深色 soft `#1A2945`、深色 accent 文字 `#7099F5`、反色文字 `#FFFFFF`），全部定义在 Token 数据源。
 - [x] 三层 Token 架构：`primitive` → `semantic`（global/light/dark/native）→ `component`；生成器做引用完整性、循环引用、浅/深键一致性与 WCAG AA 对比度守卫。
-- [x] 单一生成器扩展为 4 个真实产物：`tokens.css`、`tokens.generated.ts`、`design_tokens.rs`、Android `ce_tokens.xml`；`--check` 覆盖全部。
+- [x] 单一生成器扩展为真实产物：`tokens.css`、`tokens.generated.ts`、`design_tokens.rs`、Android `ce_tokens.xml`；`--check` 覆盖全部。
 - [x] 原生窗口/标题栏主题：Rust 窗口初始底色与原生主题来自生成 Token；主题切换命令同步 `set_background_color` + `set_theme`。
 - [x] 托盘图标浅/深任务栏配色纳入 native Token。
 - [x] Element Plus 兼容 CSS 全部删除（`styles.css` 652→325 行，0 处 `--el-*`/`.el-*`）；`theme.ts` 不再维护 EP dark class。
 - [x] 共享 UI 组件继续只消费 `--ce-*`；UI dist 425.6 → 412.1 KB（基线 976 KB，−57.8%）。
 - [x] 文档：`docs/design-system.md` 升级 v3；历史 `AI_DEV_INSTRUCTIONS.md` 标注过时。
-- [~] 移动端启动背景：Android 通知品牌色已由 Token 生成；iOS 启动屏由 Tauri 模板生成，尚未接入 Token（需真机/生成工程验证）。
+- [x] 本分支 CI：PR #228 全部检查通过。
+
+### 进行中（`feat/mobile-design-tokens`，未合并）
+- [x] 移动端启动视觉接入 Token：生成器新增 `design/generated/native-tokens.json`；`scripts/tokens/apply-native.py` 在 CI 生成的工程上写入 iOS `LaunchBackground` colorset + storyboard 引用、Android `ce_launch_background`（values / values-night）与启动主题项；本地 fixture 验证幂等。
 - [ ] 本分支 CI。
 
 ### 已完成（`refactor/remove-profile-failover` / PR #226，CI 全绿并合入）
