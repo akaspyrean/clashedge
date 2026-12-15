@@ -14,7 +14,7 @@ import { useAction } from "@/composables/useAction";
 import { useConfirm } from "@/composables/useConfirm";
 import { usePolling } from "@/composables/usePolling";
 import { pollIntervalFor, useConnectionsStore } from "@/stores/connections";
-import { formatBytes } from "@/utils/format";
+import { formatBytes, splitRate } from "@/utils/format";
 
 const MAX_DISPLAY = 500;
 
@@ -26,6 +26,8 @@ const confirm = useConfirm();
 const chartRef = ref<InstanceType<typeof CeTrafficChart> | null>(null);
 const query = ref("");
 const connectionCount = computed(() => store.count);
+const downRate = computed(() => splitRate(store.rateDown[store.rateDown.length - 1] ?? 0));
+const upRate = computed(() => splitRate(store.rateUp[store.rateUp.length - 1] ?? 0));
 
 function toggleChartTable() {
   chartRef.value?.toggleTable();
@@ -82,6 +84,20 @@ async function onCloseAll() {
   <div class="page connections-page">
     <section class="ce-card overview" :aria-label="$t('connections.overview')">
       <div class="stats">
+        <div class="stat">
+          <span class="stat-label is-down">↓ {{ $t("connections.download_rate") }}</span>
+          <span class="stat-figures">
+            <span class="stat-value">{{ downRate[0] }}</span>
+            <span class="stat-unit">{{ downRate[1] }}</span>
+          </span>
+        </div>
+        <div class="stat">
+          <span class="stat-label is-up">↑ {{ $t("connections.upload_rate") }}</span>
+          <span class="stat-figures">
+            <span class="stat-value">{{ upRate[0] }}</span>
+            <span class="stat-unit">{{ upRate[1] }}</span>
+          </span>
+        </div>
         <div class="stat session">
           <button
             type="button"
@@ -198,6 +214,32 @@ async function onCloseAll() {
   color: var(--ce-text-tertiary);
   font: var(--ce-type-caption);
   white-space: nowrap;
+}
+
+.stat-label.is-down {
+  color: var(--ce-chart-down);
+}
+
+.stat-label.is-up {
+  color: var(--ce-chart-up);
+}
+
+.stat-figures {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ce-space-1);
+}
+
+.stat-value {
+  font: var(--ce-type-title-3);
+  font-variant-numeric: tabular-nums;
+  color: var(--ce-text-primary);
+  white-space: nowrap;
+}
+
+.stat-unit {
+  font: var(--ce-type-caption);
+  color: var(--ce-text-secondary);
 }
 
 /* 会话摘要按钮：可点击展开/收起数据表 */

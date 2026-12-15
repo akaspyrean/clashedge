@@ -7,7 +7,7 @@ import CeButton from "@/components/ui/CeButton.vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import CeSegmented from "@/components/ui/CeSegmented.vue";
-import CeTrafficChart from "@/components/ui/CeTrafficChart.vue";
+import CeSparkline from "@/components/ui/CeSparkline.vue";
 import CeStatusCore, { type CoreState } from "@/components/ui/CeStatusCore.vue";
 import { useAction } from "@/composables/useAction";
 import { usePolling } from "@/composables/usePolling";
@@ -16,7 +16,7 @@ import { useConfigStore } from "@/stores/config";
 import { pollIntervalFor, useConnectionsStore } from "@/stores/connections";
 import { useCoreStore } from "@/stores/core";
 import { useUpdateStatusStore } from "@/stores/updateStatus";
-import { formatBytes } from "@/utils/format";
+import { formatBytes, splitRate } from "@/utils/format";
 
 const { t } = useI18n();
 const core = useCoreStore();
@@ -164,6 +164,8 @@ const onTunChange = (val: boolean | string | number) => {
 };
 
 // ---- 实时流量 ----
+const downRate = computed(() => splitRate(connections.rateDown[connections.rateDown.length - 1] ?? 0));
+const upRate = computed(() => splitRate(connections.rateUp[connections.rateUp.length - 1] ?? 0));
 const sessionLine = computed(() =>
   t("dashboard.session", {
     down: formatBytes(connections.downloadTotal),
@@ -243,13 +245,25 @@ const sessionLine = computed(() =>
       <!-- 实时流量 -->
       <section class="ce-card traffic-card" :aria-label="$t('dashboard.traffic_title')">
         <div class="traffic-top">
+          <div class="rates">
+            <div class="rate">
+              <span class="rate-label is-down">↓ {{ $t("ui.chart.down") }}</span>
+              <span class="rate-value">{{ downRate[0] }}</span>
+              <span class="rate-unit">{{ downRate[1] }}</span>
+            </div>
+            <div class="rate">
+              <span class="rate-label is-up">↑ {{ $t("ui.chart.up") }}</span>
+              <span class="rate-value">{{ upRate[0] }}</span>
+              <span class="rate-unit">{{ upRate[1] }}</span>
+            </div>
+          </div>
           <p class="session-line">{{ sessionLine }}</p>
         </div>
-        <CeTrafficChart
+        <CeSparkline
+          class="traffic-spark"
           :down="connections.rateDown"
           :up="connections.rateUp"
-          :show-legend="false"
-          :show-table-toggle="false"
+          :label="$t('dashboard.traffic_chart_label')"
         />
       </section>
     </div>
@@ -448,6 +462,53 @@ const sessionLine = computed(() =>
   justify-content: space-between;
   gap: var(--ce-space-2) var(--ce-space-4);
   min-width: 0;
+}
+
+.rates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ce-space-2) var(--ce-space-6);
+}
+
+.rate {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ce-space-1);
+}
+
+.rate-label {
+  font: var(--ce-type-caption);
+}
+
+.rate-label.is-down {
+  color: var(--ce-chart-down);
+}
+
+.rate-label.is-up {
+  color: var(--ce-chart-up);
+}
+
+.rate-value {
+  font: var(--ce-type-body-strong);
+  color: var(--ce-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.rate-unit {
+  font: var(--ce-type-caption);
+  color: var(--ce-text-secondary);
+}
+
+/* 首页紧凑趋势图：右下角，与参考图一致；详细坐标轴在连接页。 */
+.traffic-spark {
+  margin-top: auto;
+  margin-left: auto;
+  width: min(100%, 380px);
+}
+
+.traffic-card :deep(.ce-spark) {
+  height: 80px;
 }
 
 .session-line {
