@@ -32,6 +32,23 @@ pub(super) fn redact_url(url: &str) -> String {
     crate::util::fetch::redact_url_for_log(url)
 }
 
+/// 两个订阅地址是否指向同一资源。
+///
+/// 使用完整 URL 语义比较：scheme/host 大小写与默认端口由解析器归一化，
+/// fragment 不参与请求因此忽略。但 path、query 与 userinfo 必须完全一致——
+/// 认证参数或 token 不同的订阅绝不合并。任一方无法解析时保守判定为不同。
+pub(super) fn same_subscription_url(a: &str, b: &str) -> bool {
+    fn normalized(raw: &str) -> Option<reqwest::Url> {
+        let mut url = reqwest::Url::parse(raw.trim()).ok()?;
+        url.set_fragment(None);
+        Some(url)
+    }
+    match (normalized(a), normalized(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
+}
+
 /// 只读取 profile 文件开头的一小段（头注释都在文件最前面）。
 /// `list_profiles` / 静默刷新不再把最大 10 MB 的订阅整个读进内存只为取一行 URL。
 pub(super) fn read_profile_head(path: &Path) -> String {
@@ -724,6 +741,30 @@ pub async fn auto_refresh_stale_subscriptions(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subscription_url_identity_ignores_only_request_irrelevant_parts() {
+        // Scheme/host case, default port and fragment do not change the request.
+        assert!(same_subscription_url(
+            "HTTPS://Example.COM:443/sub?token=a#frag",
+            "https://example.com/sub?token=a"
+        ));
+        // Auth material, path or query differences are distinct subscriptions.
+        assert!(!same_subscription_url(
+            "https://example.com/sub?token=a",
+            "https://example.com/sub?token=b"
+        ));
+        assert!(!same_subscription_url(
+            "https://user:one@example.com/sub",
+            "https://user:two@example.com/sub"
+        ));
+        assert!(!same_subscription_url(
+            "https://example.com/sub",
+            "https://example.com/other"
+        ));
+        // Unparseable input is never merged.
+        assert!(!same_subscription_url("not a url", "not a url"));
+    }
 
     #[test]
     fn etag_header_is_preserved_and_removed_from_subscription_body() {
