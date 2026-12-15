@@ -34,6 +34,10 @@ const MAX_CRASHES_IN_WINDOW: usize = 3;
 /// 稳定运行判定：进程连续运行超过该时长后崩溃，才清空窗口计数
 /// （避免把「长期正常服务后的一次偶发崩溃」也算进熔断窗口）
 const STABLE_RUN_DURATION: Duration = Duration::from_secs(300); // 5 分钟
+/// 熔断打开后的冷却时间：到期后做一次「半开」恢复探测。
+/// 熔断不是永久放弃——网络恢复、端口释放等外部条件可能已经变化；
+/// 但探测失败会重新累计并再次熔断，因此不会退化成无限快重试。
+const CIRCUIT_COOLDOWN: Duration = Duration::from_secs(600); // 10 分钟
 
 impl CoreManager {
     /// 把当前子进程 PID 同步到 AppState 缓存。
@@ -265,8 +269,8 @@ impl CoreManager {
                 if crashes_in_window >= MAX_CRASHES_IN_WINDOW {
                     error!(
                         "mihomo crashed {} times within {:?}; circuit breaker open, \
-                         auto-restart abandoned",
-                        crashes_in_window, CRASH_WINDOW
+                         probing again in {:?}",
+                        crashes_in_window, CRASH_WINDOW, CIRCUIT_COOLDOWN
                     );
                     if let Err(error) = crate::util::notify::send_once(
                         &app_handle,
@@ -276,14 +280,30 @@ impl CoreManager {
                     ) {
                         warn!("Could not show core recovery notification: {}", error);
                     }
-                    break;
+                    // 半开重试：冷却后清空崩溃窗口，只做一次探针式恢复。
+                    // 探测失败会重新累计并在阈值后再次熔断，形成有界的
+                    // 「熔断 → 冷却 → 探测」循环，而不是永久放弃或无限快重试。
+                    tokio::time::sleep(CIRCUIT_COOLDOWN).await;
+                    if !gen_valid(&gen_counter, generation) {
+                        break;
+                    }
+                    if user_stopped.load(std::sync::atomic::Ordering::SeqCst) {
+                        info!("User stopped core during circuit cooldown; not retrying");
+                        break;
+                    }
+                    crash_times
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .clear();
+                    info!("Circuit breaker half-open; attempting one recovery restart");
+                } else {
+                    let backoff = AUTO_RESTART_BACKOFF * (1u32 << (crashes_in_window - 1).min(4));
+                    warn!(
+                        "Auto-restarting mihomo (crash {}/{} within {:?}) after {:?}",
+                        crashes_in_window, MAX_CRASHES_IN_WINDOW, CRASH_WINDOW, backoff
+                    );
+                    tokio::time::sleep(backoff).await;
                 }
-                let backoff = AUTO_RESTART_BACKOFF * (1u32 << (crashes_in_window - 1).min(4));
-                warn!(
-                    "Auto-restarting mihomo (crash {}/{} within {:?}) after {:?}",
-                    crashes_in_window, MAX_CRASHES_IN_WINDOW, CRASH_WINDOW, backoff
-                );
-                tokio::time::sleep(backoff).await;
 
                 // 退避期间可能发生了用户操作（stop/start），重启前再校验
                 if !gen_valid(&gen_counter, generation) {
@@ -326,6 +346,12 @@ impl CoreManager {
                         break;
                     }
                 };
+                // 本次恢复尝试从现在起算稳定运行时间：若就绪探测失败，
+                // 下一次崩溃不能被误判为「稳定运行后的偶发崩溃」而清空熔断窗口。
+                *started_at
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                    Some(std::time::Instant::now());
                 match spawn::spawn_mihomo(&mihomo_path, &data_dir, &runtime_config) {
                     Ok(spawned) => {
                         let stdout_offset = spawned.stdout_offset;
