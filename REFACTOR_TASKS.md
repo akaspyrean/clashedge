@@ -116,3 +116,54 @@
 - M1：统一订阅解析入口 + FFI YAML 支持；SSRF 三处实现收敛为一处（安全增强）。
 - M6：删除未使用依赖、迁移废弃图标库；typecheck/build/测试全绿。
 - M1/Android、M2–M5、M7–M8：仍未完成，按下方清单继续推进；平台验证类项目受工具链限制标记外部阻塞。
+
+## 接续状态（2026-12-15）
+
+> 状态口径：TODO / IN_PROGRESS / WAITING_CI / WAITING_EXTERNAL / DONE。
+> 只记录真实证据；未实际构建或真机运行的项目不得标 DONE。
+
+### DONE（已合并且经 CI 验证）
+- #208 Android 以 Tauri 应用为发布端，删除 Compose。
+- #211 崩溃熔断半开重试。
+- #212 `get_status` 真实内核就绪 + 代理链路健康缓存。
+- #213 Android VPN 接线（VpnService、非 Windows TCP 控制器、换网恢复）。
+- #214 自适应节点探测调度。
+- #215 网络看门狗空闲零探测 + 恢复失败限频重启。
+- #216 内核假死重启。
+- #217 iOS VPN 桥 + 移动端统一命令路径（`ios-tauri`/`android-tauri` 均通过）。
+- #218 多订阅统一节点池与跨订阅节点去重。
+- #219 Android VPN 前台服务改为 `specialUse`。
+- #220 订阅地址去重。
+- #221 健康历史按统一节点池共享。
+
+### WAITING_CI
+- #222 网络环境记忆（路由摘要 + 巡检优先尝试历史节点）；CI 绿后合并。
+
+### TODO（核心能力）
+- 多订阅内容去重与解析结果复用（地址去重已完成；内容级缓存未做）。
+- 场景分流：现有 AI/影音/主出口组可独立选节点；按场景独立健康优选未做。
+- 订阅流量智能分配（依赖 userinfo 与调度权重）。
+- DNS / IPv4 / IPv6 自适应完善。
+- 分应用代理（Android VpnService allowed/disallowed apps + UI）。
+- 配置备份及恢复（订阅、设置、启用集合）。
+- 局域网代理共享：`allow-lan` + bind 地址已有 UI 与运行时支持，需实测验收。
+- 旧单订阅独占/主备切换逻辑在 #218 后仍未删除。
+
+### IN_PROGRESS（iOS）
+已完成：
+- `crates/tauri-plugin-vpn/ios` Swift 包（`NETunnelProviderManager` 启停/状态）。
+- Rust `ios_plugin_binding!(init_plugin_vpn)` + `register_ios_plugin`。
+- `build.rs` `.ios_path("ios")`、iOS 目标 `tauri/wry` 依赖。
+- `ios-tauri` 在 macos-latest 上真实编译并通过。
+- `apps/ios/PacketTunnel` 从 `providerConfiguration` 读取 config/home。
+
+剩余：
+1. 向 `gen/apple/project.yml` 注入 PacketTunnel app-extension 目标（XcodeGen）。
+2. 构建 Mihomo iOS 静态库 / XCFramework（Go + cgo，macOS runner）。
+3. Swift 与 Mihomo 的真实链接与调用链。
+4. App Group / entitlements / 签名配置。
+
+### WAITING_EXTERNAL
+- Apple 开发者签名与 provisioning profile。
+- 五平台真机运行验收。
+- 24 小时零人工干预、后台资源与功耗基线测量。
