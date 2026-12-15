@@ -19,8 +19,14 @@ internal object MihomoBridge {
             null
         }
 
-    /** Returns null on success, otherwise an error message. */
-    fun start(config: String, tunFd: Int): String? {
+    /**
+     * Returns null on success, otherwise an error message.
+     *
+     * [homeDir] is the app-private writable directory the core uses for its
+     * geodata, cache and generated files; passing an empty string makes the core
+     * fall back to an unusable working directory.
+     */
+    fun start(config: String, tunFd: Int, homeDir: String): String? {
         val core = coreClass() ?: return "Mihomo core is not bundled in this build"
         return try {
             val method = core.getMethod(
@@ -29,7 +35,7 @@ internal object MihomoBridge {
                 Int::class.javaPrimitiveType,
                 String::class.java,
             )
-            val result = method.invoke(null, config, tunFd, "")
+            val result = method.invoke(null, config, tunFd, homeDir)
             if (result is String && result.isNotBlank()) result else null
         } catch (e: Throwable) {
             e.message ?: e.toString()
