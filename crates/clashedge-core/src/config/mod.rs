@@ -3,4 +3,6 @@
 pub mod constants;
 pub mod runtime_config;
 
-pub use runtime_config::{build_runtime_config, builtin_rule_sets, merge_rules};
+pub use runtime_config::{
+    build_runtime_config, build_runtime_config_with_proxies, builtin_rule_sets, merge_rules,
+};

@@ -188,6 +188,43 @@ impl AppController {
         crate::core::runtime::refresh_tray(app).await
     }
 
+    /// 启用/停用一个订阅，并让合并后的统一节点池立即生效。
+    ///
+    /// 代理列表发生变化，mihomo 的 REST 热重载对 proxy 定义不可靠：
+    /// 桌面端运行中直接重启内核，移动端重启 VPN 隧道；未运行时只重写
+    /// 运行时配置，下次启动生效。
+    pub async fn set_profile_enabled(
+        &self,
+        app: &AppHandle,
+        name: &str,
+        enabled: bool,
+    ) -> Result<()> {
+        let _tx = self.tx.lock().await;
+        let state = app.state::<crate::AppState>();
+        let data_dir = crate::util::paths::get_app_data_dir(app)?;
+        let active = state
+            .config_manager
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get_config()
+            .general
+            .profile;
+        crate::config::profile_state::set_enabled(&data_dir, &active, name, enabled)?;
+
+        #[cfg(mobile)]
+        crate::mobile_vpn::restart(app).await?;
+        #[cfg(not(mobile))]
+        if let Some(core) = state.core_manager.get() {
+            if core.is_running() {
+                core.restart().await?;
+            } else {
+                core.regen_runtime_config()?;
+            }
+        }
+
+        crate::core::runtime::refresh_tray(app).await
+    }
+
     /// 激活 Profile：校验名称合法且文件存在 → 持久化激活名 → 重新生成运行时配置 →
     /// 热重载运行中的核心 → 失败回滚。空内容的 Profile 不阻塞：build_runtime_config
     /// 会回退到内置模板。

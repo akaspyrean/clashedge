@@ -494,15 +494,26 @@ pub(crate) async fn activate_profile_locked(app: &AppHandle, name: &str) -> Resu
         return Err(Error::NotFound(format!("Profile '{}' not found", safe)));
     }
 
-    // 1. 持久化激活名（内存 + 原子落盘）
-    let old = {
+    // 1. 激活即启用（多订阅模型）：延续旧版本"当前订阅参与代理"的意图，
+    //    但不因此停用其他已启用订阅。内置 DIRECT 不是订阅，不写入启用集合。
+    let old = state
+        .config_manager
+        .lock()
+        .unwrap()
+        .get_config()
+        .general
+        .profile
+        .clone();
+    if !is_builtin {
+        crate::config::profile_state::set_enabled(&data_dir, &old, &safe, true)?;
+    }
+    // 持久化激活名（内存 + 原子落盘）
+    {
         let mut cfg_mgr = state.config_manager.lock().unwrap();
         let mut cfg = cfg_mgr.get_config();
-        let old = cfg.general.profile.clone();
         cfg.general.profile = safe.clone();
         cfg_mgr.set_config_unless_degraded(cfg)?;
-        old
-    };
+    }
 
     // 2. 整进程重启：Profile 切换会改变代理列表，mihomo REST 热重载对 proxy
     //    定义列表不可靠（返回 200 但节点可能未注入），改为重启保证生效。
