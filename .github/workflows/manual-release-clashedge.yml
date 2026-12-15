@@ -638,8 +638,9 @@ jobs:
         run: |
           set -e
           mkdir -p android-artifacts
-          shopt -s nullglob
-          for APK in apps/windows/src-tauri/gen/android/app/build/outputs/apk/release/*-unsigned.apk; do
+          # Gradle places split-per-ABI outputs under per-ABI directories, not
+          # directly under apk/release/, so locate them recursively.
+          while IFS= read -r APK; do
             base=$(basename "$APK")
             case "$base" in
               app-arm64-*) abi=arm64-v8a ;;
@@ -647,8 +648,8 @@ jobs:
               *) echo "unexpected APK: $base"; exit 1 ;;
             esac
             cp "$APK" "android-artifacts/ClashEdge-android-$VERSION-$abi-unsigned.apk"
-          done
-          for AAB in apps/windows/src-tauri/gen/android/app/build/outputs/bundle/release/*.aab; do
+          done < <(find apps/windows/src-tauri/gen/android/app/build/outputs/apk -type f -name '*-unsigned.apk' 2>/dev/null)
+          while IFS= read -r AAB; do
             base=$(basename "$AAB")
             case "$base" in
               app-arm64-*) abi=arm64-v8a ;;
@@ -656,7 +657,7 @@ jobs:
               *) echo "unexpected AAB: $base"; exit 1 ;;
             esac
             cp "$AAB" "android-artifacts/ClashEdge-android-$VERSION-$abi-unsigned.aab"
-          done
+          done < <(find apps/windows/src-tauri/gen/android/app/build/outputs/bundle -type f -name '*.aab' 2>/dev/null)
           ls -l android-artifacts
 
       - name: Upload the Tauri Android artifacts

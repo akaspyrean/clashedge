@@ -246,6 +246,9 @@ fn write_licenses(root: &Path, out: &Path) -> Result<()> {
 }
 
 fn scan_absolute_paths(repo_root: &Path, out: &Path) -> Result<Vec<String>> {
+    // CI passes `--root .`; without canonicalization the dev pattern would be
+    // "." and match every relative path in the package, failing release builds.
+    let repo_root = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
     let mut dev_patterns: Vec<String> = Vec::new();
     if let Ok(profile) = std::env::var("USERPROFILE") {
         if !profile.is_empty() {
@@ -325,4 +328,29 @@ fn walk_files(root: &Path) -> Result<Vec<PathBuf>> {
         }
     }
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn relative_root_is_not_treated_as_a_dev_path_pattern() {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("portable-scan-{}-{id}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("App/ClashEdge")).unwrap();
+        fs::write(
+            dir.join("App/ClashEdge/config.yaml"),
+            "port: 7890\nmode: rule\n",
+        )
+        .unwrap();
+        // `--root .` used to become the dev pattern "." and match every file.
+        let leaks = scan_absolute_paths(Path::new("."), &dir).unwrap();
+        assert!(leaks.is_empty(), "unexpected leaks: {leaks:?}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
