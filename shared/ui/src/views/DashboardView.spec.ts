@@ -128,14 +128,14 @@ describe("Dashboard 状态核心 / 模式 / 快捷切换", () => {
     { name: "GLOBAL", type: "Selector", now: "DIRECT", all: ["DIRECT"] },
   ];
 
-  function mockBackend(opts: { running: boolean; systemProxy?: boolean; tun?: boolean }) {
+  function mockBackend(opts: { running: boolean; systemProxy?: boolean; tun?: boolean; link?: string; status?: string }) {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "get_config") {
         const c = baseConfig({ "system-proxy": opts.systemProxy ?? false });
         c.tun.enable = opts.tun ?? false;
         return Promise.resolve(c);
       }
-      if (cmd === "get_status") return Promise.resolve({ running: opts.running, status: opts.running ? "running" : "stopped", version: "v1.19.2" });
+      if (cmd === "get_status") return Promise.resolve({ running: opts.running, status: opts.status ?? (opts.running ? "running" : "stopped"), version: "v1.19.2", link: opts.link ?? "unknown" });
       if (cmd === "get_proxy_groups") return Promise.resolve(groups);
       return Promise.resolve(undefined);
     });
@@ -161,6 +161,19 @@ describe("Dashboard 状态核心 / 模式 / 快捷切换", () => {
   it("核心运行但系统代理与 TUN 都关闭 → 如实说明尚未接管流量", async () => {
     const w = await mountDashboard({ running: true });
     expect(w.find('[role="status"]').text()).toBe("dashboard.status_idle");
+  });
+
+  it("核心与系统代理都开启但链路巡检判定失活 → 显示降级而不是已连接", async () => {
+    const w = await mountDashboard({ running: true, systemProxy: true, link: "degraded" });
+    const label = w.find('[role="status"]');
+    expect(label.text()).toBe("dashboard.status_link_degraded");
+    expect(label.classes()).toContain("is-warn");
+  });
+
+  it("后台自愈重启（running=false, status=starting）→ 仍显示启动中且按钮禁用", async () => {
+    const w = await mountDashboard({ running: false, status: "starting" });
+    expect(w.find(".ce-core").attributes("data-state")).toBe("starting");
+    expect(w.find(".ce-core__button").attributes("disabled")).toBeDefined();
   });
 
   it("核心停止时主按钮启动核心；运行时停止核心", async () => {
