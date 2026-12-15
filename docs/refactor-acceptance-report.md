@@ -102,8 +102,15 @@
 | 工作流 | YAML 解析通过；59 个 `run` 块 `bash -n` 通过 |
 | UI dist | 412 KB（与基线同量级，死规则删除无可测体积变化） |
 
+### 真实发行结果（run `49624450491`，最终 main `5d42276`）
+
+- Release：https://github.com/akaspyrean/clashedge/releases/tag/v0.1.6-beta.2 （Beta / 预发布）。
+- 13 个资产：Windows 便携 ZIP、Android 2 APK + 2 AAB（固定 Keystore 签名）、macOS DMG、Linux AppImage + DEB、iOS 未签名模拟器 app + 工程产物、`portable-manifest.json` + `.minisig`（客户端验签通过）、`SHA256SUMS`。
+- `SHA256SUMS` 覆盖 12 个最终产物；全部下载后本地逐项重算 SHA256，12/12 与清单一致。
+- 发布流水线暴露并修复的真实根因：栈上 1 MiB 哈希缓冲溢出、Maven 429 限流、`--root .` 误报可重定位失败、ABI 分包产物路径、签名后残留 `-unsigned` 中间产物。修复分别经 PR #237 / #238 / #239 验证合入。
+
 ### 本轮未验证（不得宣称通过）
 
-- GitHub Actions 实跑与 GitHub Release 产物：本机无 runner 与凭据，五平台发行覆盖为“工作流已接线”，非“实测发行”。
-- 冷启动/空闲内存/空闲 CPU/后台唤醒/节点恢复耗时/连接成功率/吞吐量/发行包体积/CI 耗时：无 24h 持续运行环境，未做前后实测。
-- 真机运行、Apple 签名、长期 Android Keystore 与更新密钥配置、GPL 静态链接合规结论：真实外部阻塞，状态不变。
+- 冷启动/空闲内存/空闲 CPU/后台唤醒/节点恢复耗时/连接成功率/吞吐量/发行包体积/CI 耗时前后对比：无 24h 持续运行环境，未做实测，不估算。
+- 真机运行、Apple 签名与设备 IPA、GPL 静态链接合规法律判断：真实外部阻塞，状态不变。
+- 无凭据降级路径（跳过更新签名 / Android 未签名发布）：代码已实现并经本地校验，但未在真实缺凭据环境实测。
