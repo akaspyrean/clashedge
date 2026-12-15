@@ -21,7 +21,6 @@ use crate::contracts::{
 };
 use async_trait::async_trait;
 
-/// 应用配置读写（config.yaml 层；T06.2 将默认值/校验/迁移迁入此层的实现）。
 #[async_trait]
 pub trait ConfigurationStore: Send + Sync {
     async fn load(&self) -> OperationResult<ApplicationConfig>;
@@ -29,7 +28,6 @@ pub trait ConfigurationStore: Send + Sync {
     async fn validate(&self, config: &ApplicationConfig) -> OperationResult<()>;
 }
 
-/// Profile（分组/订阅文件）读写与激活。
 #[async_trait]
 pub trait ProfileStore: Send + Sync {
     async fn list(&self) -> OperationResult<Vec<String>>;
@@ -39,7 +37,6 @@ pub trait ProfileStore: Send + Sync {
     async fn delete(&self, name: &str) -> OperationResult<()>;
 }
 
-/// Mihomo 生命周期（start/stop/restart/status）。
 #[async_trait]
 pub trait MihomoRuntime: Send + Sync {
     async fn start(&self) -> OperationResult<()>;
@@ -48,7 +45,6 @@ pub trait MihomoRuntime: Send + Sync {
     async fn status(&self) -> OperationResult<MihomoState>;
 }
 
-/// 平台网络接入：系统代理 / TUN / VPN 三个独立通道。
 #[async_trait]
 pub trait NetworkAccess: Send + Sync {
     async fn enable(&self, channel: NetworkChannel) -> OperationResult<()>;
@@ -62,29 +58,22 @@ pub trait ApplicationEventSink: Send + Sync {
     fn emit(&self, event: ApplicationEvent);
 }
 
-/// 网络变化监听（Wi-Fi↔蜂窝切换、系统代理被外部程序修改等）。
 #[async_trait]
 pub trait NetworkChangeMonitor: Send + Sync {
     async fn current_reachability(&self) -> OperationResult<bool>;
 }
 
-/// 平台通知（Toast / 通知中心）。
 #[async_trait]
 pub trait NotificationService: Send + Sync {
     async fn notify(&self, title: &str, body: &str) -> OperationResult<()>;
 }
 
-/// 平台路径（Data / Logs / Config）。同步方法，但结果仍是
-/// [`OperationResult`]：不支持的平台上返回 UnsupportedCapability，
-/// 绝不编造路径。
 pub trait PlatformPaths: Send + Sync {
     fn data_dir(&self) -> OperationResult<PathBuf>;
     fn logs_dir(&self) -> OperationResult<PathBuf>;
     fn config_dir(&self) -> OperationResult<PathBuf>;
 }
 
-/// 不支持任何平台能力的引用实现：每项均返回
-/// `platform.unsupported_capability`，从不伪造成功。
 pub struct UnsupportedPlatform;
 
 impl Default for UnsupportedPlatform {
@@ -165,9 +154,7 @@ impl NetworkAccess for UnsupportedPlatform {
 }
 
 impl ApplicationEventSink for UnsupportedPlatform {
-    fn emit(&self, _event: ApplicationEvent) {
-        // 无事件可发的平台：静默忽略（等价于“无订阅者”），不产生副作用。
-    }
+    fn emit(&self, _event: ApplicationEvent) {}
 }
 
 #[async_trait]
@@ -202,8 +189,6 @@ mod tests {
     use crate::contracts::error::ErrorCategory;
     use std::task::{Context, Poll};
 
-    /// std-only block_on（无 executor 依赖）：用于在测试中驱动 async trait 方法。
-    /// 使用 std 的 no-op waker，避免 unsafe（本 crate `forbid(unsafe_code)`）。
     fn block_on<F: std::future::Future>(fut: F) -> F::Output {
         let mut cx = Context::from_waker(std::task::Waker::noop());
         let mut fut = Box::pin(fut);
@@ -211,7 +196,6 @@ mod tests {
         loop {
             match fut.as_mut().poll(&mut cx) {
                 Poll::Ready(v) => return v,
-                // 本测试的未来都不会真正 pending（UnsupportedPlatform 立即返回）。
                 Poll::Pending => panic!("test future unexpectedly pending"),
             }
         }
@@ -231,8 +215,6 @@ mod tests {
         }
     }
 
-    /// 每个能力接口在 UnsupportedPlatform 上都返回明确的
-    /// UnsupportedCapability，绝不返回伪造的成功。
     #[test]
     fn unsupported_platform_never_fakes_success() {
         let p = UnsupportedPlatform::new();
@@ -266,7 +248,6 @@ mod tests {
         let p: &dyn PlatformPaths = &p;
         assert_unsupported(&p.data_dir(), "platform_paths");
 
-        // 事件发射是无副作用的 no-op（无订阅者语义），而非错误。
         let p = UnsupportedPlatform::new();
         let p: &dyn ApplicationEventSink = &p;
         p.emit(crate::contracts::ApplicationEvent::ConfigurationChanged { revision: 1 });

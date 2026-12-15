@@ -39,11 +39,6 @@ pub fn stdout_log_path(data_dir: &Path) -> PathBuf {
     data_dir.join("logs").join("mihomo-stdout.log")
 }
 
-// ---------------------------------------------------------------------------
-// runtime-config
-// ---------------------------------------------------------------------------
-
-/// 读取指定 Profile 的原始内容（名称经净化，防路径穿越）。
 pub fn read_profile(data_dir: &Path, name: &str) -> Option<String> {
     let name = name.trim();
     if name.is_empty() {
@@ -53,12 +48,8 @@ pub fn read_profile(data_dir: &Path, name: &str) -> Option<String> {
     std::fs::read_to_string(data_dir.join("profiles").join(format!("{}.yaml", safe))).ok()
 }
 
-/// 合并全部已启用订阅 → 统一节点池（跨订阅去重）→ 运行时 YAML。
-/// 返回 `(yaml, 内容 sha256 前 16 位)`；单个订阅损坏只跳过该订阅。
 pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, String)> {
     let enabled = crate::config::profile_state::enabled_profiles(data_dir, &config.general.profile);
-    // Read every enabled body first so byte-identical subscriptions are
-    // decoded once (parse_payloads) instead of once per profile.
     let mut contents: Vec<(String, String)> = Vec::new();
     for name in &enabled {
         match read_profile(data_dir, name) {
@@ -69,11 +60,6 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
     let parsed = clashedge_core::subscription_payload::parse_payloads(
         contents.iter().map(|(_, content)| content.as_str()),
     );
-    // Traffic-aware source order: when several subscriptions are enabled, the
-    // one with the most remaining quota owns duplicate display names and leads
-    // the pool. Expired/exhausted subscriptions go last instead of silently
-    // keeping priority. (Live per-connection rebalancing still needs the
-    // controller's traffic counters.)
     let quotas: Vec<Option<clashedge_core::quota::TrafficQuota>> = contents
         .iter()
         .map(|(_, content)| {
@@ -158,13 +144,9 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
     Ok((yaml, hash))
 }
 
-/// 生成并原子写入运行时配置，返回 `(路径, 内容 sha256 前 16 位)`。
-/// 哈希用于"配置无实质变化则跳过热重载"（审计 B8）。
-/// T12C 优化：内容哈希未变化时跳过磁盘写入（避免重复 I/O）。
 pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf, String)> {
     let (yaml, hash) = runtime_config_yaml(data_dir, config)?;
     let path = runtime_config_path(data_dir);
-    // T12C 优化：内容哈希未变化时跳过磁盘写入（避免重复 I/O）。
     if let Ok(existing) = std::fs::read_to_string(&path) {
         let existing_digest = Sha256::digest(existing.as_bytes());
         let existing_hash: String = existing_digest
@@ -198,7 +180,6 @@ pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf
 /// 否则写入一个只含占位规则的最小文件（保证内核能起来，签名更新器稍后补全）。
 pub fn ensure_rule_files(data_dir: &Path) {
     let rules_dir = data_dir.join("rules");
-    // 防御历史打包脚本 bug：若误写成普通文件，删掉后恢复为目录
     if rules_dir.is_file() {
         warn!("Data/rules is a file instead of a directory; removing to recreate directory");
         let _ = std::fs::remove_file(&rules_dir);
@@ -210,7 +191,6 @@ pub fn ensure_rule_files(data_dir: &Path) {
     let portable = crate::util::paths::portable_root()
         .map(|r| r.join("App").join("DefaultData").join("rules"))
         .filter(|p| p.is_dir());
-    // 候选 2：开发构建——从 exe 目录逐级向上找仓库 build/assets/staging/rules
     let dev = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(|p| p.to_path_buf()))
@@ -260,15 +240,6 @@ pub fn ensure_rule_files(data_dir: &Path) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// geodata兜底（GeoIP.dat / GeoSite.dat / Country.mmdb）
-// ---------------------------------------------------------------------------
-
-/// geodata 缺失时 mihomo 会现场联网下载 GeoSite.dat，网络慢 / 不通会拖过启动
-/// 超时，核心起不来（开发构建的全新数据目录实测踩中）。
-/// 启动前补齐缺失文件：便携包 `App/DefaultData`（与规则集同源布局）→ 开发构建
-/// 从 exe 目录向上找仓库 `build/assets/staging/geodata`。已存在的文件绝不覆盖
-/// （可能比随包副本新，例如已通过「地理数据」更新过）。
 pub fn ensure_geodata(data_dir: &Path) {
     const FILES: &[&str] = &["GeoIP.dat", "GeoSite.dat", "Country.mmdb"];
     let missing: Vec<&str> = FILES
@@ -280,9 +251,7 @@ pub fn ensure_geodata(data_dir: &Path) {
         return;
     }
 
-    // 候选 1：便携包 App/DefaultData。
     let portable = crate::util::paths::portable_root().map(|r| r.join("App").join("DefaultData"));
-    // 候选 2：开发构建——从 exe 目录逐级向上找仓库里的 staging geodata。
     let dev = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(|p| p.to_path_buf()))
@@ -325,10 +294,6 @@ pub fn ensure_geodata(data_dir: &Path) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// core-session.json（孤儿回收凭据）
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Serialize, Deserialize)]
 struct CoreSession {
     pid: u32,
@@ -359,14 +324,10 @@ fn record_session(data_dir: &Path, pid: u32, image: &Path) {
     }
 }
 
-/// 子进程确认退出后清除会话记录。
 pub fn clear_session(data_dir: &Path) {
     let _ = std::fs::remove_file(session_path(data_dir));
 }
 
-/// 回收上次会话遗留的孤儿 mihomo（应用被强杀/崩溃后内核仍在运行）。
-/// 只终止"PID 仍存在且映像路径确认为本应用 mihomo"的进程；其余情况只清记录。
-/// 返回是否终止了一个孤儿。
 pub fn reclaim_orphan(data_dir: &Path, mihomo_path: &Path) -> Result<bool> {
     let path = session_path(data_dir);
     let Ok(content) = std::fs::read_to_string(&path) else {
@@ -393,7 +354,6 @@ pub fn reclaim_orphan(data_dir: &Path, mihomo_path: &Path) -> Result<bool> {
             Ok(true)
         }
         Ok(false) => {
-            // 进程已消失（竞态）或未在期限内退出——清记录；端口预检会兜底判断。
             let _ = std::fs::remove_file(&path);
             Ok(false)
         }
@@ -415,9 +375,6 @@ fn rotate_if_large(path: &Path) {
     }
 }
 
-/// 运行中的内核持续追加写日志（`rotate_if_large` 只在启动时生效）。长时间运行 / debug 级别下
-/// 日志会无限增长，这里在不打断子进程的前提下裁剪：把当前内容备份为 `.old.log` 后原地截断。
-/// 子进程以追加模式持有句柄，截断后继续写到新的文件末尾。可能丢失复制与截断之间的几行。
 pub fn trim_running_logs(data_dir: &Path, max_bytes: u64) {
     for name in ["mihomo-stdout.log", "mihomo-stderr.log"] {
         let path = data_dir.join("logs").join(name);
@@ -437,8 +394,6 @@ pub fn trim_running_logs(data_dir: &Path, max_bytes: u64) {
     }
 }
 
-/// 追加方式打开日志并写一行会话分隔，返回 `(文件, 打开前长度)`。
-/// 追加而非 `File::create`：崩溃循环里不会覆盖第一次崩溃的现场。
 fn open_log_append(path: &Path, label: &str) -> Result<(std::fs::File, u64)> {
     use std::io::Write;
     rotate_if_large(path);
@@ -467,16 +422,12 @@ fn open_log_append(path: &Path, label: &str) -> Result<(std::fs::File, u64)> {
     Ok((file, offset_after_marker))
 }
 
-/// spawn 结果：子进程 + 本次会话在 stdout 日志中的起始偏移
-/// （端口冲突检测只读本会话新增的内容，避免历史会话的 bind 错误造成误报）。
 pub struct Spawned {
     pub child: Child,
     pub stdout_offset: u64,
 }
 
-/// 启动 mihomo：`-d <data_dir> -f <runtime_config>`，stdout/stderr 追加到日志文件。
 pub fn spawn_mihomo(mihomo_path: &Path, data_dir: &Path, runtime_config: &Path) -> Result<Spawned> {
-    // Central guard covers both initial start and supervisor-driven restarts.
     crate::core::integrity::verify_core_binary(mihomo_path, data_dir)?;
     let logs_dir = data_dir.join("logs");
     let _ = std::fs::create_dir_all(&logs_dir);
@@ -509,7 +460,6 @@ pub fn spawn_mihomo(mihomo_path: &Path, data_dir: &Path, runtime_config: &Path) 
     })
 }
 
-/// 读取 stdout 日志中 `offset` 之后新增的内容。
 pub fn read_log_since(data_dir: &Path, offset: u64) -> String {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut f) = std::fs::File::open(stdout_log_path(data_dir)) else {
@@ -523,14 +473,8 @@ pub fn read_log_since(data_dir: &Path, offset: u64) -> String {
     String::from_utf8_lossy(&buf).to_string()
 }
 
-// ---------------------------------------------------------------------------
-// preflight：端口预检
-// ---------------------------------------------------------------------------
-
-/// 预检结果
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Preflight {
-    /// TCP controller 端口被占用时改选的空闲地址（仅内存生效，见 lifecycle）。
     pub controller_override: Option<String>,
 }
 
@@ -557,8 +501,6 @@ fn try_bind(host: &str, port: u16) -> std::io::Result<()> {
     try_bind_tcp(host, port)
 }
 
-/// 确保 `host:port` 可绑定。被本应用遗留的 mihomo 占用时回收它后重试；
-/// 被其他进程占用时返回带进程名与 PID 的错误。
 fn ensure_bindable(
     label: &str,
     host: &str,
@@ -586,8 +528,6 @@ fn ensure_bindable(
             }
         }
         let hint = if ours {
-            // 本应用遗留的内核却无法终止：几乎总是权限问题——上次以管理员身份（TUN）运行，
-            // 本次以普通权限启动，无权结束它。
             "该进程是本应用遗留的内核，但当前权限无法结束它（上次可能以管理员身份运行）。请以管理员身份运行一次 ClashEdge，或在任务管理器中结束它。"
         } else {
             "请关闭该程序，或在设置中更换端口后重试。"

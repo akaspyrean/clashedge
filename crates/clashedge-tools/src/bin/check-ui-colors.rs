@@ -1,9 +1,3 @@
-//! Reject colour literals in the shared UI views/components.
-//!
-//! Views and components may only reference `--ce-*` design tokens, never hex or
-//! `rgb()/rgba()` literals: a literal bypasses the light/dark theme and breaks
-//! the single palette. Migrated from the colour check in `quality.ps1`.
-
 use anyhow::{bail, Result};
 use clashedge_tools::Args;
 use regex::Regex;

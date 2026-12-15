@@ -27,7 +27,6 @@ use crate::config::model::Config;
 use crate::proxy::system_proxy::SystemProxyConfig;
 use crate::util::error::{Error, Result};
 
-/// 用户发起的核心进程操作（见 [`AppController::core_op`]）。
 #[derive(Debug, Clone, Copy)]
 pub enum CoreOp {
     Start,
@@ -35,7 +34,6 @@ pub enum CoreOp {
     Reload,
 }
 
-/// 应用事务控制器：持有配置/运行态事务串行锁（tokio Mutex，可跨 `.await`）。
 pub struct AppController {
     /// 事务串行锁（原 `AppState.config_tx`，语义不变）。锁的是 `()`——
     /// 纯串行作用，不承载任何数据。所有改变 Config + Mihomo + Windows 的
@@ -58,9 +56,6 @@ impl AppController {
         }
     }
 
-    /// 应用代理模式：校验 → 持久化 → 同步运行时 → PATCH 运行中核心 → 失败回滚。
-    ///
-    /// 合法性校验在取事务锁之前完成（非法模式不占用事务锁，与原实现一致）。
     pub async fn apply_proxy_mode(&self, app: &AppHandle, mode: &str) -> Result<()> {
         crate::core::runtime::validate_proxy_mode(mode)?;
         let _tx = self.tx.lock().await;
@@ -68,13 +63,6 @@ impl AppController {
         crate::core::runtime::apply_proxy_mode_locked(app, mode).await
     }
 
-    /// 应用 TUN 开关：持久化 → 同步运行时 → PATCH 运行中核心 → 确认实际状态。
-    ///
-    /// 「确认实际结果」是本流程的核心：PATCH /configs 返回 200 不代表 mihomo
-    /// 真正接受并运行了目标 TUN 状态（可能静默跳过非法字段 / 内核未能建立网卡）。
-    /// PATCH 后会回读运行中核心的 `tun.enable`，与目标值比对。
-    ///
-    /// 权限预检（开启 TUN 需要管理员权限）在取事务锁之前完成，与原实现一致。
     pub async fn apply_tun(&self, app: &AppHandle, enable: bool) -> Result<()> {
         crate::core::runtime::validate_tun_permission(enable)?;
         let _tx = self.tx.lock().await;
@@ -127,8 +115,6 @@ impl AppController {
                 ));
             }
         }
-        // 降级模式下只允许"关闭"（不写配置的恢复路径由 *_unless_degraded 兜底），
-        // 开启会持久化默认配置覆盖损坏原文件。
         if enable {
             Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
         }
@@ -144,13 +130,9 @@ impl AppController {
     /// "Windows 代理仍指向已死的 127.0.0.1:7890" 的断网状态。反过来：即使
     /// 退系统代理失败，也不停止核心，用户至少保持可上网。
     pub async fn stop_core_and_sync_proxy(&self, app: &AppHandle) -> Result<()> {
-        // Keep proxy release and core stop under the same lock; no other
-        // enable operation can interleave and leave a dead Windows proxy.
         let _tx = self.tx.lock().await;
-        // Fail closed: do not stop the core when releasing the proxy fails.
         crate::core::runtime::apply_system_proxy_locked(app, false).await?;
 
-        // 2) 再停止核心。
         {
             let state = app.state::<crate::AppState>();
             let core_guard = state.core_manager.get();
@@ -159,14 +141,10 @@ impl AppController {
             }
         }
 
-        // apply_system_proxy(false) 末尾的 refresh_tray 发生在核心停止前，此刻
-        // 状态仍是 running；需在核心停止后再刷新一次托盘（运行态图标/代理组）。
         crate::core::runtime::refresh_tray(app).await?;
         Ok(())
     }
 
-    /// 用户发起的核心 启动 / 重启 / 重载：与配置事务共用事务锁，避免在某个配置事务
-    /// "已持久化、尚未应用 / 尚未回滚"的中间态插入进程操作（锁序固定为 tx → lifecycle）。
     pub async fn core_op(&self, app: &AppHandle, op: CoreOp) -> Result<()> {
         let _tx = self.tx.lock().await;
         {
@@ -181,15 +159,9 @@ impl AppController {
                 CoreOp::Reload => core.reload_config().await?,
             }
         }
-        // 托盘菜单（运行态图标 / 代理组子菜单）跟随刷新。
         crate::core::runtime::refresh_tray(app).await
     }
 
-    /// 启用/停用一个订阅，并让合并后的统一节点池立即生效。
-    ///
-    /// 代理列表发生变化，mihomo 的 REST 热重载对 proxy 定义不可靠：
-    /// 桌面端运行中直接重启内核，移动端重启 VPN 隧道；未运行时只重写
-    /// 运行时配置，下次启动生效。
     pub async fn set_profile_enabled(
         &self,
         app: &AppHandle,
@@ -222,9 +194,6 @@ impl AppController {
         crate::core::runtime::refresh_tray(app).await
     }
 
-    /// 激活 Profile：校验名称合法且文件存在 → 持久化激活名 → 重新生成运行时配置 →
-    /// 热重载运行中的核心 → 失败回滚。空内容的 Profile 不阻塞：build_runtime_config
-    /// 会回退到内置模板。
     pub async fn activate_profile(&self, app: &AppHandle, name: &str) -> Result<()> {
         let _tx = self.tx.lock().await;
         let state = app.state::<crate::AppState>();
@@ -232,8 +201,6 @@ impl AppController {
         crate::core::runtime::activate_profile_locked(app, name).await
     }
 
-    /// 用户在降级横幅里显式确认"覆盖损坏的配置文件"：持锁写盘并退出降级模式。
-    /// 原文件已在启动时备份为 `config.yaml.corrupt-*.bak`。
     pub async fn confirm_overwrite_corrupt_config(&self, app: &AppHandle) -> Result<()> {
         let _tx = self.tx.lock().await;
         let state = app.state::<crate::AppState>();
@@ -245,16 +212,10 @@ impl AppController {
         crate::core::runtime::refresh_tray(app).await
     }
 
-    /// 把"系统代理意图"落回关闭（崩溃自愈 / 启动恢复失败后，使配置与 Windows 实际状态一致）。
-    /// 不持事务锁：仅调用 `set_config_unless_degraded`（已内置降级保护），
-    /// 避免与 CoreSupervisor 持有 lifecycle 锁时的死锁（Supervisor: lifecycle → tx；正常路径: tx → lifecycle）。
     pub async fn disable_system_proxy_intent(&self, app: &AppHandle, reason: &str) {
         crate::core::runtime::mark_system_proxy_failed(app, reason).await;
     }
 
-    /// 整包配置事务：校验已完成，这里执行
-    /// 「持久化 → 应用运行时（含健康检查）→ Windows 副作用 → commit；
-    ///   任一步失败 → Config / runtime-config / Mihomo / Windows 全部回滚」。
     pub async fn update_config(&self, app: &AppHandle, new_config: Config) -> Result<()> {
         let _tx = self.tx.lock().await;
         let state = app.state::<crate::AppState>();
@@ -272,7 +233,6 @@ impl AppController {
         app: &AppHandle,
         patch: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<()> {
-        // 先拿全局配置事务锁，保证"读取最新配置"与"提交"之间没有其他事务插入。
         let _tx = self.tx.lock().await;
         let state = app.state::<crate::AppState>();
         let new_config = {
@@ -312,8 +272,6 @@ impl AppController {
         Ok(())
     }
 
-    /// 切换界面语言：持事务锁 + 降级守卫 + 持久化 + 刷新托盘文案。
-    /// 语言只影响应用级文案，不进入 runtime-config，因此无需重载核心。
     pub async fn set_locale(&self, app: &AppHandle, locale: String) -> Result<()> {
         if !crate::i18n::loader::supported_locales()
             .iter()
@@ -339,8 +297,6 @@ impl AppController {
         crate::core::runtime::refresh_tray(app).await
     }
 
-    /// 更新自定义 GeoIP / GeoSite 下载地址（空串 = 清除自定义源）。
-    /// 仅接受 http(s) URL；持事务锁 + 降级守卫。
     pub async fn set_geodata_urls(
         &self,
         app: &AppHandle,
@@ -378,7 +334,6 @@ impl AppController {
         Ok(())
     }
 
-    /// 删除 Profile 复合事务（前置存在性校验已由命令完成）。
     pub async fn delete_profile(
         &self,
         app: &AppHandle,
@@ -390,8 +345,6 @@ impl AppController {
         Ok(())
     }
 
-    /// 重命名 Profile 复合事务（前置校验已由命令完成）：rename 文件 →
-    /// 激活新名（持久化 config.profile + 重生成运行时 + 重启核心）→ 失败回滚。
     pub async fn rename_profile(
         &self,
         app: &AppHandle,
@@ -408,8 +361,6 @@ impl AppController {
         Ok(())
     }
 
-    /// 保存 Profile 内容复合事务（前置校验已由命令完成）：写入临时文件 →
-    /// 事务式替换正式文件 → 激活中的 Profile 立即生效（失败回滚 .bak 旧内容）。
     pub async fn update_profile_content(
         &self,
         app: &AppHandle,
@@ -422,8 +373,6 @@ impl AppController {
             .await
     }
 
-    /// 订阅更新提交复合事务（下载/校验/归一化已由调用方在锁外完成）：
-    /// 覆写临时文件 → 事务式替换正式文件 → 激活中的 Profile 热重载生效。
     pub async fn commit_subscription_update(
         &self,
         app: &AppHandle,
@@ -439,15 +388,11 @@ impl AppController {
         .await
     }
 
-    /// Update subscription header metadata without reloading the active Mihomo profile.
     pub async fn update_profile_metadata(&self, file_path: &Path, content: &str) -> Result<()> {
         let _tx = self.tx.lock().await;
         crate::commands::profiles::update_profile_metadata_locked(file_path, content)
     }
 
-    /// 设置订阅自定义 User-Agent 的轻量事务（审计 B7）：仅替换 profile 头注释元数据，
-    /// 不进入 mihomo 运行时配置，无需热重载。持事务锁串行化，避免与并发的
-    /// 订阅刷新/重命名互相覆盖文件。
     pub async fn set_profile_user_agent(
         &self,
         _app: &AppHandle,
@@ -467,7 +412,6 @@ impl AppController {
         state: &tauri::State<'_, crate::AppState>,
         mut new_config: Config,
     ) -> Result<()> {
-        // 1. 快照旧配置（回滚基准）
         let old = {
             state
                 .config_manager
@@ -481,7 +425,6 @@ impl AppController {
         // 仍指向已经无人监听的旧端口，会制造短暂断网。
         let proxy_transition = prepare_proxy_transition(app, &old, &new_config)?;
         if matches!(proxy_transition, ProxyTransition::OwnershipUnavailable) {
-            // 用户/其他软件已经接管：保留 Windows 状态，并取消新配置的自动接管意图。
             new_config.general.system_proxy = false;
         }
 
@@ -516,13 +459,9 @@ impl AppController {
             }
         }
 
-        // 3. 应用到运行时：重写 runtime-config.yaml + 热重载/重启运行中的核心。
-        //    reload 成功与否由真实运行状态健康检查决定，不以 HTTP 200 为准。
-        //    核心未运行时 reload_running_core 只重写文件，不会失败于此路径之外。
         if let Err(e) = reload_running_core(state).await {
             error!("Config change failed to apply ({}); rolling back", e);
 
-            // 4a. 回滚持久化 + 运行时（内存 + 磁盘恢复旧值，再拉回旧运行态）
             if let Err(rb) =
                 rollback_config_runtime_and_proxy(app, state, old, &proxy_transition).await
             {
@@ -596,14 +535,11 @@ impl AppController {
 
         let _ = Ok::<(), crate::util::error::Error>(());
 
-        // 同步 DoH 端点到 fetch 模块（供 SSRF 校验使用）。
         crate::core::runtime::sync_doh_endpoints(app);
         Ok(())
     }
 }
 
-/// 回滚持久化（内存 + 磁盘恢复旧值）并尽力把 Mihomo 运行时拉回旧配置。
-/// 持久化回滚失败 → Err；运行时恢复失败 → 记录后返回该错误（不掩盖原始错误）。
 async fn rollback_config_and_runtime(
     state: &tauri::State<'_, crate::AppState>,
     old: Config,
@@ -624,11 +560,8 @@ async fn rollback_config_and_runtime(
 
 #[derive(Debug, Clone)]
 enum ProxyTransition {
-    /// 本次配置变更不需要提前释放旧代理。
     None,
-    /// 已确认释放旧 ownership，Windows 当前应精确等于该用户基线。
     Released(SystemProxyConfig),
-    /// ownership 已由用户/其他软件拿走，或缺少可用凭据；不得重新接管。
     OwnershipUnavailable,
 }
 
@@ -654,8 +587,6 @@ fn prepare_proxy_transition(
     }
 }
 
-/// 配置/runtime 回滚后，仅凭本事务刚确认的用户基线重新接管旧端口。
-/// ownership 已丢失时把旧配置意图落回 false，绝不覆盖外部代理。
 async fn rollback_config_runtime_and_proxy(
     app: &AppHandle,
     state: &tauri::State<'_, crate::AppState>,
@@ -668,8 +599,6 @@ async fn rollback_config_runtime_and_proxy(
     let old_port = old.general.mixed_port;
     let old_proxy_intent = old.general.system_proxy;
 
-    // 收集所有回滚步骤的错误，避免某一步失败就提前返回导致
-    // 其余步骤（特别是系统代理 reacquire）永远不被执行。
     let mut errors: Vec<String> = Vec::new();
 
     if let Err(e) = rollback_config_and_runtime(state, old).await {
@@ -705,12 +634,6 @@ async fn rollback_config_runtime_and_proxy(
     }
 }
 
-/// 让 Windows 注册表与新配置的 system-proxy 意图一致。
-///
-/// - 新配置开启系统代理：先确保 Core Running 且 mixed-port 真实可连
-///   （不开死代理），再把注册表指向 `127.0.0.1:<新 mixed-port>` 并维护 journal；
-/// - 新配置关闭系统代理（import/reset 可能改变它）：把注册表还原为 journal /
-///   快照记录的用户原始代理状态（无则关闭），并清除 journal。
 async fn sync_windows_side_effects(
     app: &AppHandle,
     state: &tauri::State<'_, crate::AppState>,
@@ -728,8 +651,6 @@ async fn sync_windows_side_effects(
     let data_dir = crate::util::paths::get_app_data_dir(app)?;
 
     if cfg.general.system_proxy {
-        // 开启（或 mixed-port 变更后重新指向）：先保证核心真实服务新端口，
-        // 再通过统一 ownership helper 安全释放旧端口并接管新端口。
         crate::core::runtime::ensure_core_serving(app).await?;
         match transition {
             ProxyTransition::Released(expected_baseline) => {
@@ -755,8 +676,6 @@ async fn sync_windows_side_effects(
         );
         Ok(())
     } else {
-        // old=true 的关闭路径已在 runtime 切换前释放；old=false 时本来就未接管。
-        // 此处不再额外写注册表，避免把没有 ownership 的外部代理当作关闭目标。
         info!("Windows system proxy synced OFF per config intent");
         Ok(())
     }

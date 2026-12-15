@@ -17,7 +17,6 @@ vi.mock("@/api/proxy", () => ({
 import { useProxyStore } from "./proxy";
 import type { NodeHealthSummary } from "@/api/proxy";
 
-/** 构造健康摘要：延迟 ≤ 0 视为探测失败（不可用）。 */
 function healthSummary(node: string, delay: number): NodeHealthSummary {
   const available = delay > 0;
   return {
@@ -33,7 +32,6 @@ function healthSummary(node: string, delay: number): NodeHealthSummary {
   };
 }
 
-/** 让每个节点返回指定延迟（0 = 超时）。 */
 function mockDelays(delays: number[]) {
   testNodeHealth.mockImplementation(async (name: string) => {
     const i = Number(name.replace(/\D/g, "")) || 0;
@@ -99,7 +97,6 @@ describe("proxy store auto-recovery", () => {
     mockDelays([0, 0]);
     const store = useProxyStore();
     await expect(store.testNodes(["node0", "node1"])).resolves.toBeUndefined();
-    // 探测失败记为 null（失败），不是有效延迟
     expect(store.nodeDelays.node0).toBeNull();
     expect(store.nodeDelays.node1).toBeNull();
     expect(store.testingNodes).toBe(false);

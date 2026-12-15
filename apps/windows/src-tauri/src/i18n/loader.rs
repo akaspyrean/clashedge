@@ -1,16 +1,9 @@
-// src-tauri/src/i18n/loader.rs
-//! 国际化加载器：YAML 点分键查找（无 fluent 依赖）
-//! 单一来源：resources/i18n/*.yaml → 编译时嵌入 → 运行时扁平化为点分键表
-//! 后端（托盘菜单/通知）与前端（vue-i18n）共用同一套 YAML
-
 use once_cell::sync::Lazy;
 use std::collections::HashMap;
 
-/// 支持的语言列表
 const SUPPORTED_LOCALES: &[&str] = &["zh-CN", "en-US"];
 const DEFAULT_LOCALE: &str = "zh-CN";
 
-/// 编译时嵌入并扁平化的翻译表：locale -> { "tray.control_panel" -> "控制面板" }
 static RESOURCES: Lazy<HashMap<&'static str, HashMap<String, String>>> = Lazy::new(|| {
     let mut map: HashMap<&'static str, HashMap<String, String>> = HashMap::new();
     map.insert(
@@ -24,13 +17,10 @@ static RESOURCES: Lazy<HashMap<&'static str, HashMap<String, String>>> = Lazy::n
     map
 });
 
-/// 将嵌套 YAML 扁平化为 "a.b.c" 键到字符串值的映射
 fn flatten_yaml(yaml: &str) -> HashMap<String, String> {
     let mut out = HashMap::new();
     match serde_norway::from_str::<serde_norway::Value>(yaml) {
         Ok(value) => flatten_value(&value, "", &mut out),
-        // 解析失败（如同层重复键）会导致整张消息表为空、界面显示原始键名；
-        // 打日志便于定位，并由下方测试在 CI 阶段拦截。
         Err(err) => eprintln!("[i18n] failed to parse embedded yaml: {err}"),
     }
     out
@@ -52,7 +42,6 @@ fn flatten_value(value: &serde_norway::Value, prefix: &str, out: &mut HashMap<St
         serde_norway::Value::String(s) => {
             out.insert(prefix.to_string(), s.clone());
         }
-        // 数字/布尔等其他标量：转字符串
         serde_norway::Value::Number(n) => {
             out.insert(prefix.to_string(), n.to_string());
         }
@@ -63,7 +52,6 @@ fn flatten_value(value: &serde_norway::Value, prefix: &str, out: &mut HashMap<St
     }
 }
 
-/// 简单的占位符替换：`{version}` -> 参数值
 fn interpolate(template: &str, args: Option<&HashMap<String, String>>) -> String {
     let Some(args) = args else {
         return template.to_string();
@@ -75,13 +63,11 @@ fn interpolate(template: &str, args: Option<&HashMap<String, String>>) -> String
     result
 }
 
-/// 后端翻译对象（进程内通常持有一个，随语言切换重建）
 pub struct I18n {
     locale: String,
 }
 
 impl I18n {
-    /// 创建指定语言的翻译对象；不支持的语言回退到默认语言
     pub fn new(locale: &str) -> Self {
         let locale = if SUPPORTED_LOCALES.contains(&locale) {
             locale
@@ -93,13 +79,11 @@ impl I18n {
         }
     }
 
-    /// 翻译点分键，如 "tray.control_panel"
     pub fn t(&self, key: &str) -> String {
         format_message(&self.locale, key, None)
     }
 }
 
-/// 获取指定语言翻译表中的一条消息
 pub fn format_message(locale: &str, key: &str, args: Option<&HashMap<String, String>>) -> String {
     let table = RESOURCES
         .get(locale)
@@ -111,8 +95,6 @@ pub fn format_message(locale: &str, key: &str, args: Option<&HashMap<String, Str
     }
 }
 
-/// 获取指定语言的扁平化消息表（`"a.b.c" -> 消息`），供前端 vue-i18n 使用。
-/// 集中配置：前端与托盘菜单共用同一份 YAML 的同一份扁平化结果。
 pub fn messages_for_locale(locale: &str) -> HashMap<String, String> {
     RESOURCES
         .get(locale)
@@ -121,12 +103,10 @@ pub fn messages_for_locale(locale: &str) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-/// 获取支持的语言列表
 pub fn supported_locales() -> &'static [&'static str] {
     SUPPORTED_LOCALES
 }
 
-/// 获取默认语言
 pub fn default_locale() -> &'static str {
     DEFAULT_LOCALE
 }
@@ -151,7 +131,6 @@ mod tests {
                 "{locale} message table suspiciously small: {}",
                 table.len()
             );
-            // 抽查若干本轮改动过的键
             for key in [
                 "general.fpm_off",
                 "general.gdm_manual",

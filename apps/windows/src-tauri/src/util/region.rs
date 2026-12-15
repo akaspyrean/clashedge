@@ -1,50 +1,13 @@
-// src-tauri/src/util/region.rs
-//! 节点地区/国家识别（从节点名 / 备注推断所在地）
-//!
-//! 各家机场的节点命名习惯差异很大，本模块采用**多策略匹配**而非单一正则，
-//! 以便在不修改订阅内容的前提下尽量准确地给出地区：
-//!
-//! 1. **Emoji 国旗**：`🇭🇰`、`🇺🇸`、`🇯🇵` …（Unicode 区域指示符，最可靠）
-//! 2. **ISO 3166-1 alpha-2 前缀代码**：`HK-01`、`US_1`、`JP 2`、`SG.3`
-//! 3. **中文地区名前缀**：`香港-01`、`香港 01`、`香港节点`
-//! 4. **括号内的代码 / 机场三字码**：`日本(JP)`、`(HKG)`、`[NRT]`
-//! 5. **英文地区关键词**：`Hong Kong`、`Singapore`、`Los Angeles` …
-//! 6. **中文地区名 / 简称**：`香港`、`日本`、`港`、`日` …
-//! 7. **城市 / 机场代码表**：`LAX`、`NRT`、`东京`、`曼谷` …
-//!
-//! 匹配优先级严格按上述顺序（越靠前越可靠）；同一策略内优先长关键词，
-//! 避免 `US` 抢先于 `United States`、`IN` 抢先于 `India` 之类的误判。
-//!
-//! 设计约束：
-//! - **纯函数、无网络、无副作用**：仅依据名称文本推断，不访问任何外部服务。
-//! - **只认已知地区**：无法识别时返回 `None`，绝不猜测——避免把节点错标成
-//!   别的国家而误导用户选路。
-//! - **不修改节点名**：识别结果作为独立字段附加，不改写用户可见的 name。
-//! - **可扩展**：新增地区只需往 `resources/region/aliases.txt` 里加一行，无需改逻辑。
-
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// 单个地区的识别规则。
-///
-/// `aliases` 里的字符串全部按**小写**比较（英文不区分大小写）；
-/// 中文别名按原样匹配。同一别名不应出现在两个地区里（构建期由测试保证）。
 struct RegionRule {
-    /// 展示名（中文）
     display: &'static str,
-    /// 识别别名（英文小写 / 中文原样）
     aliases: &'static [&'static str],
 }
 
-// 地区识别表：唯一来源是 resources/region/aliases.txt（`展示名\t别名,...`，
-// 行顺序与别名顺序即匹配优先级），由 build.rs 生成 OUT_DIR/region_data.rs
-// 并在此 include!。新增地区=往 txt 里加一行，勿改生成代码。
 include!(concat!(env!("OUT_DIR"), "/region_data.rs"));
 
-/// Emoji 国旗 → ISO alpha-2 代码。
-///
-/// 由 Unicode 区域指示符（U+1F1E6..U+1F1FF）两两组合成国旗 emoji；
-/// 这里按码点反查 ISO alpha-2 代码。
 fn flag_to_code(flag: &str) -> Option<String> {
     let mut chars = flag.chars();
     let a = chars.next()?;
@@ -58,14 +21,12 @@ fn flag_to_code(flag: &str) -> Option<String> {
     if ia > 25 || ib > 25 {
         return None;
     }
-    // 区域指示符 A..Z 对应 ASCII 'A'..'Z'
     let ca = (b'A' + ia as u8) as char;
     let cb = (b'A' + ib as u8) as char;
     let mut buf = [0u8; 4];
     Some(ca.encode_utf8(&mut buf).to_string() + cb.encode_utf8(&mut buf))
 }
 
-/// ISO 3166-1 alpha-2 代码 → 展示名（覆盖国旗/前缀/括号场景的快速路径）。
 fn code_to_display(code: &str) -> Option<&'static str> {
     let upper = code.to_ascii_uppercase();
     REGION_TABLE
@@ -74,14 +35,10 @@ fn code_to_display(code: &str) -> Option<&'static str> {
         .map(|r| r.display)
 }
 
-/// ISO 3166-1 alpha-2 代码 → 中文展示名（GeoIP 回退路径使用）。
-///
-/// 未收录的代码返回 `None`，调用方可回退为原样显示代码（如 `AE`）。
 pub fn display_for_code(code: &str) -> Option<&'static str> {
     code_to_display(code)
 }
 
-/// 预编译的别名 → 展示名索引（小写英文 + 中文原样）。
 fn alias_index() -> &'static HashMap<&'static str, &'static str> {
     static INDEX: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     INDEX.get_or_init(|| {
@@ -95,16 +52,12 @@ fn alias_index() -> &'static HashMap<&'static str, &'static str> {
     })
 }
 
-/// 节点名 → 地区展示名。无法识别时返回 `None`。
-///
-/// 只做名称文本匹配，不访问网络、不查询任何第三方地理库。
 pub fn detect_region(node_name: &str) -> Option<&'static str> {
     let name = node_name.trim();
     if name.is_empty() {
         return None;
     }
 
-    // 1. Emoji 国旗（最可靠）
     static EMOJI_REGEX: OnceLock<regex::Regex> = OnceLock::new();
     let emoji_re = EMOJI_REGEX
         .get_or_init(|| regex::Regex::new(r"[\u{1F1E6}-\u{1F1FF}]{2}").expect("valid flag regex"));
@@ -116,7 +69,6 @@ pub fn detect_region(node_name: &str) -> Option<&'static str> {
         }
     }
 
-    // 2. 开头的前缀代码：HK-01 / HK_1 / HK 2 / HK.3
     static PREFIX_REGEX: OnceLock<regex::Regex> = OnceLock::new();
     let prefix_re = PREFIX_REGEX.get_or_init(|| {
         regex::Regex::new(r"^([A-Za-z]{2})(?:[-_. ]?\d)").expect("valid prefix regex")
@@ -132,7 +84,6 @@ pub fn detect_region(node_name: &str) -> Option<&'static str> {
         }
     }
 
-    // 3. 括号内的代码 / 机场三字码：日本(JP)、香港(HKG)、(NRT)
     static BRACKET_REGEX: OnceLock<regex::Regex> = OnceLock::new();
     let bracket_re = BRACKET_REGEX.get_or_init(|| {
         regex::Regex::new(r"[\(\[（【]\s*([A-Za-z]{2,3})\s*[\)\]）】]")
@@ -151,7 +102,6 @@ pub fn detect_region(node_name: &str) -> Option<&'static str> {
         }
     }
 
-    // 4. 关键词匹配（长关键词优先：别名表本身按「长 → 短」排列）
     let index = alias_index();
     let lower = name.to_lowercase();
     let mut best: Option<(usize, &'static str)> = None;
@@ -161,7 +111,6 @@ pub fn detect_region(node_name: &str) -> Option<&'static str> {
             .all(|c| c.is_ascii_alphabetic() || c.is_ascii_digit())
             && alias.len() <= 3
         {
-            // 纯 2-3 字母的短代码只在“独立词”位置才算，避免 "Premium" 命中 "in"
             if !contains_word(&lower, alias) {
                 continue;
             }
@@ -177,7 +126,6 @@ pub fn detect_region(node_name: &str) -> Option<&'static str> {
         return Some(display);
     }
 
-    // 5. 机场三字码（作为独立词出现）：LAX / NRT / HKG
     let mut airport_best: Option<(usize, &'static str)> = None;
     for (code, display) in AIRPORT_CODES.iter() {
         if contains_word(&lower, code) {
@@ -190,7 +138,6 @@ pub fn detect_region(node_name: &str) -> Option<&'static str> {
     airport_best.map(|(_, d)| d)
 }
 
-/// 机场三字码 → 展示名。
 fn airport_display(code: &str) -> Option<&'static str> {
     AIRPORT_CODES
         .iter()
@@ -198,7 +145,6 @@ fn airport_display(code: &str) -> Option<&'static str> {
         .map(|(_, d)| *d)
 }
 
-/// 判断 `needle` 是否作为独立词出现在 `haystack` 中（仅 ASCII 字母数字）。
 fn contains_word(haystack: &str, needle: &str) -> bool {
     if needle.is_empty() {
         return false;
@@ -310,7 +256,6 @@ mod tests {
         assert_eq!(detect_region("🇬🇧 x"), Some("英国"));
     }
 
-    /// GeoIP 回退：ISO 代码复用同一张地区表转成中文展示名。
     #[test]
     fn geoip_codes_map_to_display_names() {
         assert_eq!(display_for_code("US"), Some("美国"));

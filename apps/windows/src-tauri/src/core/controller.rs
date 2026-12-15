@@ -1,10 +1,3 @@
-// src-tauri/src/core/controller.rs
-//! 外部控制器 REST 客户端（ControllerClient）
-//!
-//! 常规 REST 调用经 Mihomo Windows named pipe 传输，pipe 名由共享配置中的
-//! per-install secret 派生；`/logs` 长连接仍由 logs 模块通过 loopback HTTP 获取。
-//! CoreManager 负责进程生命周期；manager/lifecycle/supervisor 通过此模块调用 API。
-
 use std::sync::Arc;
 
 use parking_lot::RwLock;
@@ -29,7 +22,6 @@ pub(crate) fn controller_pipe_name(secret: &str) -> String {
     format!(r"\\.\pipe\ClashEdge-Mihomo-Controller-{suffix}")
 }
 
-/// 会话覆盖优先、其次配置值的控制器地址。
 pub(crate) fn effective_controller_addr(
     config: &RwLock<Config>,
     controller_override: &RwLock<Option<String>>,
@@ -100,8 +92,6 @@ fn fuzzy_proxy_match<'a>(stale: &str, candidates: &[&'a str]) -> Option<&'a str>
         return None;
     }
     let name_len = wanted.chars().count();
-    // Short labels carry little identifying information; only allow an exact
-    // normalized match below six characters.
     let threshold = if name_len < 6 {
         0
     } else {
@@ -110,14 +100,9 @@ fn fuzzy_proxy_match<'a>(stale: &str, candidates: &[&'a str]) -> Option<&'a str>
     (best <= threshold).then_some(name)
 }
 
-/// 外部控制器 HTTP 客户端：只做 REST 调用，不持有进程状态。
 pub(crate) struct ControllerClient {
-    /// 共享配置（与 ConfigManager 同一 Arc，单一数据源）
     config: Arc<RwLock<Config>>,
-    /// 本次会话的控制器地址覆盖（配置端口被占用时改选的空闲端口）。
-    /// 只存在于运行期：绝不写回共享配置（共享配置会被任意设置保存落盘）。
     controller_override: Arc<RwLock<Option<String>>>,
-    /// Mihomo named-pipe controller HTTP client.
     api_client: PipeHttpClient,
 }
 
@@ -134,8 +119,6 @@ impl ControllerClient {
             }
             #[cfg(not(windows))]
             {
-                // Non-Windows has no named pipe: the transport connects to the
-                // loopback TCP controller instead.
                 effective_controller_addr(&client_config, &client_override)
             }
         });
@@ -146,17 +129,14 @@ impl ControllerClient {
         })
     }
 
-    /// 覆盖句柄（CoreManager / watcher 共享同一份）
     pub(crate) fn override_handle(&self) -> Arc<RwLock<Option<String>>> {
         self.controller_override.clone()
     }
 
-    /// 当前生效的控制器地址：会话覆盖优先，其次配置值。
     pub(crate) fn effective_addr(&self) -> String {
         effective_controller_addr(&self.config, &self.controller_override)
     }
 
-    /// 外部控制器基础地址（确保带 http://）
     fn api_base(&self) -> String {
         let addr = self.effective_addr();
         if addr.starts_with("http://") || addr.starts_with("https://") {
@@ -169,30 +149,22 @@ impl ControllerClient {
     pub(crate) fn api_headers(&self) -> Result<HeaderMap> {
         #[cfg(windows)]
         {
-            // Named-pipe requests are authorized by the Windows pipe ACL;
-            // Mihomo does not validate the HTTP secret on this transport, so
-            // do not send a misleading Bearer header.
             Ok(HeaderMap::new())
         }
         #[cfg(not(windows))]
         {
-            // Loopback TCP has no pipe ACL: Mihomo validates the shared secret.
             authorization_headers(&self.config.read().proxy.secret)
         }
     }
 
-    /// Named-pipe HTTP client shared by lifecycle, manager and supervisor probes.
     pub(crate) fn api_client(&self) -> &PipeHttpClient {
         &self.api_client
     }
 
-    /// 构造控制器 URL；路径段逐段 percent-encode（组名/节点名可含空格、`/`、非 ASCII）。
     pub(crate) fn api_url(&self, path: &[&str], query: Option<&[(&str, &str)]>) -> Result<Url> {
         api_url(&self.api_base(), path, query)
     }
 
-    /// 切换代理模式（PATCH /configs）——只作用于运行中的 mihomo；
-    /// 持久化 / 回滚由编排层（apply_proxy_mode）负责。
     pub(crate) async fn set_proxy_mode(&self, mode: String) -> Result<()> {
         let url = self.api_url(&["configs"], None)?;
         let resp = self
@@ -215,8 +187,6 @@ impl ControllerClient {
         }
     }
 
-    /// 运行中应用 TUN 开关（PATCH /configs {tun:{...}}）。
-    /// TUN 变更在 mihomo 中通常需要完整 tun 段；失败时调用方回退整进程重启。
     pub(crate) async fn apply_tun(&self, enable: bool) -> Result<()> {
         let tun = self.config.read().tun.clone();
         let patch = tun_patch_payload(&tun, enable)?;
@@ -295,9 +265,6 @@ impl ControllerClient {
 
         let json: serde_json::Value = resp.json().await?;
         let mut groups = Vec::new();
-        // 节点名 → 地区（仅在能识别时给出；识别不到就不出现在表里）。
-        // 地区由节点名推断（util::region），不依赖订阅内的额外字段，
-        // 因此对既有订阅同样生效。
         let mut regions: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
         if let Some(proxies) = json.get("proxies").and_then(|v| v.as_object()) {
@@ -307,7 +274,6 @@ impl ControllerClient {
                     .and_then(|t| t.as_str())
                     .unwrap_or("")
                     .to_string();
-                // 真实 mihomo 代理组类型（大小写不敏感，兼容小写旧写法）
                 if ["Selector", "URLTest", "Fallback", "LoadBalance", "Relay"]
                     .iter()
                     .any(|t| t.eq_ignore_ascii_case(&group_type))
@@ -340,7 +306,6 @@ impl ControllerClient {
                 }
             }
         }
-        // 顶层节点（不隶属于任何组）也一并标注，供直连/手动节点使用。
         if let Some(proxies) = json.get("proxies").and_then(|v| v.as_object()) {
             for (name, value) in proxies {
                 if regions.contains_key(name) {
@@ -363,7 +328,6 @@ impl ControllerClient {
                 }
             }
         }
-        // regions 附在每个 group 上（前端按节点名查），避免额外 IPC 往返。
         if !regions.is_empty() {
             let regions_json = serde_json::to_value(&regions).unwrap_or(serde_json::Value::Null);
             for g in groups.iter_mut() {
@@ -375,9 +339,6 @@ impl ControllerClient {
         Ok(groups)
     }
 
-    /// 获取 /proxies 原始 JSON（含 history / alive / now / all 全量字段）。
-    /// 与 `get_proxy_groups`（UI 裁剪版）不同，不裁剪任何字段——
-    /// 供节点池巡检（core::patrol）消费测速历史做失活判定。
     pub(crate) async fn get_proxies_raw(&self) -> Result<serde_json::Value> {
         let url = self.api_url(&["proxies"], None)?;
         let resp = self
@@ -395,10 +356,6 @@ impl ControllerClient {
         Ok(resp.json().await?)
     }
 
-    /// 获取规则列表（GET /rules），只保留 type / payload / proxy 三个字段。
-    ///
-    /// mihomo 的规则条目还带 size、index、extra（命中统计）等字段；规则页首期只读展示，
-    /// 在 Rust 侧裁剪可以减小 IPC 与 WebView 内存开销（规则表可达上万条）。
     pub(crate) async fn get_rules(&self) -> Result<Vec<serde_json::Value>> {
         let url = self.api_url(&["rules"], None)?;
         let resp = self
@@ -419,13 +376,6 @@ impl ControllerClient {
         Ok(trim_rules(&json))
     }
 
-    /// 选择代理组中的某个代理（PUT /proxies/{group}，组名 URL 编码）。
-    ///
-    /// 切换成功后按组排空旧连接（P0-4）：mihomo 不会迁移已建立的连接，
-    /// 旧连接继续钉在原节点上——若原节点已死则半开挂死，表现为
-    /// “切了节点仍然断网”。只排空经由该组的连接，不影响其他组
-    /// （用户在“扶梯出行”切节点不应打断“影音视听”的下载）。
-    /// UI 与托盘两条切换路径都经过这里，自动获得排空语义。
     pub(crate) async fn select_proxy_group(&self, group: String, mut proxy: String) -> Result<()> {
         let mut previous_proxy: Option<String> = None;
         if let Ok(group_url) = self.api_url(&["proxies", &group], None) {
@@ -497,12 +447,6 @@ impl ControllerClient {
         }
     }
 
-    /// Clear fake-IP mappings and re-test the built-in url-test group after a
-    /// network transition or a long system sleep (P1-2).
-    ///
-    /// The probe uses msftconnecttest.com — already allow-listed in fake-ip-filter —
-    /// so it never introduces an extra external-domain dependency, and works more
-    /// reliably on Windows Wi-Fi networks than gstatic.com.
     pub(crate) async fn recover_after_network_change(&self) -> Result<()> {
         let flush_url = self.api_url(&["cache", "fakeip", "flush"], None)?;
         let flush = self
@@ -599,9 +543,6 @@ impl ControllerClient {
         Ok(tested.status().is_success())
     }
 
-    /// 关闭经由指定组的全部活动连接（选择性排空，P0-4）。
-    /// 保留直接按组关闭的入口；对外优先使用 [`close_connections_for_targets`] 以同时
-    /// 覆盖旧节点链与当前选路。
     #[allow(dead_code)]
     pub(crate) async fn close_group_connections(&self, group: &str) -> Result<usize> {
         self.close_connections_for_targets(&[group]).await
@@ -659,14 +600,11 @@ impl ControllerClient {
         Ok(closed)
     }
 
-    /// 测试代理组延迟（GET /proxies/{group}/delay）
     pub(crate) async fn test_proxy_latency(
         &self,
         group: String,
         url: Option<String>,
     ) -> Result<Vec<serde_json::Value>> {
-        // 默认探测 URL 用 msftconnecttest（Windows NCSI 同源，已在 fake-ip-filter
-        // 白名单且不额外触境外连接）；调用方传入自定义 URL 时以调用方为准。
         let test_url =
             url.unwrap_or_else(|| "https://www.msftconnecttest.com/connecttest.txt".to_string());
         // C2 SSRF 防护：该 URL 会作为参数传给 mihomo 由内核去拉取（非本地 client），
@@ -703,15 +641,6 @@ impl ControllerClient {
         }
     }
 
-    /// 获取活动连接（GET /connections）
-    /// 返回压缩后的连接列表 JSON（供前端连接面板显示）。
-    ///
-    /// P2 性能：连接数极大（数千/万级）时不再把全量 JSON 交回 WebView——
-    /// 全量链路是 Mihomo JSON → Rust parse → IPC 序列化 → WebView JSON parse →
-    /// JS 内存，每一环都随连接数线性膨胀。这里 Rust 侧先压缩并统计 total，
-    /// 只把前 `MAX_CONNECTIONS_RETURNED` 条送 WebView，IPC / JSON parse /
-    /// JS memory 全部降到常量级。前端用 `total` 展示"共 N 条"，用 `truncated`
-    /// 决定是否显示截断提示。
     pub(crate) async fn get_connections(&self) -> Result<serde_json::Value> {
         const MAX_CONNECTIONS_RETURNED: usize = 500;
 
@@ -780,10 +709,6 @@ impl ControllerClient {
                     .to_string();
                 let upload = value_as_u64(conn.get("upload"));
                 let download = value_as_u64(conn.get("download"));
-                // mihomo 的 start 是 RFC3339 字符串（如
-                // "2024-01-02T03:04:05.678+08:00"），value_as_u64 对字符串恒返回
-                // 0（时长列恒为 "—"）。原样透传：数字保持数字，字符串交给前端
-                // Date.parse 解析。
                 let start = conn
                     .get("start")
                     .cloned()
@@ -812,8 +737,6 @@ impl ControllerClient {
             }
         }
 
-        // P2：只把前 MAX_CONNECTIONS_RETURNED 条送 WebView；total 记真实总数。
-        // 前端用 total 显示"共 N 条"，truncated 决定是否渲染截断提示。
         let truncated = total > MAX_CONNECTIONS_RETURNED;
 
         Ok(serde_json::json!({
@@ -825,7 +748,6 @@ impl ControllerClient {
         }))
     }
 
-    /// 关闭全部活动连接（DELETE /connections）
     pub(crate) async fn close_all_connections(&self) -> Result<()> {
         let url = self.api_url(&["connections"], None)?;
         let resp = self
@@ -848,8 +770,6 @@ impl ControllerClient {
     }
 }
 
-/// 构造 mihomo 外部控制器 URL；路径段逐段 percent-encode
-/// （组名/节点名可含空格、`/`、非 ASCII，直接拼接会生成非法 URL）。
 pub(crate) fn api_url(base: &str, path: &[&str], query: Option<&[(&str, &str)]>) -> Result<Url> {
     let mut url = Url::parse(base)
         .map_err(|_| Error::InvalidArgument(format!("bad external-controller url: {}", base)))?;
@@ -870,11 +790,6 @@ pub(crate) fn api_url(base: &str, path: &[&str], query: Option<&[(&str, &str)]>)
     Ok(url)
 }
 
-/// 构造外部控制器请求头：密钥非空时附带 `Authorization: Bearer <secret>`。
-///
-/// 密钥含非法 header 字符时显式报错——静默省略 Authorization 会让开启鉴权
-/// 的控制器必然返回 401，且报错被误导向「控制器不可达」，难以排查。
-/// CoreManager 与 AutoRestartChecker（自愈重启就绪探测）统一走本函数。
 pub(crate) fn authorization_headers(secret: &str) -> Result<HeaderMap> {
     let mut headers = HeaderMap::new();
     if !secret.is_empty() {
@@ -888,8 +803,6 @@ pub(crate) fn authorization_headers(secret: &str) -> Result<HeaderMap> {
     Ok(headers)
 }
 
-/// 把 GET /rules 的响应裁剪为 `[{type, payload, proxy}]`。
-/// 缺失 / 类型不符的字段回落为空字符串；`rules` 缺失或不是数组时返回空列表。
 fn trim_rules(json: &serde_json::Value) -> Vec<serde_json::Value> {
     let str_field = |rule: &serde_json::Value, key: &str| -> String {
         rule.get(key)
@@ -914,7 +827,6 @@ fn trim_rules(json: &serde_json::Value) -> Vec<serde_json::Value> {
         .unwrap_or_default()
 }
 
-/// 从 JSON 值取 u64（兼容整数/浮点，缺失返回 0）
 fn value_as_u64(v: Option<&serde_json::Value>) -> u64 {
     v.and_then(|v| v.as_u64())
         .or_else(|| v.and_then(|v| v.as_f64()).map(|f| f as u64))
@@ -1015,7 +927,6 @@ mod tests {
         assert!(trim_rules(&serde_json::json!({ "rules": [] })).is_empty());
         assert!(trim_rules(&serde_json::json!({})).is_empty());
         assert!(trim_rules(&serde_json::json!({ "rules": "nope" })).is_empty());
-        // 缺字段 / 类型不符：回落为空字符串而不是 panic
         let rules = trim_rules(&serde_json::json!({ "rules": [ { "type": 7 }, {} ] }));
         assert_eq!(rules.len(), 2);
         assert_eq!(rules[0]["type"], "");
@@ -1024,7 +935,6 @@ mod tests {
 
     #[test]
     fn test_api_url_encodes_path_segments() {
-        // 组名含空格、斜杠、非 ASCII → 逐段编码
         let url = api_url(
             "http://127.0.0.1:9090",
             &["proxies", "扶梯出行/香港"],

@@ -1,14 +1,3 @@
-// src-tauri/src/mobile_vpn.rs
-//! Mobile VPN runtime bridge (Android `VpnService`, iOS Network Extension).
-//!
-//! Mobile platforms have no external mihomo process: the tunnel service owns
-//! the TUN fd (Android) or packet flow (iOS) and the embedded Mihomo core runs
-//! inside it. This module maps the existing core command surface onto that
-//! service so the shared UI keeps one start/stop/status contract everywhere.
-//!
-//! Everything here is mobile-only; desktop builds keep the process-based
-//! [`crate::core::manager::CoreManager`] path untouched.
-
 #![cfg(mobile)]
 
 use std::time::Duration;
@@ -20,7 +9,6 @@ use crate::core::link_health::LinkHealth;
 use crate::core::manager::CoreStatus;
 use crate::util::error::{Error, Result};
 
-/// How long the TUN + Mihomo core may take to come up before the command fails.
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const STATUS_POLL: Duration = Duration::from_millis(300);
@@ -29,13 +17,10 @@ fn vpn_status(app: &AppHandle) -> Result<tauri_plugin_vpn::VpnStatus> {
     tauri_plugin_vpn::status(app).map_err(|error| Error::Other(error.to_string()))
 }
 
-/// Start the VPN if it is not already serving.
 pub async fn start(app: &AppHandle) -> Result<()> {
     if vpn_status(app)?.running {
         return Ok(());
     }
-    // The service may have died since the last poll; do not let a stale
-    // Running projection drive the maintenance paths below.
     project_core_status(app, false);
 
     let state = app.state::<crate::AppState>();
@@ -46,20 +31,14 @@ pub async fn start(app: &AppHandle) -> Result<()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .get_config();
 
-    // The VpnService already owns a TUN device: mihomo must consume the
-    // injected fd instead of creating a second interface.
     config.tun.enable = true;
 
     crate::core::spawn::ensure_rule_files(&data_dir);
     crate::core::spawn::ensure_geodata(&data_dir);
     ensure_shared_assets(app, &data_dir).await;
 
-    // Same merged node pool and runtime generator as the desktop core.
     let (yaml, _) = crate::core::spawn::runtime_config_yaml(&data_dir, &config)?;
 
-    // Android per-app routing is a VpnService concern, not a mihomo one.
-    // `allow` and `disallow` are mutually exclusive in the Android builder, so
-    // only one list is ever sent (normalized by the shared core).
     let (allowed_apps, disallowed_apps) = match config.per_app.route() {
         clashedge_core::contracts::configuration::AppRoute::Allow(packages) => {
             (packages, Vec::new())
@@ -100,10 +79,6 @@ pub async fn start(app: &AppHandle) -> Result<()> {
     }
 }
 
-/// Best-effort population of the signed rule set and geodata *before* the
-/// tunnel takes over routing. Without this first run would hand mihomo a
-/// placeholder rule set and force it to download geodata through a tunnel that
-/// is not serving yet.
 async fn ensure_shared_assets(app: &AppHandle, data_dir: &std::path::Path) {
     if rules_need_update(data_dir) {
         match tokio::time::timeout(
@@ -149,7 +124,6 @@ fn geodata_missing(data_dir: &std::path::Path) -> bool {
         .any(|name| !data_dir.join(name).is_file())
 }
 
-/// Stop the VPN and wait until the service has released the TUN.
 pub async fn stop(app: &AppHandle) -> Result<()> {
     tauri_plugin_vpn::stop(app).map_err(|error| Error::Other(error.to_string()))?;
     let deadline = tokio::time::Instant::now() + STOP_TIMEOUT;
@@ -175,8 +149,6 @@ pub async fn restart(app: &AppHandle) -> Result<()> {
     start(app).await
 }
 
-/// Keep `CoreManager`'s status projection in step with the VPN service so
-/// controller paths (reload, profile activation) do not see a stopped core.
 fn project_core_status(app: &AppHandle, running: bool) {
     let state = app.state::<crate::AppState>();
     let Some(core) = state.core_manager.get() else {
@@ -192,8 +164,6 @@ fn project_core_status(app: &AppHandle, running: bool) {
     }
 }
 
-/// `get_status` payload for Android, matching the desktop JSON shape plus the
-/// VPN channel flags the shared UI uses to hide desktop-only switches.
 pub fn status_json(app: &AppHandle) -> Result<serde_json::Value> {
     let status = vpn_status(app)?;
     project_core_status(app, status.running);

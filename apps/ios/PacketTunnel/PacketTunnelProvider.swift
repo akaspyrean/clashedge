@@ -1,12 +1,6 @@
 import NetworkExtension
 import os.log
 
-/// Network Extension entry point.
-///
-/// Responsibilities are platform-only: configure the TUN interface, hand its
-/// file descriptor to the embedded Mihomo core and report lifecycle state.
-/// Subscription parsing and runtime config generation happen in the main app
-/// through the shared Rust core (`crates/clashedge-core`).
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let log = Logger(subsystem: "com.clashedge.ios", category: "PacketTunnel")
     private let bridge = MihomoBridge()
@@ -16,9 +10,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         options: [String: NSObject]?,
         completionHandler: @escaping (Error?) -> Void
     ) {
-        // The containing app passes the generated runtime config through the
-        // provider configuration when it starts the tunnel. App Group storage
-        // is only for state the two processes share afterwards.
         let providerConfig = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
         guard let configYaml = providerConfig?["config"] as? String, !configYaml.isEmpty else {
             completionHandler(Self.error("no runtime configuration; open ClashEdge and connect first"))
@@ -43,8 +34,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 completionHandler(Self.error("packet flow has no socket file descriptor"))
                 return
             }
-            // Prefer the data dir the app already manages (rules/geodata live
-            // there); fall back to the App Group container, then a temp dir.
             let home = (providerConfig?["home"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 ?? FileManager.default.containerURL(
                     forSecurityApplicationGroupIdentifier: AppGroup.identifier

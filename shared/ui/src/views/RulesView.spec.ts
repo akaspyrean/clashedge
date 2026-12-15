@@ -57,7 +57,6 @@ describe("RulesView", () => {
     expect(rows[0].text()).toContain("DomainSuffix");
     expect(rows[0].text()).toContain("openai.com");
     expect(w.find(".count").text()).toBe("rules.count");
-    // Match 规则没有 payload：显示占位而不是空白
     expect(rows[3].find(".payload").text()).toBe("—");
     w.unmount();
   });

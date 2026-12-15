@@ -1,5 +1,3 @@
-// src/test/harness.ts - 组件测试的统一挂载环境：Pinia + Element Plus + vue-i18n（空消息表，
-// t(key) 回退为 key，断言按 key 匹配）。各视图 / 组件规格共用，避免每个 spec 各搭一套。
 
 import { createPinia, setActivePinia, type Pinia } from "pinia";
 import { createI18n } from "vue-i18n";
@@ -16,7 +14,6 @@ export function freshPinia(): Pinia {
   return pinia;
 }
 
-/** 挂载组件并安装 Pinia / Element Plus / i18n。`$t` 同时以 mocks 提供（模板里的全局注入）。 */
 export function mountApp(
   component: Component,
   options: ComponentMountingOptions<Component> = {},
@@ -33,7 +30,6 @@ export function mountApp(
   } as never);
 }
 
-/** theme.ts 在模块顶层读 matchMedia、部分视图用 ResizeObserver：happy-dom 均缺失。 */
 export function stubBrowserApis(vi: { stubGlobal: (k: string, v: unknown) => void }) {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false,

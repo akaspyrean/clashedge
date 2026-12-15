@@ -1,10 +1,3 @@
-//! Independent signed Mihomo core update channel.
-//!
-//! Core updates are published as versioned `mihomo-core-vX.Y.Z` GitHub releases,
-//! separate from the portable app release. The current app key signs a manifest
-//! containing the raw executable's SHA-256; verified binaries are staged in a
-//! versioned Data directory and selected after the next app restart.
-
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::Manager;
@@ -60,7 +53,6 @@ struct VerifiedCoreManifest {
     signature: String,
 }
 
-/// Whether this build contains the public key required by the core channel.
 pub fn chain_ready() -> bool {
     !UPDATE_PUBLIC_KEY.trim().is_empty()
 }
@@ -185,7 +177,6 @@ pub async fn download_core_update(app: &tauri::AppHandle) -> Result<StagedCoreUp
         )));
     }
 
-    // The signed hash is checked before executing even the version probe.
     crate::core::integrity::verify_core_binary(&partial_path, &data_dir)?;
     let mut version_command = tokio::process::Command::new(&partial_path);
     version_command.arg("-v").kill_on_drop(true);

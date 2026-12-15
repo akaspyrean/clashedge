@@ -1,55 +1,16 @@
-// src-tauri/src/util/normalizer.rs
-//! 订阅归一化（Subscription Normalizer）
-//!
-//! 现代 Mihomo 订阅并不都是顶层 `proxies:`。不少订阅/配置长这样：
-//!
-//! ```yaml
-//! proxy-providers:
-//!   provider1:
-//!     type: http
-//!     url: https://example.com/nodes.yaml
-//! ```
-//!
-//! 这类配置导入后若只按顶层 `proxies` 处理，会得到"UI 显示已激活、Mihomo 运行、
-//! 但节点为 0"的假成功（对应 Issue #1）。本模块在**导入/刷新**时把任意订阅
-//! 归一化成一个标准的"节点集"（`proxies:`），后续交给 ClashEdge 内置策略组。
-//!
-//! 安全边界保持不变：本模块只抽取**节点**（proxies），订阅自带的
-//! proxy-groups / rules / hosts / sniffer / script / listeners 一律不进入运行时；
-//! 远程 provider 的拉取复用 SSRF 防护的 `fetch::get_direct_first`；本地 file 型
-//! provider 只允许解析应用数据目录内的相对安全路径，拒绝任意绝对路径读取。
-
 use clashedge_core::normalize::{append_prefixed, MAX_NODE_COUNT};
 use serde_norway::Value;
 use tauri::AppHandle;
 
 use crate::util::error::{Error, Result};
 
-/// 归一化结果由共享业务核定义，平台壳层不再维护第二份结构。
 pub use clashedge_core::normalize::NormalizedSubscription;
 
-/// 单次 provider 拉取的最大字节数（防御恶意超大响应）。
 const MAX_PROVIDER_BYTES: u64 = 10 * 1024 * 1024;
-/// 所有 http provider 拉取的总字节上限（防多个 provider 累加超量）。
 const MAX_TOTAL_PROVIDER_BYTES: u64 = 20 * 1024 * 1024;
-/// 整次归一化的总时间上限（含所有 provider 拉取；防慢速/挂起远程拖垮导入）。
 const TOTAL_NORMALIZE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
 
-/// 把订阅内容归一化为标准节点集。
-///
-/// `body` 为订阅原始 YAML（不含 `# subscribe-url:` 注释头；注释行本身无影响）。
-///
-/// 判定顺序：
-/// 1. 顶层 `proxies` 非空 → 直接作为节点集（并顺带展开 `proxy-providers` 追加）；
-/// 2. 仅 `proxy-providers` → 逐个安全展开（http 拉取 / inline 内联 / file 本地安全路径）；
-/// 3. 两者都没有 → 空节点集（应用零节点兜底 DIRECT，不视为错误）。
-///
-/// 整体受 `TOTAL_NORMALIZE_TIMEOUT` 保护：任一 provider 拖慢/挂起时超时中止，
-/// 避免导入流程无限阻塞。
 pub async fn normalize_subscription(app: &AppHandle, body: &str) -> Result<NormalizedSubscription> {
-    // Node `server` values are dialled by mihomo as user-configured proxies, not
-    // fetched by this app; SSRF validation applies to URLs we actually request
-    // (subscription / provider endpoints), so LAN self-hosted nodes stay usable.
     tokio::time::timeout(TOTAL_NORMALIZE_TIMEOUT, normalize_inner(app, body))
         .await
         .map_err(|_| Error::Subscription("Subscription normalization timed out".to_string()))?
@@ -73,14 +34,11 @@ pub const RESERVED_NODE_NAMES: &[&str] = &[
     "美国优选",
 ];
 
-/// 节点名是否为保留名（大小写不敏感）。
-/// 去重 + 保留名改名 + 数量上限（归一化的统一收尾，规则由 clashedge-core 实现）。
 fn finalize(proxies: Vec<Value>, warnings: Vec<String>) -> Result<NormalizedSubscription> {
     clashedge_core::normalize::finalize(proxies, warnings, RESERVED_NODE_NAMES, MAX_NODE_COUNT)
         .map_err(|e| Error::Subscription(e.to_string()))
 }
 
-/// 非 YAML 订阅（URI 列表 / Base64）转节点；不是此类格式返回 None。
 fn try_uri_list(body: &str) -> Option<Result<NormalizedSubscription>> {
     if !crate::util::uri_list::looks_like_uri_list(body) {
         return None;
@@ -121,16 +79,12 @@ async fn normalize_inner(app: &AppHandle, body: &str) -> Result<NormalizedSubscr
     let mut warnings: Vec<String> = Vec::new();
     let mut proxies: Vec<Value> = Vec::new();
 
-    // 1) 顶层 proxies（原始节点，不改名）
     if let Some(seq) = map.get("proxies").and_then(|v| v.as_sequence()) {
         proxies.extend(seq.iter().cloned());
     }
 
-    // 2) proxy-providers 展开（追加，节点名加 provider 前缀避免跨 provider 冲突）
     if let Some(providers) = map.get("proxy-providers").and_then(|v| v.as_mapping()) {
-        // 纯函数校验数量上限（供测试共用），超限立即拒绝。
         validate_provider_count(providers.len())?;
-        // 累计所有 http provider 拉取的字节数，超过总上限即中止。
         let mut total_bytes: u64 = 0;
         for (name_val, prov_val) in providers {
             let name = name_val.as_str().unwrap_or("").to_string();
@@ -176,9 +130,6 @@ async fn normalize_inner(app: &AppHandle, body: &str) -> Result<NormalizedSubscr
         }
     }
 
-    // 4) 明确反馈：订阅只声明了 proxy-providers，却一个节点都没展开出来
-    //    （全部拉取/解析失败或类型不支持）→ 返回明确错误，避免"导入成功但零节点"的
-    //    假成功。若存在顶层 proxies 或至少一个 provider 成功，则降级为警告继续。
     if proxies.is_empty() && map.contains_key("proxy-providers") && !warnings.is_empty() {
         return Err(Error::Subscription(format!(
             "订阅声明了 proxy-providers，但未能展开任何节点：{}",
@@ -186,21 +137,14 @@ async fn normalize_inner(app: &AppHandle, body: &str) -> Result<NormalizedSubscr
         )));
     }
 
-    // 3) 按名称去重（顶层与 provider 节点可能重名）+ 保留名改名 + 数量上限
     finalize(proxies, warnings)
 }
 
-/// 校验单订阅声明的 proxy-provider 数量上限（规则由 clashedge-core 实现）。
 fn validate_provider_count(count: usize) -> Result<()> {
     clashedge_core::normalize::validate_provider_count(count)
         .map_err(|e| Error::Subscription(e.to_string()))
 }
 
-/// 拉取 http 型 provider 的远端 YAML，抽取其顶层 `proxies`。
-///
-/// `total_bytes` 是所有 http provider 的累计已下载字节数（跨 provider 总量上限）。
-/// 在**下载 chunk 期间**就累加并校验，无论后续 YAML/UTF-8 解析是否成功都计入
-/// budget——避免"下载了 9MB 但解析失败 → 不计入总量"的绕过。
 async fn expand_http_provider(
     app: &AppHandle,
     name: &str,
@@ -212,7 +156,6 @@ async fn expand_http_provider(
         .and_then(|v| v.as_str())
         .ok_or_else(|| Error::Subscription(format!("http provider '{}' has no url", name)))?;
 
-    // SSRF 防护与订阅拉取一致
     crate::util::fetch::validate_url_app(app, url).await?;
 
     let mut resp = crate::util::fetch::get_direct_first(app, url).await?;
@@ -236,7 +179,6 @@ async fn expand_http_provider(
                 MAX_PROVIDER_BYTES
             )));
         }
-        // 跨 provider 累计，下载即计入（解析失败也计入）。
         *total_bytes += chunk.len() as u64;
         if *total_bytes > MAX_TOTAL_PROVIDER_BYTES {
             return Err(Error::Subscription(format!(
@@ -258,8 +200,6 @@ async fn expand_http_provider(
         .unwrap_or_default())
 }
 
-/// 读取 file 型 provider：仅允许应用数据目录内的相对安全路径。
-/// 拒绝绝对路径 / 含 `..` 的穿越路径 / 非 .yaml/.yml 扩展，防止订阅触发任意本地文件读取。
 fn expand_file_provider(
     app: &AppHandle,
     name: &str,
@@ -293,9 +233,6 @@ fn expand_file_provider(
 
     let base = crate::util::paths::get_app_data_dir(app)
         .map_err(|e| Error::Subscription(format!("cannot resolve data dir: {}", e)))?;
-    // 真正的符号链接防护：只做 `Path::starts_with` 是纯组件比较，不解析 symlink /
-    // junction——Data/xxx/link.yaml 仍能 starts_with(Data)，但其真实目标可能在外部。
-    // 这里 canonicalize 后再比较真实路径。
     let base_canon = base
         .canonicalize()
         .map_err(|e| Error::Subscription(format!("cannot canonicalize data dir: {}", e)))?;
@@ -329,11 +266,8 @@ mod tests {
     use super::*;
     use clashedge_core::normalize::MAX_PROVIDER_COUNT;
 
-    /// 订阅兼容性 fixtures：混合 provider 的纯解析（inline 展开 + unsupported 记录 +
-    /// 需要网络的 http/file 计数），不依赖 AppHandle/网络。
     #[test]
     fn provider_fixture_inline_and_classification() {
-        // YAML 模板：top-level proxies（2 个）+ inline provider + unsupported type + http/file
         let body = r#"
 proxies:
   - name: Top1

@@ -1,10 +1,3 @@
-//! Runtime integrity checks for the Mihomo executable.
-//!
-//! The bundled core is trusted only when its SHA-256 matches the repository's
-//! pinned `assets.lock.json` value. A core installed through the independent
-//! update channel is trusted only when its manifest signature and binary hash
-//! both verify with the same public key used by the portable app updater.
-
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -22,7 +15,6 @@ const MAX_SIGNATURE_BYTES: u64 = 4 * 1024;
 pub const CORE_DOWNLOAD_URL_PREFIX: &str =
     "https://github.com/akaspyrean/clashedge/releases/download/mihomo-core-v";
 
-/// Directory containing independently updated, versioned core installations.
 pub fn updated_core_dir(data_dir: &Path, version: &str) -> Result<PathBuf> {
     Ok(data_dir
         .join(UPDATED_CORE_DIR)
@@ -33,7 +25,6 @@ pub fn updated_core_binary_path(data_dir: &Path, version: &str) -> Result<PathBu
     Ok(updated_core_dir(data_dir, version)?.join(CORE_BINARY_NAME))
 }
 
-/// Return installed update candidates in descending semantic-version order.
 pub fn updated_core_candidates(data_dir: &Path) -> Vec<PathBuf> {
     let root = data_dir.join(UPDATED_CORE_DIR);
     let Ok(entries) = std::fs::read_dir(root) else {
@@ -53,7 +44,6 @@ pub fn updated_core_candidates(data_dir: &Path) -> Vec<PathBuf> {
     candidates.into_iter().map(|(_, path)| path).collect()
 }
 
-/// Check a binary immediately before executing it.
 pub fn verify_core_binary(path: &Path, data_dir: &Path) -> Result<()> {
     let expected_hash = if is_updated_core(path, data_dir) {
         signed_updated_core_hash(path.parent().ok_or_else(|| {
@@ -128,7 +118,6 @@ pub fn bundled_core_version() -> Result<String> {
     Ok(version)
 }
 
-/// Compare numeric stable versions. Non-semantic versions are never considered newer.
 pub fn is_newer_version(candidate: &str, current: &str) -> bool {
     match (parse_version(candidate), parse_version(current)) {
         (Some(candidate), Some(current)) => candidate > current,
@@ -185,7 +174,6 @@ fn sha256_file(path: &Path) -> Result<String> {
     Ok(hex_encode(&digest.finalize()))
 }
 
-/// Lower-case hexadecimal encoding of raw bytes (sha2 output has no `LowerHex`).
 pub fn hex_encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {

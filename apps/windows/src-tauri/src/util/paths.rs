@@ -1,29 +1,7 @@
-// src-tauri/src/util/paths.rs
-//! 路径工具：处理数据目录、mihomo 二进制路径
-//!
-//! 便携模式检测（自愈）：
-//!   1. 便携标记：`<exe_dir>/App/portable.dat` 存在
-//!   2. 便携实证：`<exe_dir>/App/clash-edge-core.exe` 存在（不依赖 portable.dat，
-//!      复制/改名/换盘符后 portable.dat 可能丢失，但内核在 App/ 即说明便携）
-//!   3. `App/` 目录存在即判定便携（即使 portable.dat 与内核都缺失，如部分解压/
-//!      杀软拦截内核/新旧包文件混用——此时报「App/clash-edge-core.exe 缺失」的
-//!      明确提示，而不是误判安装版去查 sidecar 目录）
-//!   4. Tauri 默认 app_data_dir()
-//!
-//! 便携模式下，mihomo **始终** 位于 `<exe_dir>/App/clash-edge-core.exe`，
-//! 数据目录固定 `<exe_dir>/Data/`，不回退 %APPDATA%，避免打包后找不到内核。
-
 use crate::util::error::{Error, Result};
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
-/// 规范化 exe 路径：去掉 Windows 的 `\\?\` / `\??\` / `\\.\` 前缀。
-///
-/// `std::env::current_exe()` 在 Windows 上可能返回带 `\\?\` 前缀的
-/// verbatim 路径（如 `\\?\C:\Portable Files\ClashEdge\ClashEdge.exe`）。
-/// 该前缀会令后续 `join("App").exists()` 等检查在部分路径布局下失败，
-/// 导致便携模式误判为安装版（用户实测踩中：报 sidecar 缺失）。
-/// 去掉前缀后返回普通 DOS 路径，`exists()` / `is_dir()` 行为恢复正常。
 fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
     let s = path.to_string_lossy();
     let trimmed = if let Some(rest) = s.strip_prefix(r"\\?\") {
@@ -57,18 +35,10 @@ fn env_data_dir() -> Option<PathBuf> {
         })
 }
 
-/// 获取规范化后的当前 exe 路径（去掉 `\\?\` 前缀）。
 fn current_exe_normalized() -> Option<PathBuf> {
     std::env::current_exe().ok().map(strip_verbatim_prefix)
 }
 
-/// 日志脱敏：把绝对路径里的用户主目录前缀替换为 `~`。
-///
-/// 应用日志（`logs/`、Webview 日志面板）常含 `config_path` / `data_dir` 等
-/// 绝对路径；Windows 安装版的数据目录位于 `C:\Users\<用户名>\AppData\...`，
-/// 用户把日志分享给他人排查问题时会顺带暴露 Windows 用户名。写入日志的
-/// 路径统一先经本函数归一（`~\AppData\...`），保持信息足够定位问题的同时
-/// 不泄露用户名。无法归一时原样返回。仅用于日志展示，不用于任何文件操作。
 pub fn redact_path_for_log(path: &Path) -> String {
     let raw = path.to_string_lossy();
     if raw.is_empty() {
@@ -84,7 +54,6 @@ pub fn redact_path_for_log(path: &Path) -> String {
             }
             return format!("~\\{}", rest.display());
         }
-        // 大小写 / 短路径名差异导致 strip_prefix 失败时按字符串前缀再试一次。
         let home_str = home.to_string_lossy();
         if let Some(rest) = raw.strip_prefix(home_str.as_ref()) {
             if rest.is_empty() {
@@ -96,17 +65,10 @@ pub fn redact_path_for_log(path: &Path) -> String {
     raw.to_string()
 }
 
-/// 是否为便携模式：
-/// - `CLASH_EDGE_DATA_DIR` 环境变量已设置（参考包 参考包启动器布局）→ 便携；
-/// - **或** exe 同目录下 `App/portable.dat` 存在，或 `App/clash-edge-core.exe` 存在
-///   （原生便携布局，复制/改名后 portable.dat 丢失时仍判定）。
 pub fn is_portable_mode() -> bool {
     env_data_dir().is_some() || portable_indicators(current_exe_normalized().as_deref()).0
 }
 
-/// 便携根目录（包根，即 Data/ 的父目录）：
-/// - 参考包布局：`CLASH_EDGE_DATA_DIR` 指向 `<root>/Data`，取其父目录；
-/// - 原生便携布局：exe 所在目录。
 pub fn portable_root() -> Option<PathBuf> {
     if let Some(data) = env_data_dir() {
         return data.parent().map(|p| p.to_path_buf());
@@ -114,23 +76,17 @@ pub fn portable_root() -> Option<PathBuf> {
     current_exe_normalized().and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
 }
 
-/// 便携判定依据。
-///
-/// 返回 `(is_portable, app_dir, portable_marker_existed)`。
-/// 作为纯函数被测试；生产调用 `portable_indicators(current_exe_dir)`。
 pub fn portable_indicators(exe_dir: Option<&Path>) -> (bool, Option<PathBuf>, bool) {
     let Some(root) = exe_dir else {
         return (false, None, false);
     };
     let app_dir = root.join("App");
 
-    // 先看便携标记文件
     let marker = app_dir.join("portable.dat");
     if marker.exists() {
         return (true, Some(app_dir), true);
     }
 
-    // 标记丢失但内核就在 App/ 里 → 仍视为便携（复制/改名/换盘符自愈）。
     if app_dir.join("clash-edge-core.exe").exists() {
         return (true, Some(app_dir), false);
     }
@@ -146,8 +102,6 @@ pub fn portable_indicators(exe_dir: Option<&Path>) -> (bool, Option<PathBuf>, bo
     (false, None, false)
 }
 
-/// 获取应用数据目录
-/// 优先级：`CLASH_EDGE_DATA_DIR` 环境变量（参考包启动器布局）→ 便携 Data/ → Tauri 默认
 pub fn get_app_data_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
     // 参考包布局：启动器已把数据目录用环境变量指向包根 Data/。
     // 内层 exe 在 App\ClashEdge\ 子目录，无法靠自身位置推断，必须优先用环境变量。
@@ -156,7 +110,6 @@ pub fn get_app_data_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
         return Ok(dir);
     }
 
-    // 原生便携模式：Data/ 在 exe 同目录
     if is_portable_mode() {
         if let Some(root) = portable_root() {
             let path = root.join("Data");
@@ -165,40 +118,24 @@ pub fn get_app_data_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
         }
     }
 
-    // 非便携模式：Tauri 默认 app_data_dir
     let path = app_handle.path().app_data_dir()?;
     std::fs::create_dir_all(&path)?;
     Ok(path)
 }
 
-/// 获取资源目录（Tauri 打包后的 resource_dir，安装版 sidecar 的父目录）
 pub fn get_resource_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
     let path = app_handle.path().resource_dir()?;
     Ok(path)
 }
 
-/// 获取 sidecar 目录（安装版资源目录下的 `sidecar/`）。
-/// 仅用于非便携安装版；便携模式下 mihomo 固定走 `App/`。
 pub fn get_sidecar_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
     Ok(get_resource_dir(app_handle)?.join("sidecar"))
 }
 
-/// 获取 mihomo（clash-edge-core / mihomo-win64）可执行文件路径。
-///
-/// 兼容两套便携布局：
-/// - 参考包（参考包启动器）：内层 exe 在 `App\ClashEdge\`，sidecar 名 `mihomo-win64.exe`
-///   位于 `App\ClashEdge\sidecar\`（= exe 旁的 `sidecar/`，Tauri resource_dir 子目录）；
-/// - 原生便携：mihomo 在 `<root>/App/clash-edge-core.exe`。
-///
-/// 以及非便携安装版：`resource_dir/sidecar/clash-edge-core.exe`。
-///
-/// 依次尝试候选路径，命中即返回；全部缺失才报错（不再回退 %APPDATA%）。
 pub fn get_mihomo_path(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
     let data_dir = get_app_data_dir(app_handle)?;
     let mut integrity_errors = Vec::new();
 
-    // 独立更新的内核按版本保存在用户可写目录，优先选择高于随包版本的
-    // 最新可信版本；若校验失败，忽略它并继续寻找锁定哈希匹配的随包内核。
     let bundled_version = crate::core::integrity::bundled_core_version()?;
     for updated in crate::core::integrity::updated_core_candidates(&data_dir) {
         let version = updated
@@ -220,8 +157,6 @@ pub fn get_mihomo_path(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
 
     let mut candidates: Vec<PathBuf> = Vec::new();
 
-    // 候选 1/2：参考包布局——exe 旁 sidecar/ 目录，两种内核名都认。
-    // （内层 exe 位于 App\ClashEdge\，sidecar 与之同目录。）
     if let Some(exe_dir) =
         current_exe_normalized().and_then(|e| e.parent().map(|p| p.to_path_buf()))
     {
@@ -229,7 +164,6 @@ pub fn get_mihomo_path(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
         candidates.push(exe_dir.join("sidecar").join("clash-edge-core.exe"));
     }
 
-    // 候选 3：原生便携布局——包根 App/ 下。
     if is_portable_mode() {
         if let Some(root) = portable_root() {
             candidates.push(root.join("App").join("clash-edge-core.exe"));
@@ -237,7 +171,6 @@ pub fn get_mihomo_path(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
         }
     }
 
-    // 候选 4：Tauri 安装版 resource_dir/sidecar/。
     if let Ok(sidecar_dir) = get_sidecar_dir(app_handle) {
         candidates.push(sidecar_dir.join("clash-edge-core.exe"));
         candidates.push(sidecar_dir.join("mihomo-win64.exe"));
@@ -265,10 +198,6 @@ pub fn get_mihomo_path(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
     Err(mihomo_missing_error(app_handle))
 }
 
-/// 生成「mihomo 二进制未找到」的可操作错误。
-/// - 参考包启动器布局：提示检查 exe 旁 `sidecar/`（mihomo-win64.exe / clash-edge-core.exe）。
-/// - 原生便携：提示检查 App/clash-edge-core.exe 是否随包分发。
-/// - 安装版：提示 Tauri 打包是否携带 sidecar。
 pub fn mihomo_missing_hint(app_handle: &tauri::AppHandle) -> String {
     if env_data_dir().is_some() {
         let data = env_data_dir().unwrap_or_default();
@@ -303,9 +232,6 @@ pub fn mihomo_missing_hint(app_handle: &tauri::AppHandle) -> String {
         let sidecar_dir = get_sidecar_dir(app_handle)
             .map(|p| p.display().to_string())
             .unwrap_or_default();
-        // 诊断：安装版模式下没找到 App/（便携布局缺失）。提示可能是只复制了
-        // ClashEdge.exe 而没有把整个便携包（App/、Data/、Other/）一起复制，
-        // 或者用户运行的是旧版安装布局（sidecar/）而非便携包。
         let root = portable_root()
             .map(|p| p.display().to_string())
             .unwrap_or_default();
@@ -331,9 +257,6 @@ pub fn mihomo_missing_hint(app_handle: &tauri::AppHandle) -> String {
     }
 }
 
-/// 供日志/诊断输出：当前到底判定为哪种布局（launcher 参考包 / 原生便携 / 安装版），
-/// 以及数据目录/便携根。仅用于给用户/us 排查时定位「是哪个目录、哪条分支在报
-/// mihomo 缺失」，不改变任何路径判定逻辑。
 pub fn portable_mode_diagnostic() -> String {
     if let Some(data) = env_data_dir() {
         let root = data
@@ -363,7 +286,6 @@ fn mihomo_missing_error(app_handle: &tauri::AppHandle) -> Error {
     Error::NotFound(mihomo_missing_hint(app_handle))
 }
 
-/// 获取配置文件目录
 pub fn get_profiles_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
     let data_dir = get_app_data_dir(app_handle)?;
     let profiles_dir = data_dir.join("profiles");
@@ -371,7 +293,6 @@ pub fn get_profiles_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
     Ok(profiles_dir)
 }
 
-/// 获取日志目录
 pub fn get_logs_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
     let data_dir = get_app_data_dir(app_handle)?;
     let logs_dir = data_dir.join("logs");
@@ -379,18 +300,14 @@ pub fn get_logs_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
     Ok(logs_dir)
 }
 
-/// GeoIP 文件路径：mihomo 以 `-d <Data>` 启动，只读取 Data 根目录下的 `GeoIP.dat`
-/// （审计 B3：旧实现写到 `Data/geodata/`，mihomo 永远读不到）。
 pub fn get_geoip_path(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
     Ok(get_app_data_dir(app_handle)?.join("GeoIP.dat"))
 }
 
-/// GeoSite 文件路径（同上，Data 根目录下的 `GeoSite.dat`）
 pub fn get_geosite_path(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
     Ok(get_app_data_dir(app_handle)?.join("GeoSite.dat"))
 }
 
-/// 在资源管理器中打开目录
 pub fn open_in_explorer<P: AsRef<Path>>(path: P) -> Result<()> {
     let path = path.as_ref();
     if path.exists() {
@@ -425,13 +342,11 @@ pub fn sanitize_profile_name(name: &str) -> Result<String> {
     if trimmed == "." || trimmed == ".." {
         return Err(Error::InvalidArgument("Invalid profile name".to_string()));
     }
-    // 路径分隔符 / 盘符（含 Windows 反斜杠与冒号）
     if trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains(':') {
         return Err(Error::InvalidArgument(
             "Profile name cannot contain path separators".to_string(),
         ));
     }
-    // Windows 非法文件名字符
     for c in ['<', '>', '"', '|', '?', '*'] {
         if trimmed.contains(c) {
             return Err(Error::InvalidArgument(format!(

@@ -72,8 +72,6 @@ fn last_error(context: &str) -> anyhow::Error {
     anyhow::Error::new(std::io::Error::last_os_error()).context(context.to_string())
 }
 
-/// Normalizes a junction target for comparison: drops the NT object-manager
-/// prefixes and trailing separators, then makes the path absolute.
 pub(crate) fn normalize_path(path: &Path) -> PathBuf {
     let raw = path.to_string_lossy();
     let stripped = raw
@@ -86,8 +84,6 @@ pub(crate) fn normalize_path(path: &Path) -> PathBuf {
     PathBuf::from(s.trim_end_matches(['\\', '/']).to_string())
 }
 
-/// Reads the target of a directory junction. Returns `None` when the path is
-/// missing, not a reparse point, or not a mount-point junction.
 pub(crate) fn junction_target(path: &Path) -> Option<PathBuf> {
     let name = wide(path.as_os_str());
     let handle = unsafe {
@@ -140,9 +136,6 @@ pub(crate) fn junction_target(path: &Path) -> Option<PathBuf> {
     Some(PathBuf::from(OsString::from_wide(&units)))
 }
 
-/// Creates a directory junction (mount-point reparse tag) without `mklink`,
-/// which would expand `%VAR%` inside the path. The link directory must exist
-/// and be empty.
 pub(crate) fn create_junction(link: &Path, target: &Path) -> Result<()> {
     std::fs::create_dir_all(target)
         .with_context(|| format!("create junction target {}", target.display()))?;
@@ -212,8 +205,6 @@ pub(crate) fn create_junction(link: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Flushes directory entries (rename/create results) to disk. Best effort:
-/// filesystems or permissions that refuse the handle are silently skipped.
 pub(crate) fn flush_directory(directory: &Path) {
     let name = wide(directory.as_os_str());
     let handle = unsafe {
@@ -233,9 +224,6 @@ pub(crate) fn flush_directory(directory: &Path) {
     }
 }
 
-/// Durable atomic replace: `ReplaceFileW` keeps the destination present at
-/// every instant; falls back to delete+rename on filesystems without replace
-/// support (the journal is content-flushed first either way).
 pub(crate) fn replace_file(
     replacement: &Path,
     destination: &Path,
@@ -257,11 +245,9 @@ pub(crate) fn replace_file(
     if ok != 0 {
         return Ok(());
     }
-    // Non-NTFS or unsupported replace: fall back to a rename that overwrites.
     move_file(replacement, destination, true)
 }
 
-/// `MoveFileExW` with write-through; optionally overwrites an existing target.
 pub(crate) fn move_file(source: &Path, destination: &Path, replace: bool) -> Result<()> {
     let source_w = wide(source.as_os_str());
     let destination_w = wide(destination.as_os_str());
@@ -306,8 +292,6 @@ pub(crate) fn open_read_locked(path: &Path) -> Result<File> {
     Ok(unsafe { File::from_raw_handle(raw) })
 }
 
-/// Package-root mutex: the same name derivation as the historical launcher so
-/// an old and a new launcher never mutate one package at the same time.
 pub(crate) struct LauncherGate {
     handle: Option<OwnedHandle>,
     held: bool,
@@ -352,7 +336,6 @@ pub(crate) fn acquire_launcher_gate(root: &Path, timeout_ms: u32) -> LauncherGat
     }
 }
 
-/// Full image path of a process, readable even for elevated processes.
 fn process_image_path(pid: u32) -> Option<PathBuf> {
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     let handle = OwnedHandle(handle);
@@ -378,9 +361,6 @@ fn paths_equal(a: &Path, b: &Path) -> bool {
     normalize(a) == normalize(b)
 }
 
-/// Whether the inner application at `inner_exe` is currently running.
-/// Excludes this launcher process and compares the real image path, so another
-/// ClashEdge in a different directory does not block this package.
 pub(crate) fn is_inner_app_running(inner_exe: &Path) -> bool {
     let self_pid = std::process::id();
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
@@ -405,18 +385,15 @@ pub(crate) fn is_inner_app_running(inner_exe: &Path) -> bool {
     false
 }
 
-/// Waits (bounded) for a process to exit; `--wait-pid` uses this so an in-app
-/// "restart and install" never swaps files under a live process.
 pub(crate) fn wait_for_pid(pid: u32, timeout_ms: u32) {
     let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
     let handle = OwnedHandle(handle);
     if !handle.is_valid() {
-        return; // already exited
+        return;
     }
     unsafe { WaitForSingleObject(handle.0, timeout_ms) };
 }
 
-/// Blocking message box for user-visible errors in interactive launches.
 pub(crate) fn message_box(text: &str, caption: &str, warning: bool) {
     let text = wide_str(text);
     let caption = wide_str(caption);

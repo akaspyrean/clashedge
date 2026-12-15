@@ -39,7 +39,6 @@ function baseConfig(extra: Partial<Record<string, unknown>> = {}): ClashConfig {
   };
 }
 
-/** 模拟「后端当前 system-proxy 值」为 v，get_config 返回它。 */
 function mockBackendSystemProxy(v: boolean) {
   invokeMock.mockImplementation((cmd: string) => {
     if (cmd === "get_config") return Promise.resolve(baseConfig({ "system-proxy": v }));
@@ -61,7 +60,6 @@ describe("Dashboard system-proxy ↔ 后端状态联动", () => {
   beforeEach(async () => {
     setActivePinia(createPinia());
     invokeMock.mockReset();
-    // 模拟 App.vue 启动：先加载配置，再 mount Dashboard
     mockBackendSystemProxy(false);
     await useConfigStore().load();
   });
@@ -72,7 +70,6 @@ describe("Dashboard system-proxy ↔ 后端状态联动", () => {
     await flushPromises();
     const cfg = useConfigStore();
     expect(cfg.systemProxy).toBe(false);
-    // el-switch input 的 checked 应为 false
     const input = wrapper.find(".set-row input[type=checkbox]").element as HTMLInputElement;
     expect(input.checked).toBe(false);
   });
@@ -83,7 +80,6 @@ describe("Dashboard system-proxy ↔ 后端状态联动", () => {
     await flushPromises();
     const cfg = useConfigStore();
 
-    // 托盘开启：后端变为 true，main.ts 会调 configStore.load()
     mockBackendSystemProxy(true);
     await cfg.load();
     await flushPromises();
@@ -100,7 +96,6 @@ describe("Dashboard system-proxy ↔ 后端状态联动", () => {
     await cfg.load();
     expect(cfg.systemProxy).toBe(true);
 
-    // 托盘第二次切换：关闭
     mockBackendSystemProxy(false);
     await cfg.load();
     await flushPromises();
@@ -221,9 +216,7 @@ describe("Dashboard 状态核心 / 模式 / 快捷切换", () => {
     expect(coreCard.exists()).toBe(true);
     const autoupdateList = coreCard.find(".autoupdate-list");
     expect(autoupdateList.exists()).toBe(true);
-    // 无 h3 标题
     expect(coreCard.find("h3").exists()).toBe(false);
-    // 两行：订阅 + 规则
     expect(autoupdateList.findAll(".autoupdate-row")).toHaveLength(2);
   });
 });

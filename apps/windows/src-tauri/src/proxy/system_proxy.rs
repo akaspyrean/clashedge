@@ -1,32 +1,13 @@
-//! Windows system proxy via winreg (Internet Settings)
-//!
-//! 通过 Windows 注册表直接配置系统代理（HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings）。
-//!
-//! 语义（与 Clash 系客户端一致，参考 clash-verge / clash-nyanpasu）：
-//! - 启用：写 ProxyServer = 127.0.0.1:<mixed-port>、ProxyOverride = 绕过列表、ProxyEnable = 1，
-//!   并删除 AutoConfigURL（禁用用户原有 PAC，避免双重代理冲突）；
-//! - 普通禁用：**仅置 ProxyEnable = 0**，不删除 ProxyServer / ProxyOverride；
-//! - ownership 释放：调用方确认当前值仍由 ClashEdge 管理后，通过
-//!   `restore_system_proxy` 精确写回 journal 中的完整快照。
-//! - 不做 netsh winhttp：那需要管理员权限，且改的是机器级 WinHTTP 代理，
-//!   与应用级系统代理无关（原实现的非致命调用容易失败并制造假象）。
-//! - UWP 回环豁免在 proxy/loopback.rs，此处不重复实现。
-
 use serde::{Deserialize, Serialize};
 
 use crate::util::error::{Error, Result};
 
-/// 系统代理配置结构（快照/还原用）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct SystemProxyConfig {
-    /// 是否启用系统代理（ProxyEnable == 1）
     pub enabled: bool,
-    /// 代理服务器地址（ProxyServer）
     pub address: String,
-    /// 直连域名列表（ProxyOverride，标准分号分隔；读取兼容历史逗号）
     pub bypass_list: Vec<String>,
-    /// PAC 脚本地址（AutoConfigURL；快照/还原语义下保留原值不覆盖）
     #[serde(default)]
     pub auto_config_url: Option<String>,
 }
@@ -52,7 +33,6 @@ pub fn managed_proxy_config(mixed_port: u16) -> SystemProxyConfig {
     }
 }
 
-/// 没有可读旧快照时的安全“无代理”目标（仅用于兼容旧 journal）。
 pub fn disabled_proxy_config() -> SystemProxyConfig {
     SystemProxyConfig {
         enabled: false,
@@ -62,19 +42,12 @@ pub fn disabled_proxy_config() -> SystemProxyConfig {
     }
 }
 
-/// Windows ProxyOverride 的标准分隔符。注册表写入统一使用分号，与
-/// Windows Internet Settings 及主流 Clash 系客户端一致；逗号是历史遗留。
 const BYPASS_SEPARATOR: &str = ";";
 
-/// 把绕过列表序列化为 ProxyOverride 字符串（标准分号分隔）。
 fn join_bypass_list(bypass_list: &[String]) -> String {
     bypass_list.join(BYPASS_SEPARATOR)
 }
 
-/// 解析 ProxyOverride 字符串为绕过列表。
-///
-/// 兼容三种历史形态：标准分号 `;`、遗留逗号 `,`、以及两者混合。
-/// 空字符串返回空列表；各段做 trim 并丢弃空段（容错历史/外部写入的空白）。
 fn parse_bypass_list(raw: &str) -> Vec<String> {
     if raw.is_empty() {
         return Vec::new();
@@ -95,7 +68,6 @@ fn open_key() -> Result<winreg::RegKey> {
         .map_err(|e| Error::Other(format!("Failed to open registry key {}: {}", KEY_PATH, e)))
 }
 
-/// 打开指定注册表键（生产路径与测试子键共用）。
 #[cfg(windows)]
 fn open_key_at(subkey: &str) -> Result<winreg::RegKey> {
     use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
@@ -104,9 +76,6 @@ fn open_key_at(subkey: &str) -> Result<winreg::RegKey> {
         .map_err(|e| Error::Other(format!("Failed to open registry key {}: {}", subkey, e)))
 }
 
-/// 通知 WinINet 系统代理配置已变更（注册表写入后立即生效）。
-/// 只改注册表时，已缓存代理设置的进程不会刷新；这两次全局 InternetSetOption
-/// （hInternet = NULL：设置已变更 + 立即刷新缓存）与 clash-verge 等一致。
 #[cfg(target_os = "windows")]
 #[cfg(windows)]
 fn notify_wininet_changed() {
@@ -140,7 +109,6 @@ pub fn restore_system_proxy(snapshot: &SystemProxyConfig) -> Result<()> {
     restore_to_key(&key, snapshot)
 }
 
-/// 把代理设置写入指定的注册表键（生产 / 测试子键共用）。见 `set_system_proxy` 语义。
 #[cfg(windows)]
 fn apply_to_key(
     key: &winreg::RegKey,
@@ -163,14 +131,12 @@ fn apply_to_key(
     } else {
         key.set_value("ProxyEnable", &0u32)
             .map_err(|e| Error::Other(format!("Failed to clear ProxyEnable: {}", e)))?;
-        // 快照里有原 PAC → 写回还原；没有则不动注册表里可能存在的其他值。
         if let Some(url) = auto_config_url {
             key.set_value("AutoConfigURL", &url)
                 .map_err(|e| Error::Other(format!("Failed to restore AutoConfigURL: {}", e)))?;
         }
     }
 
-    // 注册表写入成功后通知 WinINet，让系统代理立即生效（而非等缓存过期）。
     #[cfg(target_os = "windows")]
     notify_wininet_changed();
 
@@ -205,14 +171,12 @@ fn restore_to_key(key: &winreg::RegKey, snapshot: &SystemProxyConfig) -> Result<
     Ok(())
 }
 
-/// 获取当前系统代理状态（含 PAC 脚本地址，供启动快照 / 退出还原使用）
 #[cfg(windows)]
 pub fn get_system_proxy() -> Result<SystemProxyConfig> {
     let key = open_key()?;
     read_from_key(&key)
 }
 
-/// 从指定的注册表键读取代理状态（生产 / 测试子键共用）。见 `get_system_proxy`。
 #[cfg(windows)]
 fn read_from_key(key: &winreg::RegKey) -> Result<SystemProxyConfig> {
     let enabled: u32 = key.get_value("ProxyEnable").unwrap_or(0);

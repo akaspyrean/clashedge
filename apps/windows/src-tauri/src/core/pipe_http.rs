@@ -29,7 +29,6 @@ pub(crate) struct PipeHttpResponse {
 
 impl PipeHttpResponse {
     pub(crate) fn status(&self) -> StatusCode {
-        // The codec only admits valid HTTP status codes.
         StatusCode::from_u16(self.status).unwrap_or(StatusCode::BAD_GATEWAY)
     }
 
@@ -37,7 +36,6 @@ impl PipeHttpResponse {
         serde_json::from_slice(&self.body).map_err(PipeHttpError::Json)
     }
 
-    /// Decode the body as text; used by codec tests only for now.
     #[cfg(test)]
     pub(crate) async fn text(self) -> Result<String, PipeHttpError> {
         Ok(String::from_utf8_lossy(&self.body).into_owned())
@@ -88,15 +86,12 @@ impl From<PipeHttpError> for crate::util::error::Error {
     }
 }
 
-/// Small reqwest-shaped facade for the controller's existing call pattern.
 #[derive(Clone)]
 pub(crate) struct PipeHttpClient {
     pipe_name: std::sync::Arc<dyn Fn() -> String + Send + Sync>,
 }
 
 impl PipeHttpClient {
-    /// Fixed-name client; production code uses [`Self::new_dynamic`] so a rotated
-    /// secret is picked up without rebuilding the client.
     #[cfg(test)]
     pub(crate) fn new(pipe_name: impl Into<String>) -> Self {
         let pipe_name = pipe_name.into();
@@ -140,7 +135,6 @@ impl PipeHttpClient {
     }
 }
 
-/// URL input accepted by `PipeHttpClient`: parsed reqwest URLs and string forms.
 pub(crate) trait IntoPipeUrl {
     fn into_pipe_url(self) -> Result<Url, PipeHttpError>;
 }
@@ -260,13 +254,9 @@ pub(crate) async fn request(
     pipe.write_all(&request).await?;
     pipe.flush().await?;
 
-    // 直接使用 pipe 作为 AsyncRead，read_response 内部会创建单层 BufReader
-    // 避免双重 BufReader 嵌套带来的额外分配与拷贝
     read_response(&mut pipe, method).await
 }
 
-/// Non-Windows: the controller is a loopback TCP HTTP endpoint. Reuse the
-/// same HTTP/1.1 codec; only the byte stream differs from the Windows pipe.
 #[cfg(not(windows))]
 pub(crate) async fn request(
     addr: &str,
@@ -300,7 +290,6 @@ async fn connect_pipe(
         ));
     }
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
-    // 指数退避：1ms → 2ms → 4ms → ... 上限 100ms，避免固定 25ms 造成的无谓延迟
     let mut backoff_ms = 1u64;
     loop {
         match ClientOptions::new().open(pipe_name) {
@@ -336,9 +325,9 @@ fn encode_request(
             length
                 .checked_add(name.len())
                 .and_then(|length| length.checked_add(value.len()))
-                .and_then(|length| length.checked_add(4)) // ": " + CRLF
+                .and_then(|length| length.checked_add(4))
         })
-        .and_then(|length| length.checked_add(2)); // End of headers
+        .and_then(|length| length.checked_add(2));
     if header_bytes.is_none_or(|length| length > MAX_HEADER_BYTES) {
         return Err(PipeHttpError::InvalidRequest(
             "request line and headers exceed size limit",
@@ -411,7 +400,6 @@ async fn read_response<R: AsyncRead + Unpin>(
     reader: &mut R,
     request_method: &str,
 ) -> Result<PipeHttpResponse, PipeHttpError> {
-    // 单层 BufReader，避免调用端再次包装导致双重缓冲
     let mut buffered = BufReader::new(reader);
     let mut interim_count = 0usize;
     loop {
@@ -419,8 +407,6 @@ async fn read_response<R: AsyncRead + Unpin>(
         let status_line = read_header_line(&mut buffered, &mut header_bytes).await?;
         let status = parse_status_line(&status_line)?;
         let headers = read_headers(&mut buffered, &mut header_bytes).await?;
-        // Ignore interim 1xx responses except protocol upgrade, which this REST
-        // client does not support.
         if (100..200).contains(&status) {
             if status == 101 {
                 return Err(PipeHttpError::Protocol("protocol upgrade is unsupported"));
@@ -579,7 +565,7 @@ async fn read_body<R: AsyncBufRead + Unpin>(
     // 使用 take() + read_to_end() 避免 vec![0; length] 预分配并清零内存。
     // read_to_end 在管道提前关闭时不报错（只返回已读字节），必须再显式校验长度：
     // Content-Length 声明 N 字节但实际不足 N（截断响应）必须判为协议错误。
-    let mut body = Vec::with_capacity(length.min(1024 * 1024)); // 避免过大预分配，read_to_end 会自动扩容
+    let mut body = Vec::with_capacity(length.min(1024 * 1024));
     reader
         .take(length as u64)
         .read_to_end(&mut body)

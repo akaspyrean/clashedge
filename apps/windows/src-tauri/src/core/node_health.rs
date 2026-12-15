@@ -1,9 +1,3 @@
-//! Persisted rolling node availability and latency scores.
-//!
-//! A session probes each node against three independent public endpoints. At
-//! least two successful points count as an available session; the score uses the
-//! last 50 sessions per node and is stored under the app data directory.
-
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -16,19 +10,13 @@ use clashedge_core::now_ms;
 use crate::util::error::{Error, Result};
 
 const HISTORY_FILE: &str = "node-health.json";
-// Version 3 keys history by the unified pool's effective node name instead
-// of `profile:node`: a logical node merged from several subscriptions has one
-// identity, so its probe history is shared instead of fragmented per source.
 const HISTORY_VERSION: u32 = 3;
 const MAX_SESSIONS_PER_NODE: usize = 50;
 const MAX_TRACKED_NODES: usize = 500;
 const MAX_NODE_NAME_BYTES: usize = 256;
 const REQUIRED_SUCCESSFUL_POINTS: usize = 2;
-/// Per-network memory only keeps recent evidence; older sessions expire.
 const NETWORK_MEMORY_TTL_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 pub const PROBE_ENDPOINTS: &[&str] = &[
-    // msftconnecttest 优先：Windows NCSI 同源域名，已在 fake-ip-filter 白名单，
-    // 不额外触境外连接；后两个端点提供多源冗余（两点成功才计可用）。
     "https://www.msftconnecttest.com/connecttest.txt",
     "http://www.gstatic.com/generate_204",
     "https://cp.cloudflare.com/generate_204",
@@ -43,8 +31,6 @@ pub struct NodeProbePoint {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ProbeSession {
     tested_at_ms: u64,
-    /// Opaque route identity of the network the probe ran on. Only a hash is
-    /// ever stored (see `network_key`), never an SSID or an address.
     #[serde(default)]
     network: Option<String>,
     points: Vec<NodeProbePoint>,
@@ -75,39 +61,27 @@ struct HistoryFile {
     nodes: HashMap<String, VecDeque<ProbeSession>>,
 }
 
-/// Summary returned to the UI and used for node ranking.
 #[derive(Debug, Clone, Serialize)]
 pub struct NodeHealthSummary {
     pub node: String,
-    /// Combined 0..100 score: 70% rolling availability, 30% median latency.
     pub score: f64,
-    /// Successful sessions divided by retained sessions (0..1).
     pub availability: f64,
-    /// Median of successful endpoint latency samples across retained sessions.
     pub median_latency_ms: Option<u64>,
     pub sessions: usize,
     pub last_available: bool,
     pub last_latency_ms: Option<u64>,
     pub last_tested_at_ms: u64,
-    /// 延迟波动（标准差）：低延迟但高波动的节点不应优先于稳定节点。
     pub latency_jitter_ms: Option<u64>,
-    /// 延迟波动系数（jitter / median）：用于智能切换的稳定性评估。
     pub jitter_ratio: Option<f64>,
-    /// 自适应检测间隔建议（秒）：稳定 300 / 正常 120 / 异常 30 / 新节点 60。
-    /// 随摘要一起返回，UI 不需要再发一次 IPC 才能拿到调度建议。
     pub recommended_probe_interval: Option<u64>,
 }
 
-/// 智能调度建议：检测频率 + 更优候选节点。
 #[derive(Debug, Clone, Serialize)]
 pub struct ProbeAdvice {
-    /// 建议的检测间隔（秒）：稳定 300 / 正常 120 / 异常 30 / 新节点 60。
     pub recommended_interval_sec: u64,
-    /// 当前节点健康度不足且存在明显更优候选时给出目标节点名。
     pub suggested_better_node: Option<String>,
 }
 
-/// Thread-safe owner for the local rolling history.
 pub struct NodeHealthHistory {
     path: PathBuf,
     file: Mutex<HistoryFile>,
@@ -177,8 +151,6 @@ impl NodeHealthHistory {
                 "invalid node name for health history".to_string(),
             ));
         }
-        // The unified pool guarantees one unique effective name per logical
-        // node, so the name is the shared identity across subscriptions.
         let history_key = node.to_string();
         let mut file = self
             .file
@@ -220,8 +192,6 @@ impl NodeHealthHistory {
         Ok(summary)
     }
 
-    /// T13: 智能切换建议 - 判断是否应该切换到更优节点。
-    /// 返回建议切换的目标节点名（如果有明显更优的候选）。
     pub fn suggest_better_node(&self, current: &str, candidates: &[String]) -> Option<String> {
         let file = self
             .file
@@ -270,22 +240,19 @@ impl NodeHealthHistory {
         best.map(|(name, _)| name)
     }
 
-    /// T13: 自适应检测频率 - 稳定节点降低检测频率，异常节点增加检测频率。
-    /// 返回建议的检测间隔（秒）。
     pub fn recommended_probe_interval(&self, node: &str) -> u64 {
         let file = self
             .file
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let Some(sessions) = file.nodes.get(node) else {
-            return 60; // 新节点：每 60s 检测一次（快速建立基线）
+            return 60;
         };
         summarize(node, sessions)
             .recommended_probe_interval
             .unwrap_or(60)
     }
 
-    /// 合并自适应检测频率与切换建议，供 UI / 调度器单次查询。
     pub fn advice(&self, node: &str, candidates: &[String]) -> ProbeAdvice {
         ProbeAdvice {
             recommended_interval_sec: self.recommended_probe_interval(node),
@@ -293,11 +260,6 @@ impl NodeHealthHistory {
         }
     }
 
-    /// Best currently-available node remembered for this network.
-    ///
-    /// Only recent sessions count; at least one must have succeeded and
-    /// successes must outnumber failures. `None` keeps the default scheduling
-    /// so a stale memory can never exclude a recovered node for long.
     pub fn best_node_for_network(&self, network: &str, available: &[String]) -> Option<String> {
         if network.is_empty() || available.is_empty() {
             return None;
@@ -363,10 +325,6 @@ impl NodeHealthHistory {
     }
 }
 
-/// Opaque, stable key for a route fingerprint.
-///
-/// The fingerprint can contain interface addresses; only this short digest is
-/// persisted, so the memory file carries no network identity in clear text.
 pub fn network_key(fingerprint: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(fingerprint.as_bytes());
@@ -393,7 +351,6 @@ fn summarize(node: &str, sessions: &VecDeque<ProbeSession>) -> NodeHealthSummary
         .collect();
     let median_latency_ms = median_latency(&all_points);
 
-    // T13: 计算延迟波动（标准差）和波动系数
     let latencies: Vec<u64> = all_points
         .iter()
         .filter_map(|point| point.delay_ms)
@@ -417,7 +374,6 @@ fn summarize(node: &str, sessions: &VecDeque<ProbeSession>) -> NodeHealthSummary
         .map(|latency| 1000.0 / (1000.0 + latency as f64) * 100.0)
         .unwrap_or(0.0);
 
-    // T13: 波动惩罚 - 高波动节点得分下降
     let jitter_penalty = jitter_ratio.map(|r| r * 30.0).unwrap_or(0.0);
 
     let last = sessions.back();
@@ -575,12 +531,9 @@ mod tests {
             history.best_node_for_network(&wifi, &available).as_deref(),
             Some("A")
         );
-        // Unknown network: no memory, default scheduling stays in charge.
         assert_eq!(history.best_node_for_network("unknown", &available), None);
-        // The remembered node is not available any more.
         let without_a = vec!["B".to_string(), "C".to_string()];
         assert_eq!(history.best_node_for_network(&wifi, &without_a), None);
-        // Only an opaque digest is stored.
         assert!(!wifi.contains("192.168"));
         std::fs::remove_dir_all(dir).ok();
     }

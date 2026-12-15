@@ -40,11 +40,9 @@ use tauri::Manager;
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 use tracing::{error, info, warn};
 
-// Network route fingerprint in util/route_watch.rs (desktop watchdog only).
 #[cfg(desktop)]
 use crate::util::route_watch::network_fingerprint;
 
-/// Tray handle type: real on desktop, never constructed on mobile.
 #[cfg(desktop)]
 pub type TrayHandle = tauri::tray::TrayIcon;
 #[cfg(mobile)]
@@ -72,16 +70,9 @@ pub type TrayHandle = ();
 pub struct AppState {
     pub core_manager: std::sync::OnceLock<crate::core::manager::CoreManager>,
     pub config_manager: std::sync::Mutex<ConfigManager>,
-    /// 应用事务控制器：私有持有配置/运行态事务串行锁，串行所有改
-    /// Config + Mihomo + Windows 的入口。见上文结构注释。
     pub controller: crate::core::app_controller::AppController,
     pub tray: std::sync::Mutex<Option<TrayHandle>>,
-    /// 日志流任务句柄（前端日志页启用/停止；std Mutex，abort 为同步调用）
     pub log_stream: std::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
-    /// 最近一次 mihomo 子进程 PID 缓存（CoreSupervisor 在每次成功 spawn
-    /// 后更新、stop 时清零）。退出清理在 core_manager 锁被 async 任务占用时
-    /// 用它做按 PID 精确清杀——「按进程名 taskkill」会误杀用户自己在跑的
-    /// 其他 mihomo 实例。0 = 本会话从未启动过子进程。
     pub core_pid_cache: std::sync::atomic::AtomicU32,
     /// 本会话最近一次通过 minisign 验签的更新清单（附验签时刻）。
     /// `download_update` 只允许下载这份清单指向的包——WebView 传入的
@@ -89,11 +80,7 @@ pub struct AppState {
     /// `VERIFIED_UPDATE_TTL` 后缓存失效，必须重新 check_update，
     /// 防止用陈旧清单下载已被撤回/替换的版本。
     pub verified_update: std::sync::Mutex<Option<crate::update::VerifiedUpdate>>,
-    /// 主窗口"隐藏代数"：每次隐藏到托盘 / 重新显示都会递增，延迟销毁任务据此判断
-    /// 自己是否已过期（窗口在等待期间又被唤起则不销毁）。
     pub hide_gen: std::sync::atomic::AtomicU64,
-    /// 代理链路健康（节点池巡检写入，状态轮询读取）：区分"进程在跑"与
-    /// "链路真的可用"，不额外产生探测流量。
     pub link_health: crate::core::link_health::LinkHealthCache,
     /// Per-node traffic attributed from mihomo connection counters (session).
     pub traffic_ledger: std::sync::Mutex<clashedge_core::quota::TrafficLedger>,
@@ -118,10 +105,6 @@ impl AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // 单实例插件只支持桌面：移动端由系统管理进程生命周期。
-    // 单实例：重复启动时聚焦已存在的主窗口，而不是再起一份
-    // （托盘应用 + 便携包，双实例会导致两个进程同时操作同一份配置）。
-    // 静默自启（--clash-edge-autostart）时已有实例在跑，不应弹窗打扰。
     #[cfg(desktop)]
     let builder =
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -135,40 +118,30 @@ pub fn run() {
     let builder = tauri::Builder::default();
 
     let app = builder
-        // File access and folder opening remain routed through controlled Rust commands.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_vpn::init())
         .plugin(tauri_plugin_notification::init())
-        // Tauri updater 半成品已移除；当前更新链是已实现的 Portable Updater
-        //（minisign manifest → SHA256 → staging → Launcher 事务替换）。
         .plugin(init_logging())
         .manage(AppState::new())
         .setup(|app| {
             let startup_start = std::time::Instant::now();
             info!("ClashEdge starting...");
 
-            // 获取数据目录（便携 Data/ 或 Tauri 默认 app_data_dir）
             let app_handle = app.handle().clone();
             let data_dir = get_app_data_dir(&app_handle)?;
             info!("Data directory: {:?}", data_dir);
 
-            // 便携包复制/移动/改名后，修复开机自启注册表里可能指向旧位置的路径
-            // 非关键路径：异步执行，不阻塞启动关键路径。
             tauri::async_runtime::spawn(async {
                 if let Err(e) = crate::util::autostart::repair_autostart() {
                     warn!("Failed to repair autostart path: {}", e);
                 }
             });
 
-            // 初始化配置管理器
             {
                 let state = app.state::<AppState>();
                 let mut config_mgr = state.config_manager.lock().unwrap();
                 config_mgr.init(&data_dir)?;
 
-                // 异常恢复与手动关闭/正常退出共用同一 ownership helper。
-                // ownership 已被用户/其他软件拿走时，不写注册表，并把配置意图落回
-                // false，避免核心启动后再次覆盖用户的新代理。
                 let port = config_mgr.get_config().general.mixed_port;
                 match crate::proxy::journal::recover_on_startup(&data_dir, port) {
                     Ok(crate::proxy::journal::ReleaseOutcome::Restored { message, .. }) => {
@@ -189,7 +162,6 @@ pub fn run() {
                 }
             }
 
-            // 初始化核心管理器（与 ConfigManager 共享同一个配置 Arc，单一数据源）
             {
                 let state = app.state::<AppState>();
                 let config_handle = { state.config_manager.lock().unwrap().config_handle() };
@@ -197,10 +169,6 @@ pub fn run() {
                 state.core_manager.set(core_mgr).ok();
             }
 
-            // Detect wake/resume gaps and effective route/DNS changes; Mihomo's
-            // fake-IP cache and url-test group both need a fresh network probe.
-            // Android has no child process to probe: the VpnService owns network
-            // recovery (see ClashVpnService), so this watchdog stays desktop-only.
             #[cfg(desktop)]
             {
                 let watchdog_app = app.handle().clone();
@@ -210,15 +178,10 @@ pub fn run() {
                     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                     let mut last_wall_check = std::time::SystemTime::now();
                     let mut previous = network_fingerprint().await;
-                    // 局部恢复（清 fake-IP + 重测组）连续失败说明控制器可能已失联；
-                    // 升级为一次整进程重启，但有冷却，避免网络抖动时反复重启。
                     let mut recovery_failures: u32 = 0;
                     let mut last_restart: Option<std::time::Instant> = None;
                     loop {
                         ticker.tick().await;
-                        // 没有运行中的内核就没有可恢复的链路：跳过本轮指纹与
-                        // DNS 探测（空闲期零网络唤醒）。内核重新启动后重新取基线，
-                        // 避免拿旧指纹误判成一次网络切换。
                         let serving = {
                             let state = watchdog_app.state::<AppState>();
                             state
@@ -287,21 +250,16 @@ pub fn run() {
                 });
             }
 
-            // 创建系统托盘（内部会把 TrayIcon 存入 AppState.tray）
             #[cfg(desktop)]
             build_tray(app.handle())?;
 
-            // 主窗口：见 create_main_window（导航锁定 / 图标 / 关闭到托盘 / 延迟销毁）。
             #[cfg(desktop)]
             create_main_window(app.handle())?;
-            // 自启动静默驻留托盘：窗口从未显示，同样按"隐藏超时"回收 WebView 内存。
             #[cfg(desktop)]
             if std::env::args().any(|a| a == "--clash-edge-autostart") {
                 schedule_webview_destroy(app.handle());
             }
 
-            // 清理 profiles 目录里上次异常退出遗留的临时文件（>1 小时）
-            // 非关键路径：异步执行，不阻塞启动关键路径。
             if let Ok(dir) = crate::util::paths::get_profiles_dir(app.handle()) {
                 tauri::async_runtime::spawn(async move {
                     let n = crate::util::temp::sweep_stale(&dir, std::time::Duration::from_secs(3600));
@@ -311,14 +269,6 @@ pub fn run() {
                 });
             }
 
-            // 启动核心服务（异步任务内部重新加锁）。
-            // 顺序：先启动 mihomo 并确认监听就绪，再启用系统代理。
-            // 反过来（先写注册表代理再起内核）会在 mihomo 真正监听 7890 之前
-            // 把系统代理指向一个还没人监听的端口，这段时间内所有走代理的请求
-            // （含 WebView2 自身的资源/IPC 回环请求）都会得到 ERR_CONNECTION_REFUSED。
-            // 开机自启时系统刚登录、网络/磁盘可能未就绪，首次启动失败很常见——
-            // 重试数次，避免开机后内核一直不跑。
-            // Android 上没有外部内核进程：由用户在主界面启动 VPN 服务。
             #[cfg(desktop)]
             {
                 let app_handle = app.handle().clone();
@@ -350,9 +300,6 @@ pub fn run() {
                             error!("Failed to start core after {} attempts", attempt);
                             break;
                         }
-                        // 指数退避（2s → 4s → 8s → 16s，封顶 30s）：系统刚登录/磁盘
-                        // 未就绪时，固定 2s 间隔可能在资源尚未就绪时反复失败；
-                        // 指数退避给系统更多准备时间，同时避免无意义的空转。
                         let backoff = START_RETRY_BASE_SECS * (1u64 << std::cmp::min(attempt, 4));
                         let delay = std::time::Duration::from_secs(backoff.min(30));
                         info!(
@@ -362,14 +309,11 @@ pub fn run() {
                         tokio::time::sleep(delay).await;
                     }
 
-                    // 只有内核真正起来之后，才把系统代理打开——避免代理指向死端口。
                     if started && sys_proxy_intent {
                         if let Err(e) =
                             state.controller.apply_system_proxy(&app_handle, true).await
                         {
                             error!("Failed to restore system proxy: {}", e);
-                            // 恢复失败不得让 UI 继续把 system-proxy 当作 ON；
-                            // 配置落回实际状态并推送事件刷新前端。
                             state
                                 .controller
                                 .disable_system_proxy_intent(&app_handle, &e.to_string())
@@ -385,10 +329,6 @@ pub fn run() {
                             .await;
                     }
 
-                    // 提权重启（UAC → --clash-edge-enable-tun）：内核就绪后自动开启
-                    // TUN（持久化 + PATCH 运行中内核 + 回读确认，并推 tun-mode-changed
-                    // 让前端开关就地翻转）。内核没起来时不硬开——apply 会走重启
-                    // 回退也救不回来，只记日志，用户可手动再开。
                     if started
                         && std::env::args().any(|a| a == "--clash-edge-enable-tun")
                     {
@@ -400,13 +340,6 @@ pub fn run() {
                 });
             }
 
-            // 订阅（节点数据）自动更新——间隔 6 小时：
-            // 1. 启动 60s 后先刷一次"过期"订阅（mtime 距今 >6h 才刷，避免
-            //    频繁重启应用时重复拉取；给核心启动与网络就绪留时间）；
-            // 2. 此后每 6 小时全量刷新一次（refresh_all_subscriptions 串行
-            //    拉取并逐个记录更新结果，供首页"节点数据"展示）。
-            // 每轮检查开关：运行中关闭则本轮跳过、重新开启后下一轮恢复。
-            // 仅在用户显式开启"自动更新订阅"时才访问订阅服务器（可预期性与隐私）。
             {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
@@ -448,7 +381,6 @@ pub fn run() {
                 });
             }
 
-            // GeoData / 规则集自动更新：启动 90s 检查一次，此后每 24 小时周期检查一次。
             {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
@@ -470,12 +402,6 @@ pub fn run() {
                 });
             }
 
-            // 节点池后台巡检（P0-3）：每 60s 评估一次 mihomo /proxies 的真实状态；
-            // 节点池整体失活（死亡率 ≥80% 或全部路由组生效节点死亡）时，触发与
-            // 手动测速完全相同的自动恢复链（复用 10 分钟限流与用户开关约束）。
-            // 巡检只读测速历史，自身零探测流量。
-            // Android 没有 CoreManager 子进程（VPN 服务持有内核），巡检无法判定，
-            // 链路健康由启动时的一次真实探测填充；不在此空转耗电。
             #[cfg(desktop)]
             {
                 let app_handle = app.handle().clone();
@@ -484,7 +410,6 @@ pub fn run() {
                 });
             }
 
-            // 启动后静默检查一次应用更新（仅提示，不自动下载 / 安装）。
             {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
@@ -523,13 +448,11 @@ pub fn run() {
         // 裸路径 `core::`/`config::`/`proxy::` 会命中 crate 根部的同名模块
         // （`mod core` 等），导致 E0433：找不到 `__cmd__*` / `__tauri_command_name_*`。
         .invoke_handler(tauri::generate_handler![
-            // Core commands
             crate::commands::core::get_status,
             crate::commands::core::start_core,
             crate::commands::core::stop_core,
             crate::commands::core::restart_core,
             crate::commands::core::reload_config,
-            // Config commands
             crate::commands::config::get_config,
             crate::commands::config::get_config_degraded,
             crate::commands::config::confirm_overwrite_corrupt_config,
@@ -539,14 +462,11 @@ pub fn run() {
             crate::commands::config::export_config,
             crate::commands::config::import_config,
             crate::commands::config::pick_import_file,
-            // Full backup / restore (subscriptions + settings + enabled set)
             crate::commands::backup::export_backup,
             crate::commands::backup::pick_backup_file,
             crate::commands::backup::import_backup,
-            // Connections commands
             crate::commands::connections::get_connections,
             crate::commands::connections::close_all_connections,
-            // Proxy commands
             crate::commands::proxy::set_system_proxy,
             crate::commands::proxy::set_tun_mode,
             crate::commands::proxy::relaunch_for_tun,
@@ -557,17 +477,13 @@ pub fn run() {
             crate::commands::proxy::get_node_probe_advice,
             crate::commands::proxy::get_proxy_groups,
             crate::commands::proxy::select_proxy_group,
-            // Rules commands
             crate::commands::rules::get_rules,
-            // Logs commands
             crate::commands::logs::start_log_stream,
             crate::commands::logs::stop_log_stream,
-            // GeoData commands
             crate::commands::geodata::update_geodata,
             crate::commands::geodata::get_geodata_status,
             crate::commands::geodata::get_geodata_urls,
             crate::commands::geodata::set_geodata_urls,
-            // Profile commands
             crate::commands::profiles::list_profiles,
             crate::commands::profiles::set_profile_enabled,
             crate::commands::profiles::create_profile,
@@ -581,10 +497,8 @@ pub fn run() {
             crate::commands::profiles::update_profile_subscription,
             crate::commands::profiles::set_profile_user_agent,
             crate::commands::profiles::export_profile,
-            // Tray commands
             crate::commands::tray::get_tray_menu_state,
             crate::commands::tray::update_tray_menu,
-            // Utility commands
             crate::commands::util::open_data_dir,
             crate::commands::util::open_logs_dir,
             crate::commands::util::get_app_version,
@@ -595,19 +509,16 @@ pub fn run() {
             crate::commands::util::set_window_background,
             crate::commands::util::set_locale,
             crate::commands::util::get_i18n_messages,
-            // Portable Updater commands
             crate::commands::update::check_update,
             crate::commands::update::update_chain_ready,
             crate::commands::update::download_update,
             crate::commands::update::get_staged_update,
             crate::commands::update::discard_staged_update,
             crate::commands::update::restart_and_apply_update,
-            // Independent signed Mihomo core update channel
             crate::commands::core_update::core_update_chain_ready,
             crate::commands::core_update::check_core_update,
             crate::commands::core_update::download_core_update,
             crate::commands::core_update::get_staged_core_update,
-            // Auto-update status (shown on the dashboard)
             crate::commands::update_status::get_auto_update_status,
             crate::commands::update_status::trigger_auto_recovery,
         ])
@@ -630,11 +541,6 @@ pub fn run() {
     });
 }
 
-/// 退出清理顺序：确认 ownership → 精确恢复 Windows 系统代理 → 复读验证 →
-/// 清除 proxy journal → 停止 Mihomo。系统代理恢复并验证成功后 journal 立即
-/// 清除；Mihomo 的后续停止与 journal 完全解耦——停止失败只记录错误，绝不
-/// 重新创建或保留 proxy journal。恢复/确认失败立即返回（journal 保留、不
-/// 停止 Mihomo），保持现有 fail-safe。
 fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
     let state = app_handle.state::<AppState>();
     let mixed_port = state.config_manager.lock().unwrap().mixed_port();
@@ -650,8 +556,6 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
     };
     match crate::proxy::journal::release_owned_proxy(&data_dir, mixed_port) {
         Ok(crate::proxy::journal::ReleaseOutcome::OwnershipLost) => {
-            // 正常退出前已被用户/其他软件接管：本次不写注册表，同时把下次启动的
-            // 自动接管意图关闭，避免 journal 清除后又把外部代理当作新 baseline。
             let mut cfg_mgr = state.config_manager.lock().unwrap();
             let mut cfg = cfg_mgr.get_config();
             if cfg.general.system_proxy {
@@ -675,11 +579,6 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
         }
     }
 
-    // 尽力卸载 TUN，避免强杀 mihomo 后 wintun 虚拟网卡/接管路由残留。
-    // 仅在配置开启了 TUN 且核心仍在运行时，向 mihomo 控制器发
-    // PATCH /configs {tun:{enable:false}} 让其优雅拆除虚拟网卡/路由；
-    // 2s 硬超时，任何失败都不阻断退出（随后仍会按 PID taskkill 兜底）。
-    // CoreManager::apply_tun 是纯 REST PATCH（不持久化、不重启），适合退出路径。
     let tun_enabled = state.config_manager.lock().unwrap().get_config().tun.enable;
     if tun_enabled {
         if let Some(core) = state.core_manager.get() {
@@ -729,7 +628,6 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
                 "Refusing to kill PID {} on exit: expected mihomo path unknown (ownership cannot be confirmed)",
                 pid
             ),
-            // 持句柄 + 映像路径校验后终止（无 taskkill、无 PID 复用窗口）。
             Some(expected) => match crate::util::process::terminate_owned(pid, &expected, 3000) {
                 Ok(true) => {
                     info!("Killed mihomo (PID {}) on exit (ownership verified)", pid);
@@ -739,7 +637,6 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
                     "mihomo PID {} was not terminated on exit (already gone, access denied or still running)",
                     pid
                 ),
-                // journal 已在代理恢复成功后清除；停止失败只记录，不得重新创建 journal。
                 Err(e) => error!(
                     "Refusing / failed to stop Mihomo PID {} during exit: {} (system proxy was restored, journal already cleared)",
                     pid, e
@@ -754,22 +651,9 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
     }
 }
 
-/// 主窗口隐藏多久后销毁其 WebView（回收 WebView2 常驻内存；托盘唤起时重建）。
 #[cfg(desktop)]
 const WEBVIEW_DESTROY_DELAY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
-/// 创建主窗口。
-///
-/// WebView 导航锁定：仅放行应用自身 origin，其余一律阻止。回调返回 true 放行、
-/// false 拒绝；拒绝时 WebView 停留在当前页面，防止被导航到外部站点
-/// （钓鱼 / 恶意注入 / 加载外部脚本）。放行清单：
-///   - tauri://localhost            （Tauri 自定义协议）
-///   - http/https://tauri.localhost（应用自身资源/IPC origin）
-///   - debug 构建额外放行 dev 服务器 http://localhost:1420（tauri.conf.json devUrl）
-///
-/// Windows 系统主题探测：读取 AppsUseLightTheme（HKCU\...\Themes\Personalize）。
-/// 键不存在（旧版 Windows）或读取失败按浅色处理。
-/// 仅用于选定窗口初始原生底色：浅色系统下若固定深色底，首帧会有一瞬深色闪屏。
 #[cfg(all(desktop, windows))]
 fn system_prefers_light_theme() -> bool {
     use winreg::enums::HKEY_CURRENT_USER;
@@ -781,20 +665,13 @@ fn system_prefers_light_theme() -> bool {
         .unwrap_or(true)
 }
 
-/// Non-Windows: Tauri lets the platform report the native theme, so assume the
-/// light default here (same as a missing registry key on Windows).
 #[cfg(all(desktop, not(windows)))]
 fn system_prefers_light_theme() -> bool {
     true
 }
 
-/// Tauri 2 仅在 WebviewWindowBuilder 上提供 on_navigation，因此主窗口通过 Builder
-/// 创建。窗口被"隐藏超时销毁"后可由 [`show_main_window`] 重新调用本函数重建。
 #[cfg(desktop)]
 pub(crate) fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
-    // 窗口初始底色跟随系统主题（生成自 design/tokens.json 的 bg-page）：
-    // 窗口以 visible(false) 创建、内容就绪后才显示，这里在 build 前按系统主题
-    // 选定原生底色，避免启动闪屏与首屏主题不符。
     let (r, g, b, a) = if system_prefers_light_theme() {
         design_tokens::WINDOW_BG_LIGHT
     } else {
@@ -839,7 +716,6 @@ pub(crate) fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri:
         })
         .build()?;
 
-    // 任务栏/窗口图标：与桌面（exe 内嵌 cat.ico 资源）图标保持一致。
     #[cfg(target_os = "windows")]
     {
         let bytes = include_bytes!("../icons/cat-256x256.png");
@@ -855,7 +731,6 @@ pub(crate) fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri:
         let _ = window.set_decorations(false);
     }
 
-    // 关闭 = 最小化到托盘，并安排一段时间后销毁 WebView 回收内存。
     let handle = app.clone();
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -867,7 +742,6 @@ pub(crate) fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri:
     Ok(window)
 }
 
-/// 显示并聚焦主窗口；窗口已被销毁则先重建。同时取消待执行的延迟销毁。
 #[cfg(desktop)]
 pub(crate) fn show_main_window(app: &tauri::AppHandle) {
     app.state::<AppState>()
@@ -890,8 +764,6 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
-/// 安排"窗口持续隐藏 [`WEBVIEW_DESTROY_DELAY`] 后销毁 WebView"。等待期间窗口被再次
-/// 显示（`show_main_window` 递增代数）或仍可见（用户手动打开 / 最小化）都不会销毁。
 #[cfg(desktop)]
 pub(crate) fn schedule_webview_destroy(app: &tauri::AppHandle) {
     let generation = app
@@ -923,8 +795,6 @@ pub fn cli_main() {
     // 便携包靠 `CLASH_EDGE_DATA_DIR` 定位 `Data/`，缺失会让新实例退化成
     // 安装版判定（写到 %APPDATA%），表现为"配置与订阅全部丢失"。
     crate::util::elevation::apply_relaunch_data_dir();
-    // 启动器在应用更新前调用 `ClashEdge.exe --verify-staged <dir>` 复验暂存更新
-    // 的签名链；该模式只做校验并以退出码返回，不启动 Tauri。
     if let Some(code) = crate::update::cli_verify_staged() {
         std::process::exit(code);
     }

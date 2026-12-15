@@ -1,6 +1,3 @@
-// src-tauri/src/commands/core_update.rs
-//! 独立 Mihomo 核心更新：签名检查、下载与版本化暂存。
-
 use tauri::{command, AppHandle};
 
 use crate::util::error::Result;

@@ -1,6 +1,3 @@
-// src-tauri/src/core/mod.rs
-//! Core module - mihomo process management
-
 pub mod app_controller;
 pub mod config;
 pub mod controller;

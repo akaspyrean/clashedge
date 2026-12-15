@@ -1,21 +1,8 @@
-// Shared product-data generator (T05).
-//
-// One implementation, included by every crate whose build script needs the
-// product contract constants (currently: clashedge-contracts and the Windows
-// shell). The single source of truth is product/product.json; generated output
-// is identical for all consumers, so the two OUT_DIR copies can never drift
-// apart in content — only in location.
-//
-// Usage from a build.rs:
-//   mod product_data_gen { include!(".../crates/clashedge-contracts/build/product_data_gen.rs"); }
-//   product_data_gen::generate_product_data(&std::path::Path::new(&out_dir), &product_json)
-//     .expect("generate product_data.rs");
 
 use std::fs;
 use std::io;
 use std::path::Path;
 
-/// Escape a Rust string literal body (no surrounding quotes added).
 fn escape_rust_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     for c in s.chars() {
@@ -32,12 +19,6 @@ fn escape_rust_string(s: &str) -> String {
     out
 }
 
-/// Generate `product_data.rs` into `out_dir` from the product contract JSON.
-///
-/// The JSON must contain:
-/// - `proxy_groups`: object with keys global / ladder / ai / media / manual / auto
-/// - `rule_sets`: array of built-in rule-set names
-/// - `rules_chain`: array of rule templates with {GROUP_*} placeholders
 pub fn generate_product_data(out_dir: &Path, product_json: &Path) -> io::Result<()> {
     let text = fs::read_to_string(product_json)?;
     let text = text.trim_start_matches('\u{feff}');

@@ -1,21 +1,8 @@
-// src-tauri/src/util/elevation.rs
-//! 管理员/提权状态检测与 UAC 提权重启（仅 Windows；其它平台不作限制）。
-//!
-//! 用途：开启 TUN 前的权限预检。Windows 要求管理员权限才能创建 WinTun 虚拟网卡
-//! 并修改路由表；标准用户尝试开启时 mihomo 会因 `configure tun interface:
-//! Access is denied` 而失败（PATCH 返回 200 但实际未生效——假成功）。在应用侧
-//! 提前检测、给出明确提示，用户确认后 `relaunch_elevated` 走 UAC 以管理员
-//! 身份重启，新实例启动时自动开启 TUN。
-
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::util::error::{Error, Result};
 
-/// 当前进程是否具备管理员权限（elevated）。
-///
-/// Windows：通过进程 token 的 `TokenElevation` 检测；
-/// 其它平台：恒返回 true（无管理员限制，不做预检）。
 #[cfg(windows)]
 pub fn is_elevated() -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
@@ -43,28 +30,21 @@ pub fn is_elevated() -> bool {
     }
 }
 
-/// Parse `id -u` output (pure; unit-tested on every host).
-#[cfg_attr(windows, allow(dead_code))] // used by the Unix privilege check
+#[cfg_attr(windows, allow(dead_code))]
 pub fn parse_uid(raw: &str) -> Option<u32> {
     raw.trim().parse().ok()
 }
 
-/// Linux capability bit for CAP_NET_ADMIN (TUN / route changes without root).
-#[cfg_attr(windows, allow(dead_code))] // used by the Unix privilege check
+#[cfg_attr(windows, allow(dead_code))]
 pub const CAP_NET_ADMIN_BIT: u32 = 12;
 
-/// Whether a hex capability mask (from `/proc/self/status` CapEff) includes
-/// CAP_NET_ADMIN (pure; unit-tested on every host).
-#[cfg_attr(windows, allow(dead_code))] // used by the Unix privilege check
+#[cfg_attr(windows, allow(dead_code))]
 pub fn has_cap_net_admin(cap_eff_hex: &str) -> bool {
     u64::from_str_radix(cap_eff_hex.trim(), 16)
         .map(|mask| mask & (1 << CAP_NET_ADMIN_BIT) != 0)
         .unwrap_or(false)
 }
 
-/// Unix privilege check: root, or CAP_NET_ADMIN on Linux.
-/// Returning a real answer matters: the old stub returned `true` and let TUN
-/// start without privileges, which fails later with a misleading error.
 #[cfg(not(windows))]
 pub fn is_elevated() -> bool {
     let root = std::process::Command::new("id")
@@ -138,17 +118,6 @@ fn quote_windows_arg(value: &str) -> String {
     quoted
 }
 
-/// 以管理员身份（UAC）重启当前应用。
-///
-/// 成功返回后调用方应立即退出当前进程——新实例启动时会先通过
-/// [`wait_for_previous_instance`] 等待旧 PID 退出，避开单实例锁把新实例挡掉。
-/// 附带参数：
-/// - `--clash-edge-elevated-relaunch=<旧 PID>`：新实例等待旧实例退出；
-/// - `--clash-edge-enable-tun`：新实例在内核就绪后自动开启 TUN；
-/// - `--clash-edge-data-dir=<路径>`：新实例沿用同一数据目录（便携包必需）。
-///
-/// 用户在 UAC 弹窗点「否」→ `ShellExecuteExW` 返回 0 且 `GetLastError`
-/// 为 `ERROR_CANCELLED`，映射为明确的取消文案（前端据此提示，不误导为故障）。
 #[cfg(windows)]
 pub fn relaunch_elevated(enable_tun: bool, data_dir: Option<&std::path::Path>) -> Result<()> {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_CANCELLED};
@@ -203,8 +172,7 @@ pub fn relaunch_elevated(enable_tun: bool, data_dir: Option<&std::path::Path>) -
     Ok(())
 }
 
-/// POSIX shell quoting for a single argument (pure; unit-tested everywhere).
-#[cfg_attr(windows, allow(dead_code))] // used by the Unix adapters
+#[cfg_attr(windows, allow(dead_code))]
 pub fn shell_quote(value: &str) -> String {
     let safe = !value.is_empty()
         && value
@@ -217,22 +185,19 @@ pub fn shell_quote(value: &str) -> String {
     }
 }
 
-/// The command that the privileged helper runs (pure).
-#[cfg_attr(windows, allow(dead_code))] // used by the Unix adapters
+#[cfg_attr(windows, allow(dead_code))]
 pub fn elevated_command(exe: &std::path::Path, args: &[String]) -> String {
     let mut parts = vec![shell_quote(&exe.to_string_lossy())];
     parts.extend(args.iter().map(|a| shell_quote(a)));
     parts.join(" ")
 }
 
-/// AppleScript string literal for `do shell script ...` (pure).
-#[cfg_attr(windows, allow(dead_code))] // used by the Unix adapters
+#[cfg_attr(windows, allow(dead_code))]
 pub fn apple_script_literal(command: &str) -> String {
     format!("\"{}\"", command.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Arguments passed to the relaunched instance.
-#[cfg_attr(windows, allow(dead_code))] // used by the Unix adapters
+#[cfg_attr(windows, allow(dead_code))]
 fn relaunch_args(enable_tun: bool, data_dir: Option<&std::path::Path>) -> Vec<String> {
     let mut args = Vec::new();
     if enable_tun {
@@ -244,7 +209,6 @@ fn relaunch_args(enable_tun: bool, data_dir: Option<&std::path::Path>) -> Vec<St
     args
 }
 
-/// macOS: native GUI authorization prompt via osascript; Linux: polkit (pkexec).
 #[cfg(not(windows))]
 pub fn relaunch_elevated(enable_tun: bool, data_dir: Option<&std::path::Path>) -> Result<()> {
     let exe = std::env::current_exe().map_err(Error::Io)?;
@@ -280,9 +244,6 @@ pub fn relaunch_elevated(enable_tun: bool, data_dir: Option<&std::path::Path>) -
     }
 }
 
-/// 提权重启的新实例在启动早期应用携带的数据目录。
-/// 数据目录通过 [`OnceLock`] 缓存，避免在多线程启动阶段修改进程环境。
-/// 非提权启动（无该参数）时不做任何事。
 pub fn apply_relaunch_data_dir() {
     let raw =
         std::env::args().find_map(|a| a.strip_prefix(RELAUNCH_DATA_DIR_ARG).map(|s| s.to_string()));
@@ -303,11 +264,6 @@ pub fn relaunch_data_dir() -> Option<&'static Path> {
     RELAUNCH_DATA_DIR.get().map(PathBuf::as_path)
 }
 
-/// 提权重启的新实例在初始化（含单实例注册）之前，等待旧实例进程退出。
-///
-/// 读取 `--clash-edge-elevated-relaunch=<旧 PID>` 参数；无该参数立即返回。
-/// 最多等 20 秒——超时后照常启动（宁可让单实例锁挡下让用户重试，
-/// 也不让新实例永久卡死在初始化前）。
 #[cfg(windows)]
 pub fn wait_for_previous_instance() {
     let pid = std::env::args().find_map(|a| {
@@ -337,7 +293,6 @@ pub fn wait_for_previous_instance() {
     }
 }
 
-/// 非 Windows 平台：无提权重启，无需等待。
 #[cfg(not(windows))]
 pub fn wait_for_previous_instance() {}
 
@@ -345,7 +300,6 @@ pub fn wait_for_previous_instance() {}
 mod tests {
     use super::*;
 
-    /// 冒烟：函数在任何平台都可调用且不 panic（Windows 上返回真实检测值）。
     #[test]
     fn is_elevated_returns_bool() {
         let _ = is_elevated();
@@ -364,11 +318,9 @@ mod tests {
             std::process::id(),
             "relaunch"
         ));
-        // 只接受绝对路径
         assert!(dir.is_absolute());
         let arg = format!("{}{}", RELAUNCH_DATA_DIR_ARG, dir.to_string_lossy());
 
-        // 解析规则与 apply_relaunch_data_dir 一致：strip_prefix 后取剩余部分
         let parsed = arg
             .strip_prefix(RELAUNCH_DATA_DIR_ARG)
             .map(|s| s.to_string())

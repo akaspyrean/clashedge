@@ -9,15 +9,9 @@ export interface ProfileInfo {
   name: string;
   path: string;
   active: boolean;
-  /** 是否参与统一节点池；多订阅可同时启用。 */
   enabled?: boolean;
-  /** 订阅地址（# subscribe-url: 注释头）；无则为 null，界面据此显示「更新」按钮 */
   url?: string | null;
-  /** 订阅流量 / 到期信息（Subscription-Userinfo 响应头）：
-   *  "upload=..; download=..; total=..; expire=.."，无则为 null。 */
   userinfo?: string | null;
-  /** 单个订阅的自定义 User-Agent（# subscribe-user-agent: 注释头，审计 B7）；
-   *  无则为 null（用内置 mihomo 兼容 UA）。 */
   user_agent?: string | null;
 }
 

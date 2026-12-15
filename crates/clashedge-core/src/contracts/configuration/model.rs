@@ -19,60 +19,39 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// 完整配置结构（对应 config.yaml 顶层字段 + 应用 UI 设置）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct ApplicationConfig {
-    /// 常规设置（flatten 到顶层：mixed-port / allow-lan / mode ...）
     #[serde(flatten)]
     pub general: GeneralConfig,
 
-    /// 外部控制器（mihomo 顶层键 external-controller / secret）
-    /// 使用 flatten 与 config.yaml 顶层布局对齐（这些键位于顶层）：
-    /// 若嵌套在 proxy: 下，serde 会把未知顶层键静默丢弃，写回时值丢失且错位。
     #[serde(default, flatten)]
     pub proxy: ProxyConfig,
 
-    /// TUN 模式
     #[serde(default)]
     pub tun: TunConfig,
 
-    /// DNS
     #[serde(default)]
     pub dns: DnsConfig,
 
-    /// 高级设置
     #[serde(default)]
     pub advanced: AdvancedConfig,
 
-    /// 界面语言
     #[serde(default = "default_locale")]
     pub locale: String,
 
-    /// 规则提供者（订阅来源；默认内置基线 5 组 direct/ai/media/proxy/ad，
-    /// 保证无订阅时也有完整分流所需的 provider 定义，随包附带规则文件可离线加载）
     #[serde(default = "default_rule_providers")]
     pub rule_providers: HashMap<String, serde_norway::Value>,
 
-    /// 代理组（内置基线 6 组：GLOBAL + 扶梯出行/人工智能/影音视听/人工优选/自动优选；
-    /// GLOBAL 为全局模式专用组，仅在配置中存在、不参与代理页面展示；
-    /// 订阅导入后由前端/导入流程填充具体节点）
     #[serde(default = "default_proxy_groups")]
     pub proxy_groups: Vec<serde_norway::Value>,
 
-    /// 内置路由规则（内置基线，
-    /// 保证无订阅时也有完整分流规则而非空配置；订阅规则由导入流程前置插入）
     #[serde(default = "default_rules")]
     pub rules: Vec<String>,
 
-    /// 兜底字段：订阅 / 导入的 mihomo 配置中，凡是结构体未建模的顶层键
-    /// （如 `proxies`、`proxy-providers`、`hosts`、`sniffer` 等）都会进入此映射，
-    /// 保存时原样写回，保证"导入 → 保存 → 重启"过程中未知字段不丢失。
-    /// 这是 AppConfig 与 MihomoConfig 分离的字段保真基石。
     #[serde(default, flatten)]
     pub extra: serde_norway::Mapping,
 
-    /// 分应用代理（Android VpnService）。仅移动端 VPN 服务消费，桌面/iOS 忽略。
     #[serde(default)]
     pub per_app: PerAppConfig,
 }
@@ -107,19 +86,15 @@ pub fn default_locale() -> String {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub struct PerAppConfig {
-    /// "off" | "allow" | "disallow"
     #[serde(default)]
     pub mode: String,
     #[serde(default)]
     pub packages: Vec<String>,
 }
 
-/// Android application id hard limits.
 pub const PER_APP_MAX_PACKAGES: usize = 200;
 pub const PER_APP_MAX_PACKAGE_CHARS: usize = 128;
 
-/// Whether `raw` looks like an Android application id (`com.example.app`):
-/// dot-separated Java identifiers, bounded length.
 pub fn is_valid_package_name(raw: &str) -> bool {
     let raw = raw.trim();
     !raw.is_empty()
@@ -131,11 +106,6 @@ pub fn is_valid_package_name(raw: &str) -> bool {
         })
 }
 
-/// Android VPN app filter derived from [`PerAppConfig`].
-///
-/// `VpnService.Builder` accepts either an allow list or a deny list, never
-/// both; an empty allow list would mean "all apps", so empty always maps to
-/// [`AppRoute::All`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppRoute {
     All,
@@ -153,8 +123,6 @@ impl PerAppConfig {
     }
 }
 
-/// Normalize the stored per-app settings: known mode, de-duplicated valid
-/// package ids in input order, bounded count. Empty package set disables it.
 pub fn normalize_per_app(mode: &str, packages: &[String]) -> PerAppConfig {
     let mode = match mode.trim().to_ascii_lowercase().as_str() {
         "allow" => "allow",
@@ -181,7 +149,6 @@ pub fn normalize_per_app(mode: &str, packages: &[String]) -> PerAppConfig {
     }
 }
 
-/// --- GeneralConfig ---
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct GeneralConfig {
@@ -191,16 +158,9 @@ pub struct GeneralConfig {
     #[serde(default)]
     pub allow_lan: bool,
 
-    /// allow-lan 高级控制——绑定地址（mihomo `bind-address`）。
-    /// None/空 → 不写该键（mihomo 默认绑定所有接口）；
-    /// 常用值："*"（所有接口）、"127.0.0.1"（仅本机，等价关闭 LAN 访问）、
-    /// 具体内网 IP。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bind_address: Option<String>,
 
-    /// 允许访问代理的来源网段白名单（mihomo `lan-allowed-ips`，
-    /// CIDR 列表如 192.168.1.0/24）。空列表 → 不写该键（mihomo 默认
-    /// 0.0.0.0/0 + ::/0 即全部放行）。仅在 allow-lan=true 时写入运行时。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lan_allowed_ips: Vec<String>,
 
@@ -210,49 +170,30 @@ pub struct GeneralConfig {
     #[serde(default)]
     pub ipv6: bool,
 
-    /// GeoData 更新来源模式（应用级：manual / use-external / remote）。
-    /// 用 `serde_norway::Value` 承载：订阅 / 导入的 mihomo 配置里 `geodata-mode`
-    /// 常是 bool（true/false）或 "metax"/"v2ray" 字符串——若建模为 String，
-    /// `geodata-mode: true` 会使整份配置反序列化失败、触发迁移并丢配置。
-    /// Value 类型可同时保真应用级字符串与 mihomo 语义值；应用读取用 `.as_str()`。
     #[serde(default = "default_geodata_mode")]
     pub geodata_mode: serde_norway::Value,
 
-    /// GeoData / 签名规则清单自动更新（启动后 90s 单次检查，>24h 才执行；
-    /// 更新流先拉签名规则清单再补 GeoData）。默认开启。
     #[serde(default = "default_geo_auto_update")]
     pub geo_auto_update: bool,
 
-    /// 启动时是否自动刷新过期订阅（超过 24h 未更新的订阅）。
-    /// 隐式访问订阅服务器涉及可预期性与隐私，故做成显式设置；默认开启。
     #[serde(default = "default_auto_update_subscription")]
     pub auto_update_subscription: bool,
 
-    /// 启动后静默检查一次更新（只检查并提示，不自动下载 / 安装）。
-    /// 与订阅自动刷新一样是显式开关：无常驻定时器，仅启动后单次。
     #[serde(default = "default_auto_check_update")]
     pub auto_check_update: bool,
 
-    /// 启用域名嗅探（TLS / HTTP / QUIC）：TUN 下纯 IP 连接也能按域名规则分流。
-    /// 默认关闭以保持既有行为。订阅自带的 sniffer 配置仍一律不透传。
     #[serde(default)]
     pub sniffer: bool,
 
     #[serde(default = "default_find_process_mode")]
     pub find_process_mode: String,
 
-    /// 代理模式。mihomo 顶层键为 `mode`（rule/global/direct），
-    /// 旧配置写的 `proxy-mode` 键通过 `alias` 保持兼容。
     #[serde(default = "default_proxy_mode", rename = "mode", alias = "proxy-mode")]
     pub proxy_mode: String,
 
     #[serde(default)]
     pub profile: String,
 
-    /// 系统代理开关（应用级状态，与 mihomo 的 allow-lan 分离）。
-    /// 对应 Windows 注册表 Internet Settings 的 ProxyEnable；
-    /// 不是 mihomo 顶层键，不会进入运行时配置。前端/托盘开关读此值，
-    /// 实际生效由 `core::runtime::apply_system_proxy` 写注册表完成。
     #[serde(default)]
     pub system_proxy: bool,
 }
@@ -304,21 +245,16 @@ impl Default for GeneralConfig {
     }
 }
 
-/// --- ProxyConfig ---
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct ProxyConfig {
-    /// 是否启用外部控制器
     #[serde(default = "default_external_controller")]
     pub external_controller: String,
 
-    /// 外部控制器密钥
     #[serde(default = "default_secret")]
     pub secret: String,
 }
 
-/// 派生 Default 会把两个字段初始化为空串（绕过字段级 default=...），
-/// 导致新配置写出的 external-controller 为空。手写 Default 对齐字段默认值。
 impl Default for ProxyConfig {
     fn default() -> Self {
         Self {
@@ -332,14 +268,10 @@ fn default_external_controller() -> String {
     "127.0.0.1:9090".to_string()
 }
 
-/// 固定占位密钥：仅供 `ApplicationConfig::default()` 与旧配置迁移兜底，
-/// 真实安装初始化时被 `ConfigManager::init` 轮换为随机值。
 pub fn default_secret_placeholder() -> &'static str {
     "clash-edge-secret"
 }
 
-/// 脱敏占位符：`get_config` 返回给前端时用它替代真实 secret。
-/// `update_config`/`import_config` 见到此值或空串时保留现有真实密钥，不轮换。
 pub const SECRET_REDACTED: &str = "********";
 
 fn default_secret() -> String {
@@ -355,7 +287,6 @@ fn default_secret() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct TunConfig {
-    /// 是否启用 TUN 模式
     #[serde(default)]
     pub enable: bool,
 
@@ -364,7 +295,6 @@ pub struct TunConfig {
     #[serde(default = "default_tun_stack")]
     pub stack: String,
 
-    /// 自动路由（开设/取消 Windows 默认路由表条目，交给 TUN 内核接管流量）
     #[serde(default = "default_tun_auto_route")]
     pub auto_route: bool,
 
@@ -372,16 +302,12 @@ pub struct TunConfig {
     #[serde(default = "default_tun_auto_detect_interface")]
     pub auto_detect_interface: bool,
 
-    /// 网卡名称（当 auto_detect_interface 为 false 时使用）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interface_name: Option<String>,
 
-    /// 严格路由（mihomo `strict-route`）：强制所有流量经 TUN，避免 Windows 多网卡
-    /// 并行 DNS 解析造成的 DNS 泄漏与 Wi-Fi 双栈 IPv6 漏流。默认开启。
     #[serde(default = "default_tun_strict_route")]
     pub strict_route: bool,
 
-    /// 独立端点 NAT（mihomo `endpoint-independent-nat`）：开启 Full Cone NAT，提升游戏与 P2P 体验。
     #[serde(default = "default_tun_endpoint_independent_nat")]
     pub endpoint_independent_nat: bool,
 
@@ -393,8 +319,6 @@ pub struct TunConfig {
     pub dns_hijack: Vec<String>,
 }
 
-/// 派生 Default 会让 stack 变成空串，写进 config.yaml 后 mihomo 报
-/// "invalid tun stack" 拒绝启动。手写 Default 对齐字段默认值。
 impl Default for TunConfig {
     fn default() -> Self {
         Self {
@@ -429,48 +353,36 @@ fn default_dns_hijack() -> Vec<String> {
     vec!["any:53".to_string(), "tcp://any:53".to_string()]
 }
 
-/// --- DnsConfig ---
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct DnsConfig {
-    /// 是否启用 DNS
     #[serde(default = "default_dns_enable")]
     pub enable: bool,
 
-    /// DNS 监听地址
     #[serde(default = "default_dns_listen")]
     pub listen: String,
 
-    /// IPv6 启用
     #[serde(default)]
     pub ipv6: bool,
 
-    /// 增强模式：fake-ip 或 fallback
     #[serde(default = "default_dns_enhanced_mode")]
     pub enhanced_mode: String,
 
-    /// 假 IP 范围
     #[serde(default = "default_dns_fake_ip_range")]
     pub fake_ip_range: String,
 
-    /// DoH 优先使用 HTTP/3
     #[serde(default = "default_dns_prefer_h3")]
     pub prefer_h3: bool,
 
-    /// 假 IP 过滤器
     #[serde(default = "default_dns_fake_ip_filter")]
     pub fake_ip_filter: Vec<String>,
 
-    /// 默认 nameserver
     #[serde(default = "default_dns_default_nameserver")]
     pub default_nameserver: Vec<String>,
 
-    /// Nameserver（通过 DNS-over-HTTPS 等）
     #[serde(default = "default_dns_nameserver")]
     pub nameserver: Vec<String>,
 
-    /// DoH 端点列表（自定义 DNS-over-HTTPS 上游）。
-    /// 空 = 使用内置默认（阿里/腾讯 DoH）。仅当 nameserver 包含 https:// 时生效。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub doh_endpoints: Vec<String>,
 
@@ -480,9 +392,6 @@ pub struct DnsConfig {
     #[serde(default = "default_dns_proxy_server_nameserver")]
     pub proxy_server_nameserver: Vec<String>,
 
-    /// 应用级 DoH 故障兜底开关（不透传 mihomo）：true 时 `build_runtime_config`
-    /// 的 `nameserver` 仅输出明文 IP（复用 `proxy_server_nameserver` 同源地址），
-    /// 用于 TUN 断网且确认 DoH 被当前网络/运营商阻断时的一键回退。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disable_doh: bool,
 }
@@ -521,8 +430,6 @@ fn default_dns_fake_ip_range() -> String {
     "198.18.0.1/16".to_string()
 }
 fn default_dns_prefer_h3() -> bool {
-    // false：UDP 443 受限 WiFi 下 DoH 首选 H3 会先超时再回退，拖慢首解析；
-    // mihomo 官方示例默认不开 H3。用户可在设置页手动开启。
     false
 }
 fn default_dns_fake_ip_filter() -> Vec<String> {
@@ -531,8 +438,6 @@ fn default_dns_fake_ip_filter() -> Vec<String> {
         "+.local".to_string(),
         "+.home.arpa".to_string(),
         "localhost.ptlogin2.qq.com".to_string(),
-        // `+.domain` already covers the apex and all subdomains in mihomo;
-        // `*.domain` and bare `domain` duplicates are redundant.
         "+.msftconnecttest.com".to_string(),
         "+.msftncsi.com".to_string(),
         "time.*.com".to_string(),
@@ -552,10 +457,6 @@ fn default_dns_nameserver() -> Vec<String> {
         "https://doh.pub/dns-query".to_string(),
     ]
 }
-/// 自定义 DoH 端点（空 = 使用内置默认）。配置示例：
-/// doh-endpoints:
-///   - https://dns.google/dns-query
-///   - https://cloudflare-dns.com/dns-query
 fn default_dns_doh_endpoints() -> Vec<String> {
     Vec::new()
 }
@@ -565,19 +466,12 @@ fn default_dns_proxy_server_nameserver() -> Vec<String> {
     vec!["223.5.5.5".to_string(), "119.29.29.29".to_string()]
 }
 
-/// --- AdvancedConfig ---
-///
-/// 只保留真正被后端消费的字段。历史上的 disable-commit-animation / log-format /
-/// explicit-proxy / connect|read|write-timeout / geox-url 从未接入任何逻辑
-/// （审计 B9），已删除；旧配置里的这些键反序列化时被忽略，不影响加载。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub struct AdvancedConfig {
-    /// GeoIP 自定义下载地址（空 = 使用内置源）。仅作用于手动 / 自动 GeoData 更新。
     #[serde(default)]
     pub geoip_url: String,
 
-    /// GeoSite 自定义下载地址（空 = 使用内置源）
     #[serde(default)]
     pub geosite_url: String,
 
@@ -588,31 +482,16 @@ pub struct AdvancedConfig {
     #[serde(default)]
     pub tcp_concurrent: bool,
 
-    /// mihomo `unified-delay`（统一延迟计量）：url-test 延迟去掉握手差异
-    /// （RTT×2 计量），不同协议间横向可比。默认 false 保持现网行为；
-    /// url-test 探测参数（interval 120s / tolerance 100ms / max-failed-times 2）
-    /// 由内置组基线统一，见 `default_proxy_groups`。
     #[serde(default)]
     pub unified_delay: bool,
 }
 
-/// 内置规则集名称（顺序无关）。
-/// 单一来源：product/product.json（构建期由 build.rs 生成 product_data.rs，D4-4），
-/// 与 Android 端共享同一份数据文件，禁止在本文件手写字面量副本。
 pub const BUILTIN_RULE_SETS: &[&str] = product_data::BUILTIN_RULE_SETS_SHARED;
 
-/// 生成于 build.rs 的产品级共享常量（组名 / 规则集名 / 规则链模板）。
-/// 供 config::model 与 core::config（运行时配置生成）、util::normalizer（保留名）消费。
 pub mod product_data {
     include!(concat!(env!("OUT_DIR"), "/product_data.rs"));
 }
 
-/// 内置规则提供者：默认基线的 rule-providers 定义。
-///
-/// 一律是本地 `type: file`（`./rules/<name>.yaml`，相对 mihomo 的 `-d` 目录 Data/）：
-/// 随包附带这些文件，离线也能加载；刷新由 `geodata::rules` 的**签名清单更新器**
-/// 负责（验签 + 逐文件 SHA256 + 回滚保护），不再让 mihomo 自行从 `main` 分支
-/// 浮动拉取未经校验的内容（审计 A4）。
 pub fn default_rule_providers() -> HashMap<String, serde_norway::Value> {
     BUILTIN_RULE_SETS
         .iter()
@@ -628,9 +507,6 @@ fn builtin_rule_provider(name: &str) -> serde_norway::Value {
     .unwrap_or_default()
 }
 
-/// 把旧配置里持久化的内置 `type: http` 规则集（指向外部仓库 main 分支）迁移为本地
-/// `type: file`。用户自定义的其它规则集、以及指向别处的同名 provider 保持原样。
-/// 返回是否发生了迁移。
 pub fn migrate_builtin_rule_providers(
     providers: &mut HashMap<String, serde_norway::Value>,
 ) -> bool {
@@ -671,7 +547,6 @@ pub fn migrate_builtin_rule_providers(
 /// mihomo（v1.19.x）拒绝 proxies 为空的代理组，无订阅时的空列表由
 /// `build_runtime_config` 在生成运行时配置时补 DIRECT 占位（仅零节点状态）。
 pub fn default_proxy_groups() -> Vec<serde_norway::Value> {
-    // 组名来自 product/product.json（build.rs 生成），与 Android 端同源。
     let yaml = format!(
         r#"
 - name: {global}

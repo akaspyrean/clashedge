@@ -1,6 +1,3 @@
-// src-tauri/src/commands/geodata.rs
-//! 地理数据命令：手动更新、状态查询、URL 配置
-
 use crate::util::error::Result;
 use tauri::{command, Manager, State};
 
@@ -28,7 +25,6 @@ pub async fn get_geodata_urls(state: State<'_, crate::AppState>) -> Result<serde
 #[command]
 pub async fn set_geodata_urls(app: tauri::AppHandle, urls: serde_json::Value) -> Result<()> {
     let pick = |k: &str| urls.get(k).and_then(|v| v.as_str()).map(|s| s.to_string());
-    // 经 AppController：事务锁 + 降级守卫 + URL 校验
     let state = app.state::<crate::AppState>();
     state
         .controller

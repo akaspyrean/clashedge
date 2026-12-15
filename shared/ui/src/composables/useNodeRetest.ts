@@ -1,5 +1,3 @@
-// src/composables/useNodeRetest.ts - 节点格上的「重新测速」：按节点名维护在途集合，
-// 同一节点连点不重复发起；首页「快捷切换」与代理页共用。
 import { ref } from "vue";
 import { useProxyStore } from "@/stores/proxy";
 

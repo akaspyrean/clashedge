@@ -1,16 +1,3 @@
-// src-tauri/src/util/geoip.rs
-//! IP → 国家代码（读取 `Data/Country.mmdb`）。
-//!
-//! 只用于「节点名无法推断地区」时的兜底：匿名节点名（例如
-//! `JMS-1416430@c37s1...`）不含国家信息，但其 `server` 字段指向真实机房，
-//! 解析成 IP 后查本地 MaxMind DB 即可得到国家。
-//!
-//! 设计约束：
-//! - **纯本地**：不调用任何在线地理 API；数据库随 GeoData 一起分发。
-//! - **容错**：数据库缺失 / 损坏、DNS 失败都返回 `None`，绝不阻塞代理功能。
-//! - **缓存**：DB reader 按路径 + mtime 缓存；主机 → 国家结果带 TTL，
-//!   避免每次打开代理页都重新 DNS + 查库。
-
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -22,11 +9,8 @@ use parking_lot::Mutex;
 
 /// 单次系统 DNS 解析上限：节点格加载不能因为某个坏域名卡住。
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(1);
-/// 成功结果的缓存时间（机房 IP 短期内不会频繁跨国迁移）。
 const HIT_TTL: Duration = Duration::from_secs(6 * 60 * 60);
-/// 失败结果的短缓存：避免页面轮询反复打 DNS，同时允许网络恢复后重试。
 const MISS_TTL: Duration = Duration::from_secs(5 * 60);
-/// 并发解析上限，避免节点很多时瞬间发起大量 DNS 查询。
 pub const MAX_CONCURRENT_LOOKUPS: usize = 8;
 
 struct DbCache {
@@ -40,7 +24,6 @@ type CountryCache = HashMap<String, (Option<String>, Instant)>;
 static DB: Lazy<Mutex<Option<DbCache>>> = Lazy::new(|| Mutex::new(None));
 static COUNTRY_CACHE: Lazy<Mutex<CountryCache>> = Lazy::new(|| Mutex::new(HashMap::new()));
 
-/// 直接用 IP 查国家代码（ISO 3166-1 alpha-2，例如 `US` / `HK`）。
 pub fn country_code_for_ip(db: &Path, ip: IpAddr) -> Option<String> {
     let mut guard = DB.lock();
     let modified = std::fs::metadata(db).ok()?.modified().ok()?;
@@ -59,9 +42,6 @@ pub fn country_code_for_ip(db: &Path, ip: IpAddr) -> Option<String> {
 
     let reader = &guard.as_ref()?.reader;
     let result = reader.lookup(ip).ok()?;
-    // 优先使用 MaxMind 的 country 字段；某些记录（云/CDN 段）只有
-    // registered_country，或把组织名塞进 iso_code（如 GOOGLE/CLOUDFLARE）。
-    // 这里只接受真正像 ISO 3166-1 alpha-2 的代码，避免把组织名当国家。
     let primary: Option<String> = result
         .decode_path(&path!["country", "iso_code"])
         .ok()
@@ -76,7 +56,6 @@ pub fn country_code_for_ip(db: &Path, ip: IpAddr) -> Option<String> {
         .find(|code| is_country_code(code))
 }
 
-/// 是否为可展示的两位国家代码（排除 MaxMind 的 A1/A2/O1 与 EU/AP 等非国家代码）。
 fn is_country_code(code: &str) -> bool {
     code.len() == 2
         && code.chars().all(|c| c.is_ascii_alphabetic())
@@ -104,7 +83,6 @@ pub async fn country_code_for_server(
         return cached;
     }
 
-    // 1) 系统解析（快）：只接受不在 fake-ip 段内的地址。
     let mut chosen = None;
     if let Ok(Ok(addrs)) =
         tokio::time::timeout(RESOLVE_TIMEOUT, tokio::net::lookup_host((host.as_str(), 0))).await
@@ -115,7 +93,6 @@ pub async fn country_code_for_server(
         chosen = prefer_ipv4(real);
     }
 
-    // 2) TUN + fake-ip（或被污染/解析失败）：DoH 取真实 A/AAAA，经 IP 端点出站。
     if chosen.is_none() {
         if let Ok(addrs) = crate::util::fetch::resolve_real_addrs(&host).await {
             chosen = prefer_ipv4(addrs.into_iter());
@@ -127,23 +104,19 @@ pub async fn country_code_for_server(
     code
 }
 
-/// 去掉端口、IPv6 方括号和空白；空主机名返回 `None`。
 fn normalize_host(server: &str) -> Option<String> {
     let trimmed = server.trim();
     if trimmed.is_empty() {
         return None;
     }
-    // 裸 IP 字面量（IPv4 / IPv6，无端口）
     if trimmed.parse::<IpAddr>().is_ok() {
         return Some(trimmed.to_string());
     }
-    // `[2001:db8::1]:443` / `[2001:db8::1]`
     if let Some(rest) = trimmed.strip_prefix('[') {
         let end = rest.find(']')?;
         let host = &rest[..end];
         return (!host.is_empty()).then(|| host.to_string());
     }
-    // `host:port`（域名不会包含冒号；裸 IPv6 已在上面的 parse 分支处理）
     let host = trimmed.split(':').next().unwrap_or(trimmed);
     (!host.is_empty()).then(|| host.to_string())
 }
@@ -173,7 +146,6 @@ fn cached_country(host: &str) -> Option<Option<String>> {
 
 fn cache_country(host: String, code: Option<String>) {
     let mut guard = COUNTRY_CACHE.lock();
-    // 上限保护：极端订阅（上千节点）也不让缓存无限增长。
     if guard.len() >= 4096 {
         guard.clear();
     }
@@ -223,7 +195,6 @@ mod tests {
         assert!(!super::is_country_code(""));
     }
 
-    /// 真实库冒烟测试（CI 没有 Country.mmdb 时跳过）：设置 COUNTRY_MMDB 后运行。
     #[test]
     fn real_database_lookup_when_available() {
         let Ok(path) = std::env::var("COUNTRY_MMDB") else {
@@ -249,7 +220,6 @@ mod tests {
         );
     }
 
-    /// 强制把系统解析结果视为 fake-ip，验证 DoH 兜底路径（需网络 + COUNTRY_MMDB）。
     #[tokio::test]
     async fn domain_uses_doh_when_system_dns_is_fake() {
         let Ok(path) = std::env::var("COUNTRY_MMDB") else {

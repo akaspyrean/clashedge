@@ -49,7 +49,6 @@ describe("useAdaptiveProbe", () => {
   it("does not spin when a probe fails without updating the sample age", async () => {
     vi.useFakeTimers();
     const probe = vi.fn(async () => {});
-    // age stays Infinity: recomputing "due" after the probe would fire at 0ms.
     mountProbe({ node: () => "A", enabled: () => true, ageMs: () => Infinity, probe });
 
     await vi.advanceTimersByTimeAsync(0);

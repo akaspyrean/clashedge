@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// 全局唯一确认框：渲染 useConfirm 的单例状态。
-// 危险操作默认聚焦「取消」（Windows 习惯：取消在左，确认在右），
-// Esc 关闭、点击遮罩关闭，焦点在弹出后主动转移。
 import { nextTick, ref, watch } from "vue";
 import { confirmState, settleConfirm } from "@/composables/useConfirm";
 

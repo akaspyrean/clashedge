@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// 轻量按钮：替代 Element Plus Button。
-// 仅覆盖产品实际使用的变体（primary / warning / plain / text / small / loading）。
-// 原生属性（@click、aria-*、disabled 等）通过 inheritAttrs 落到 <button> 上。
 import { computed } from "vue";
 
 const props = withDefaults(

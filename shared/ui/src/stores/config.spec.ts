@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Mock @tauri-apps/api/core 的 invoke：store 的 save() / patch() 走 invoke
-// 触发后端命令；测试只关心前端 store 状态机，不验证后端行为。
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
@@ -57,9 +55,6 @@ function baseConfig(): ClashConfig {
   };
 }
 
-/** 直接准备 store 的 config + baseline，绕过 load()（load 调 invoke 且
- *  structuredClone 对 Pinia reactive proxy 在 jsdom 下会报 DataCloneError——
- *  生产环境无此问题，但测试需要可重复）。 */
 function primeStore(store: ReturnType<typeof useConfigStore>, cfg: ClashConfig) {
   store.config = JSON.parse(JSON.stringify(cfg));
   store.baseline = JSON.parse(JSON.stringify(cfg));
@@ -83,7 +78,6 @@ describe("config store / diffFromBaseline (深比较)", () => {
     const store = useConfigStore();
     primeStore(store, baseConfig());
 
-    // 用户只在 Settings 改了 mixed-port，没碰 tun/dns
     if (store.config) store.config["mixed-port"] = 7891;
 
     const diff = store.diffFromBaseline();
@@ -107,7 +101,6 @@ describe("config store / diffFromBaseline (深比较)", () => {
     const store = useConfigStore();
     primeStore(store, baseConfig());
 
-    // 用户只改了一个无关字段
     if (store.config) store.config["allow-lan"] = true;
 
     const diff = store.diffFromBaseline();
@@ -121,7 +114,6 @@ describe("config store / diffFromBaseline (深比较)", () => {
     const store = useConfigStore();
     primeStore(store, baseConfig());
 
-    // 改了又改回
     if (store.config && store.config.tun) {
       store.config.tun.enable = true;
       store.config.tun.enable = false;
@@ -188,12 +180,11 @@ describe("config store / degraded mode (P0 损坏配置降级提示)", () => {
       store.degraded = true;
       if (store.config) store.config["mixed-port"] = 7892;
 
-      // updateFields 成功 → save() 末尾 load() 再拉一次 get_config
       invokeMock
         .mockResolvedValueOnce(undefined)
         .mockResolvedValueOnce(baseConfig());
 
-      await store.save(); // 默认 acknowledgeCorruptConfig=false
+      await store.save();
 
       const [cmd, args] = invokeMock.mock.calls[0] as [string, Record<string, unknown>];
       expect(cmd).toBe("update_config_fields");
@@ -207,8 +198,8 @@ describe("config store / degraded mode (P0 损坏配置降级提示)", () => {
     if (store.config) store.config["mixed-port"] = 7893;
 
     invokeMock
-      .mockResolvedValueOnce(undefined) // updateFields
-      .mockResolvedValueOnce(baseConfig()); // load() 的 get_config
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(baseConfig());
 
     await store.save(true);
 

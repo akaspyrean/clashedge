@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// 与 config.spec.ts 同一模式：mock @tauri-apps/api/core 的 invoke，
-// 测试只关心 profiles store 的状态机，不验证后端行为。
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
@@ -68,7 +66,6 @@ describe("profiles store state machine", () => {
     await store.rename("机场A", "机场C");
     expect(invokeMock).toHaveBeenCalledWith("rename_profile", { oldName: "机场A", newName: "机场C" });
 
-    // 每个命令后都重新拉列表：create(2) + remove(2) + rename(2) = 6 次 invoke
     expect(invokeMock).toHaveBeenCalledTimes(6);
   });
 
@@ -80,7 +77,6 @@ describe("profiles store state machine", () => {
     await store.activate("机场B");
 
     expect(invokeMock).toHaveBeenCalledWith("activate_profile", { name: "机场B" });
-    // 本地 map，不触发 list_profiles
     expect(invokeMock).not.toHaveBeenCalledWith("list_profiles");
     expect(store.activeProfile?.name).toBe("机场B");
     const names = store.profiles.filter((p) => p.active).map((p) => p.name);

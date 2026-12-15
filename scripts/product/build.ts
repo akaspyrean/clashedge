@@ -1,8 +1,3 @@
-// scripts/product/build.ts - single-source product groups generator.
-// Reads shared/product.json proxy_groups and writes
-// shared/ui/src/constants/product-groups.ts.
-// Run from apps/windows: `npm run product`. Output is deterministic (LF, stable
-// order), so CI can verify it with `git diff --exit-code`.
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -20,11 +15,9 @@ const outPath: string = resolve(root, "shared/ui/src/constants/product-groups.ts
 
 const groups: Record<string, string> = productJson.proxy_groups;
 
-// Frontend semantic IDs keep "proxy" instead of "ladder" (UI legacy),
-// but all DISPLAY NAMES come from product.json.
 const SEMANTIC_MAP: Record<string, string> = {
   global: "global",
-  ladder: "proxy", // display name maps to semantic ID "proxy"
+  ladder: "proxy",
   ai: "ai",
   media: "media",
   manual: "manual",
@@ -40,7 +33,6 @@ for (const [key, displayName] of Object.entries(groups)) {
   idToName[semanticId] = displayName;
 }
 
-// Rule panel canonical order (semantic IDs).
 const RULE_PANEL_ORDER: string[] = ["proxy", "ai", "media", "auto", "manual"];
 
 const header: string = [
@@ -74,14 +66,12 @@ const orderBlock =
 
 const ts: string = header + nameToIdBlock + "\n\n" + idToNameBlock + "\n\n" + orderBlock + "\n";
 
-// --check: compare with the committed output instead of writing (CI drift gate).
 const check: boolean = process.argv.includes("--check");
 if (check) {
   let existing = "";
   try {
     existing = readFileSync(outPath, "utf8");
   } catch {
-    // missing counts as stale
   }
   if (existing.replace(/\r\n/g, "\n") !== ts.replace(/\r\n/g, "\n")) {
     console.error(`product-groups: OUT OF DATE ${outPath} (run npm run product)`);

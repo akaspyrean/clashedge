@@ -1,13 +1,3 @@
-// T07 量化基线测量库。
-//
-// 提供与产品运行无关的纯测量原语：
-// - 可重复执行的采样基准（P50/P95/P99 + 样本数）；
-// - 订阅解析 -> 节点归一化 -> 运行时配置合成的端到端纯函数管线，
-//   与 Windows 壳层实际消费的 clashedge-core / clashedge-application 代码路径一致。
-//
-// 该 crate 不依赖 Tauri、Tokio、Windows API、UI 或网络；所有测量均在
-// 本地完成，可作为 CI 与手动入口的共用测量后端。
-
 #![forbid(unsafe_code)]
 
 use std::time::Instant;
@@ -23,14 +13,12 @@ use clashedge_core::uri_list::parse as parse_uri_list;
 use serde::Serialize;
 use serde_json::Value;
 
-/// 单次采样结果（微秒）。
 #[derive(Debug, Clone, Serialize)]
 pub struct Sample {
     pub name: String,
     pub elapsed_us: u64,
 }
 
-/// 分位数统计。
 #[derive(Debug, Clone, Serialize)]
 pub struct Percentiles {
     pub p50_us: f64,
@@ -41,7 +29,6 @@ pub struct Percentiles {
     pub max_us: u64,
 }
 
-/// 单个基准指标的完整采样报告。
 #[derive(Debug, Clone, Serialize)]
 pub struct Benchmark {
     pub name: String,
@@ -52,7 +39,6 @@ pub struct Benchmark {
     pub percentiles: Percentiles,
 }
 
-/// 管线各阶段耗时（微秒）。
 #[derive(Debug, Clone, Serialize)]
 pub struct PipelineStage {
     pub uri_parse_us: u64,
@@ -64,7 +50,6 @@ pub struct PipelineStage {
     pub total_us: u64,
 }
 
-/// 端到端管线测量结果。
 #[derive(Debug, Clone, Serialize)]
 pub struct PipelineReport {
     pub input_bytes: usize,
@@ -75,7 +60,6 @@ pub struct PipelineReport {
     pub stages_us: PipelineStage,
 }
 
-/// 基线报告顶层容器（机器可读，由入口脚本组装上下文并序列化）。
 #[derive(Debug, Clone, Serialize)]
 pub struct BaselineReport {
     pub label: String,
@@ -84,7 +68,6 @@ pub struct BaselineReport {
     pub benchmarks: std::collections::BTreeMap<String, Benchmark>,
 }
 
-/// 对升序采样求分位数（最近似等级法，与主流工具保持一致）。
 fn percentile(sorted: &[u64], p: f64) -> f64 {
     if sorted.is_empty() {
         return 0.0;
@@ -99,10 +82,6 @@ fn percentile(sorted: &[u64], p: f64) -> f64 {
     sorted[lo] as f64 * (1.0 - f) + sorted[hi] as f64 * f
 }
 
-/// 对无名闭包重复采样，返回微秒样本与分位数。
-///
-/// `warmup` 轮不计入统计；每轮前不做强制 GC（Rust 无托管堆），保证测量
-/// 的是稳态代码路径本身的开销。
 pub fn benchmark<F>(name: &str, warmup: usize, runs: usize, mut f: F) -> Benchmark
 where
     F: FnMut(),
@@ -134,29 +113,24 @@ where
     }
 }
 
-/// 单次管线运行，返回各阶段耗时与关键计数。
 pub fn run_pipeline_once(input: &str, reserved_names: &[&str]) -> PipelineReport {
     let input_bytes = input.len();
     let input_lines = input.lines().count();
 
-    // 阶段 1：分享链接 / 白名单 URI 列表解析（clashedge-core::uri_list）
     let t0 = Instant::now();
     let parsed = parse_uri_list(input);
     let uri_parse_us = t0.elapsed().as_micros() as u64;
 
-    // 阶段 2：订阅头注释剥离（与产品 YAML 订阅导入一致）
     let t0 = Instant::now();
     let stripped = strip_subscribe_header(input);
     let header_strip_us = t0.elapsed().as_micros() as u64;
 
-    // 阶段 3：订阅头字段提取（etag / user-agent / subscribe-url，脱敏路径）
     let t0 = Instant::now();
     let _url = extract_subscribe_url(&stripped);
     let _etag = extract_subscription_etag(&stripped);
     let _ua = extract_subscribe_user_agent(&stripped);
     let header_extract_us = t0.elapsed().as_micros() as u64;
 
-    // 阶段 4：节点归一化（上限、按名去重、保留名冲突重命名）
     let t0 = Instant::now();
     let normalized = finalize(
         parsed.proxies.clone(),
@@ -167,14 +141,10 @@ pub fn run_pipeline_once(input: &str, reserved_names: &[&str]) -> PipelineReport
     .expect("fixture 节点数应在上限内");
     let normalize_us = t0.elapsed().as_micros() as u64;
 
-    // 阶段 5：运行时配置合成（应用层：内置代理组骨架 + 规则链 + 节点注入）
     let t0 = Instant::now();
     let app = merge_rules(ApplicationConfig::default());
     let merge_rules_us = t0.elapsed().as_micros() as u64;
 
-    // 阶段 6：序列化为运行时 JSON 配置（mihomo 投下前的最终表示）。
-    // proxies 通过 serde_json 往返注入：serde_norway::Value 的 Mapping 不在
-    // 本 crate 依赖面内，往返转换的额外成本包含在 serialize 阶段测量中。
     let t0 = Instant::now();
     let mut runtime = serde_json::to_value(&app).unwrap_or(Value::Null);
     if let Some(obj) = runtime.as_object_mut() {
@@ -222,7 +192,6 @@ pub fn run_pipeline_once(input: &str, reserved_names: &[&str]) -> PipelineReport
     }
 }
 
-/// 基准封装：对管线做 `runs` 轮采样并返回带统计的报告。
 pub fn measure_pipeline(
     input: &str,
 
@@ -246,8 +215,6 @@ pub fn measure_pipeline(
 mod tests {
 
     use super::*;
-
-    // 两个不同节点：验证解析计数与最终节点数一致（无保留名冲突，不去重）。
 
     const FIXTURE: &str = "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQxMjM@127.0.0.1:8388#bench-node-a\nss://YWVzLTI1Ni1nY206cGFzc3dvcmQxMjM@127.0.0.2:8388#bench-node-b\n";
 

@@ -84,17 +84,13 @@ describe("formatAppVersion", () => {
 describe("maskUrl", () => {
   it("keeps structure and query keys, masking token-like segments and values", async () => {
     const { maskUrl } = await import("./format");
-    // query 值全遮、键名保留
     expect(maskUrl("https://example.com/x?token=secret")).toBe("https://example.com/x?token=••••••••");
-    // 末段形似 token（≥8 且含数字）→ 遮蔽；普通路径词 / 文件名保留
     expect(maskUrl("https://example.com/sub/Ab12CdEf34Gh")).toBe("https://example.com/sub/••••••••");
     expect(maskUrl("https://example.com/profiles/me.yaml")).toBe("https://example.com/profiles/me.yaml");
     expect(maskUrl("https://example.com/subscribe")).toBe("https://example.com/subscribe");
     expect(maskUrl("https://example.com")).toBe("https://example.com");
-    // 幂等：已脱敏地址再过一遍不变
     expect(maskUrl("https://example.com/sub/••••••••")).toBe("https://example.com/sub/••••••••");
     expect(maskUrl("https://example.com/…")).toBe("https://example.com/…");
-    // 解析失败不透出原文
     expect(maskUrl("not a url")).toBe("…");
   });
 });
@@ -120,13 +116,10 @@ describe("formatNodeDisplay", () => {
 
   it("does not over-strip short legitimate names ending in a TLD", async () => {
     const { formatNodeDisplay } = await import("./format");
-    // 短合法名（剥离后 <2 字符）不应用顶级域剥离："a.io" 不变成 "a"
     const short = formatNodeDisplay("a.io");
     expect(short.cleanName).toBe("a.io");
-    // 正常剥离仍生效："c37s1.com" → "c37s1"
     const normal = formatNodeDisplay("c37s1.com");
     expect(normal.cleanName).toBe("c37s1");
-    // 两字符前缀保留剥离："hk.io" → "hk"
     const twoChar = formatNodeDisplay("hk.io");
     expect(twoChar.cleanName).toBe("hk");
   });

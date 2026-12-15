@@ -2,21 +2,12 @@ import NetworkExtension
 import Tauri
 import WebKit
 
-/// Arguments of the `startVpn` command. Property names match the Rust
-/// `StartArgs` JSON field names (`config`, `home`).
 class StartArgs: Decodable {
     let config: String
     let home: String
 }
 
-/// iOS VPN bridge.
-///
-/// The app owns the `NETunnelProviderManager` preferences; the actual packet
-/// tunnel runs in the PacketTunnel app extension. Business logic (subscription
-/// parsing, runtime config) stays in the shared Rust core.
 class VpnPlugin: Plugin {
-    /// Must match the PacketTunnel app-extension bundle identifier configured
-    /// in the generated Xcode project.
     private static let tunnelBundleId = "com.clashedge.portable.PacketTunnel"
     private static let tunnelDescription = "ClashEdge"
 

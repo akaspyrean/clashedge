@@ -73,7 +73,6 @@ describe("useAction", () => {
     expect(r).toEqual({ ok: false });
     expect(handled).toHaveBeenCalledTimes(1);
     expect(toast.error).not.toHaveBeenCalled();
-    // 返回 false（未处理）时仍走默认失败 toast
     await a.run(
       async () => {
         throw new Error("boom");

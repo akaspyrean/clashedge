@@ -1,12 +1,3 @@
-//! URI 列表 / Base64 订阅解码（审计 B7）
-//!
-//! 许多订阅服务端会按请求 UA 返回"每行一个分享链接"的文本（整体可能再做一层
-//! Base64）。本模块把它们转换成 Mihomo 的 `proxies` 节点映射，之后走与 YAML 订阅
-//! 完全相同的归一化 / 校验 / 注入内置分组流程。
-//!
-//! 支持：`ss://`、`vmess://`、`vless://`、`trojan://`、`hysteria2://`（`hy2://`）、
-//! `tuic://`。无法识别或字段缺失的行记入 warnings，不影响其余节点。
-
 use base64::{engine::general_purpose, Engine as _};
 use serde_norway::{Mapping, Value};
 
@@ -20,10 +11,8 @@ const SCHEMES: &[&str] = &[
     "tuic://",
 ];
 
-/// 解析出的节点数上限（略大于归一化阶段的 MAX_NODE_COUNT=1000，使其能报"节点过多"）。
 const MAX_PARSED_NODES: usize = 1000;
 
-/// 解析结果
 pub struct UriListResult {
     pub proxies: Vec<Value>,
     pub warnings: Vec<String>,
@@ -64,7 +53,6 @@ fn plain_body(text: &str) -> Option<String> {
     }
 }
 
-/// 文本是否看起来是 URI 列表（明文或 Base64 包裹）。
 pub fn looks_like_uri_list(text: &str) -> bool {
     plain_body(text).is_some()
 }
@@ -118,7 +106,6 @@ fn csv(v: &str) -> Value {
     )
 }
 
-/// 解析一批分享链接。
 pub fn parse(text: &str) -> UriListResult {
     let mut proxies: Vec<Value> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
@@ -131,7 +118,6 @@ pub fn parse(text: &str) -> UriListResult {
     let mut next_suffix: std::collections::HashMap<String, usize> =
         std::collections::HashMap::new();
     for (idx, raw) in body.lines().enumerate() {
-        // 超出节点数上限即停止解析（归一化收尾会据此报"节点过多"）。
         if proxies.len() > MAX_PARSED_NODES {
             warnings.push(format!(
                 "line {}: too many nodes; remaining lines ignored",
@@ -149,7 +135,6 @@ pub fn parse(text: &str) -> UriListResult {
         }
         match parse_line(line) {
             Ok(mut node) => {
-                // 保证名称唯一（后续按名称注入分组 / 去重）
                 let base = node
                     .get("name")
                     .and_then(|v| v.as_str())
@@ -233,7 +218,6 @@ fn qget<'a>(q: &'a [(String, String)], key: &str) -> Option<&'a str> {
         .filter(|v| !v.is_empty())
 }
 
-/// `host:port`（支持 `[v6]:port`）
 fn split_host_port(hp: &str) -> Result<(String, u16), String> {
     let hp = hp.trim_end_matches('/');
     let (host, port) = if let Some(rest) = hp.strip_prefix('[') {
@@ -314,7 +298,6 @@ fn parse_ss(line: &str) -> Result<Value, String> {
     let rest = rest.trim_end_matches('/');
 
     let (method, password, server, port) = if let Some((userinfo, hp)) = rest.rsplit_once('@') {
-        // SIP002：userinfo 为 base64(method:password) 或明文 method:password（可百分号编码）
         let (m, p) = match b64_decode(userinfo)
             .and_then(|b| String::from_utf8(b).ok())
             .filter(|t| t.contains(':'))
@@ -332,7 +315,6 @@ fn parse_ss(line: &str) -> Result<Value, String> {
         let (h, port) = split_host_port(hp)?;
         (m, p, h, port)
     } else {
-        // 旧格式：整体 base64(method:password@host:port)
         let t = b64_decode(rest)
             .and_then(|b| String::from_utf8(b).ok())
             .ok_or("invalid ss base64")?;
@@ -694,7 +676,6 @@ fn parse_tuic(line: &str) -> Result<Value, String> {
 mod tests {
     use super::*;
 
-    /// 回归：大量同名节点不得是二次复杂度（曾 2 万行 ≈ 60 s），且名称唯一。
     #[test]
     fn duplicate_names_are_numbered_in_linear_time() {
         let line = "ss://YWVzLTEyOC1nY206cHc@1.1.1.1:8388#same\n";
@@ -708,7 +689,6 @@ mod tests {
             .filter_map(|n| n.get("name").and_then(|v| v.as_str()).map(String::from))
             .collect();
         assert_eq!(names.len(), 900);
-        // 超过上限立即停止解析，不处理 25 万行
         let huge = line.repeat(250_000);
         let t = std::time::Instant::now();
         let r = parse(&huge);
@@ -732,7 +712,6 @@ mod tests {
 
     #[test]
     fn parses_ss_sip002_and_legacy() {
-        // SIP002
         let b = general_purpose::URL_SAFE_NO_PAD.encode("aes-128-gcm:pa55");
         let r = parse(&format!("ss://{}@1.2.3.4:8388#%E9%A6%99%E6%B8%AF", b));
         assert_eq!(r.proxies.len(), 1, "{:?}", r.warnings);
@@ -741,7 +720,6 @@ mod tests {
         assert_eq!(field(n, "cipher").unwrap().as_str(), Some("aes-128-gcm"));
         assert_eq!(field(n, "password").unwrap().as_str(), Some("pa55"));
         assert_eq!(field(n, "port").unwrap().as_u64(), Some(8388));
-        // 旧格式
         let legacy = general_purpose::STANDARD.encode("aes-256-gcm:pw@example.com:443");
         let r = parse(&format!("ss://{}#old", legacy));
         assert_eq!(r.proxies.len(), 1, "{:?}", r.warnings);

@@ -1,25 +1,3 @@
-//! Mobile FFI bridge over the shared ClashEdge business core (Android JNI + iOS C ABI).
-//!
-//! The Android shell owns the UI and the VPN service, but *not* the business
-//! rules: subscription decoding and runtime-config synthesis are the same
-//! functions the Windows shell uses (`clashedge_core::subscription_payload` and
-//! `clashedge_core::config::build_runtime_config`). Keeping them here
-//! means the Kotlin layer only marshals strings and can never drift from the
-//! desktop implementation.
-//!
-//! Two layers live in this crate:
-//!
-//! * pure `*_json` helpers — testable on any host with `cargo test`;
-//! * JNI entry points (Android only) named
-//!   `Java_com_clashedge_android_core_NativeCore_*`, loaded by Kotlin via
-//!   `System.loadLibrary("clashedge_ffi")`.
-//!
-//! The returned strings are JSON envelopes so one malformed input can never
-//! poison the process or be silently swallowed:
-//!
-//! * parse: `{"node_count": N, "warnings": [...], "error": null|"..."}`
-//! * config: `{"config": "...|null", "nodes": N, "warnings": [...], "error": ...}`
-
 use clashedge_core::config::build_runtime_config;
 use clashedge_core::contracts::configuration::ApplicationConfig;
 use clashedge_core::subscription_payload::parse_payload;
@@ -30,14 +8,9 @@ use serde_norway::{Mapping, Value};
 /// `System.loadLibrary` name must stay in sync with the Kotlin bridge.
 pub const LIBRARY_NAME: &str = "clashedge_ffi";
 
-/// Parse a subscription body and return the node/warning envelope.
 pub fn parse_subscription_json(payload: &str) -> String {
     match parse_payload(payload) {
         Ok(normalized) => json!({
-            // Kotlin only needs the count + warnings; shipping the full proxy
-            // mappings across JNI would copy up to 10 MB of YAML-derived JSON
-            // into the JVM heap for no benefit (the raw payload is persisted
-            // and mihomo reports the live group tree after start).
             "node_count": normalized.proxies.len(),
             "warnings": normalized.warnings,
             "error": serde_json::Value::Null,
@@ -52,7 +25,6 @@ pub fn parse_subscription_json(payload: &str) -> String {
     }
 }
 
-/// Build the Mihomo runtime config for Android from the app mode + profile payload.
 pub fn build_runtime_config_json(mode: &str, profile_payload: &str) -> String {
     let normalized = match parse_payload(profile_payload) {
         Ok(normalized) => normalized,
@@ -113,12 +85,10 @@ pub fn build_runtime_config_json(mode: &str, profile_payload: &str) -> String {
     }
 }
 
-/// Validate a node server address (SSRF pre-check used by import UI helpers).
 pub fn validate_node_server_text(server: &str) -> Result<(), String> {
     validate_node_server(server).map_err(|error| error.to_string())
 }
 
-/// Validate one proxy node's protocol fields (YAML mapping text).
 pub fn validate_node_protocol_text(yaml: &str, index: usize) -> Result<(), String> {
     let value: Value =
         serde_norway::from_str(yaml).map_err(|error| format!("YAML parse error: {error}"))?;
@@ -205,7 +175,6 @@ fn mobile_application_config(mode: &str) -> ApplicationConfig {
     app
 }
 
-/// Wrap the normalized proxies as the profile YAML `build_runtime_config` takes.
 fn profile_yaml(proxies: &[Value]) -> Result<String, String> {
     let mut map = Mapping::new();
     map.insert(
@@ -357,7 +326,6 @@ mod tests {
                 .map(Vec::len),
             Some(1)
         );
-        // Shared product groups are present; no desktop controller leaks.
         let groups = map
             .get("proxy-groups")
             .and_then(Value::as_sequence)

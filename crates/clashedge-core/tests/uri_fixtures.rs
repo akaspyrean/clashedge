@@ -1,10 +1,3 @@
-//! Contract tests for the shared URI-list parser.
-//!
-//! These fixtures are the cross-platform source of truth consumed by the
-//! Windows golden test and (once migrated) by mobile shells. Keeping a copy of
-//! the contract inside `clashedge-core` means the core can be validated on its own,
-//! without compiling the Tauri shell.
-
 use std::path::{Path, PathBuf};
 
 fn fixtures_dir() -> PathBuf {

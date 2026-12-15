@@ -23,17 +23,13 @@ use winreg::enums::*;
 #[cfg(windows)]
 use winreg::RegKey;
 
-/// Run 键路径：开机自启列表
 #[cfg(windows)]
 const RUN_KEY_PATH: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-/// StartupApproved 键路径：任务管理器「启用」开关实际存储处
 #[cfg(windows)]
 const APPROVED_KEY_PATH: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-/// 自启注册表值名
 #[cfg(windows)]
 const VALUE_NAME: &str = "ClashEdge";
-/// 自启命令行参数（根启动器转发给内层 exe，内层据此静默驻托盘）
 #[cfg(windows)]
 const AUTOSTART_ARG: &str = "--clash-edge-autostart";
 
@@ -48,18 +44,16 @@ pub fn parse_launcher_path(value: &std::ffi::OsStr) -> Option<PathBuf> {
     let s = value.to_string_lossy();
     let s = s.trim();
 
-    // 引号包裹路径："C:\...\ClashEdge.exe" --arg
     if let Some(stripped) = s.strip_prefix('"') {
         // 引号未闭合 → 非法，不猜测
         let inner_end = stripped.find('"')?;
         let inner = &stripped[..inner_end];
         if inner.is_empty() {
-            return None; // 空引号 "" → 非法
+            return None;
         }
         return Some(PathBuf::from(inner));
     }
 
-    // 裸路径：取第一个空格分隔的 token
     let token = s.split_whitespace().next()?;
     if token.is_empty() {
         return None;
@@ -67,8 +61,6 @@ pub fn parse_launcher_path(value: &std::ffi::OsStr) -> Option<PathBuf> {
     Some(PathBuf::from(token))
 }
 
-/// 判断两个路径是否指向同一文件（大小写不敏感比较，Windows 下 canonicalize 可能
-/// 失败，因此先比较字符串上，若相同再尝试 canonicalize）。
 #[cfg(windows)]
 fn paths_equal(a: &Path, b: &Path) -> bool {
     if a.to_string_lossy()
@@ -82,13 +74,6 @@ fn paths_equal(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// 便携模式下自启动路径的自愈。
-///
-/// 当便携包复制/移动/改名后，注册表 Run 键中存储的路径可能指向旧位置。
-/// 本函数读取 Run 键，若其中存储的可执行文件路径与当前 `current_exe()`
-/// 不一致（大小写不敏感），则重写为当前 exe 路径，保证开机自启指向正确。
-///
-/// 非便携模式下本函数不执行任何操作（返回 Ok(())）。
 #[cfg(windows)]
 pub fn repair_autostart() -> Result<()> {
     use crate::util::paths;
@@ -111,17 +96,13 @@ pub fn repair_autostart() -> Result<()> {
 
     let stored = match parse_launcher_path(&value) {
         Some(p) => p,
-        None => return Ok(()), // 格式不符，交给 set_autostart 维护
+        None => return Ok(()),
     };
 
-    // 自启动值指向根启动器（参考包布局下可能是包根 ClashEdge.exe，不是内层
-    // current_exe）。以此为准做路径自愈。
     let launcher = root_launcher_path();
 
-    // 自启动值可能同时存在其他合法格式（如无引号路径）；仅当解析出的路径与
-    // 根启动器不一致时才重写。`paths_equal` 做大小写不敏感 + canonicalize 比对。
     if paths_equal(&stored, &launcher) {
-        return Ok(()); // 已指向根启动器，无需修复
+        return Ok(());
     }
 
     tracing::info!(
@@ -173,12 +154,6 @@ fn approved_state() -> Option<bool> {
     Some(first == 0x02)
 }
 
-/// 是否已开启开机自启。
-///
-/// 判定依据（三者同时成立才为 true）：
-/// 1. Run 键下存在 `ClashEdge` 值；
-/// 2. 该值包含自启参数 `--clash-edge-autostart`（指向根启动器，而不是裸内层 exe）；
-/// 3. 未被 StartupApproved 标记为禁用。
 #[cfg(windows)]
 pub fn get_autostart() -> Result<bool> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
@@ -197,7 +172,6 @@ pub fn get_autostart() -> Result<bool> {
     if !value.to_string_lossy().contains(AUTOSTART_ARG) {
         return Ok(false);
     }
-    // 无 StartupApproved 记录 = 未受覆盖；有记录则取其批准状态
     if let Some(approved) = approved_state() {
         return Ok(approved);
     }
@@ -208,7 +182,6 @@ pub fn get_autostart() -> Result<bool> {
 #[cfg(windows)]
 fn set_approved_state(enable: bool) -> Result<()> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    // StartupApproved\Run 键由 Windows 创建；可能不存在，需先确保
     let (approved, _) = hkcu.create_subkey(APPROVED_KEY_PATH)?;
     let mut bytes = [0u8; 12];
     bytes[0] = if enable { 0x02 } else { 0x03 };
@@ -220,11 +193,6 @@ fn set_approved_state(enable: bool) -> Result<()> {
     Ok(())
 }
 
-/// 设置开机自启。
-///
-/// 启用：写 Run 键 `"<root>\ClashEdge.exe" --clash-edge-autostart`，并写
-/// StartupApproved=启用，避免任务管理器的旧禁用状态覆盖。
-/// 禁用：删除 Run 值，并把 StartupApproved 置为禁用。
 #[cfg(windows)]
 pub fn set_autostart(enable: bool) -> Result<()> {
     let launcher = root_launcher_path();
@@ -239,7 +207,6 @@ pub fn set_autostart(enable: bool) -> Result<()> {
     } else {
         match run.delete_value(VALUE_NAME) {
             Ok(()) => {}
-            // 值不存在视为已禁用，不报错
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(Error::Io(e)),
         }
@@ -249,10 +216,6 @@ pub fn set_autostart(enable: bool) -> Result<()> {
     Ok(())
 }
 
-/// 是否为浅色任务栏（任务栏背景是浅色）。
-/// 读 `HKCU\...\Themes\Personalize\AppsUseLightTheme` DWORD：1=浅色，0=深色。
-/// 读不到时返回 `false`（深色任务栏上深色图标反而看不清，这里返回浅色/深色的
-/// 配对由调用方决定；缺省视为深色，最稳妥）。实际语义：返回 true 表示「任务栏是浅色」。
 #[cfg(windows)]
 pub fn is_light_taskbar() -> bool {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);

@@ -1,11 +1,3 @@
-//! Compose the signed rule-set manifest (rules-manifest.json).
-//!
-//! Migrated from `scripts/release/make-rules-manifest.py`. Run in the external
-//! rules repository from the exact commit being published; the output format is
-//! unchanged because the client (`src-tauri/src/geodata/rules.rs`) verifies it.
-//!
-//! URLs always contain the full commit SHA (immutable), never a branch name.
-
 use anyhow::{bail, Result};
 use clashedge_tools::{sha256_file, unix_now, utc_components, Args};
 use serde::Serialize;
@@ -34,7 +26,6 @@ struct Manifest {
     files: Vec<FileEntry>,
 }
 
-/// Client whitelist: lowercase letters/digits/_/- plus `.yaml`, max 64 stem chars.
 fn valid_rule_name(name: &str) -> bool {
     let Some(stem) = name.strip_suffix(".yaml") else {
         return false;

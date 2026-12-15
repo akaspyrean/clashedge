@@ -1,7 +1,3 @@
-// src/composables/useToast.ts - 全局轻量提示队列（替代 Element Plus Message / Notification）。
-//
-// 单例队列由 CeToast 渲染，任何模块都可调用 toast.*。每条提示自动消失，
-// 也可手动关闭；错误提示使用 role="alert"，其余为 status。
 
 import { reactive } from "vue";
 
@@ -44,7 +40,6 @@ export const toast = {
     push("info", message, options),
   warning: (message: string, options?: { title?: string; duration?: number }) =>
     push("warning", message, options),
-  /** Notification-shaped entry point: { title, message, type, duration }. */
   notify(options: { title?: string; message: string; type?: ToastType; duration?: number }) {
     return push(options.type ?? "info", options.message, options);
   },

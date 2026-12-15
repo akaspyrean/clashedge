@@ -1,4 +1,3 @@
-// useConfirm 的 Promise 契约：确认=true、取消/Esc/被新请求取代=false，永不悬挂。
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import { defineComponent } from "vue";
@@ -7,7 +6,6 @@ import { confirmState, settleConfirm, useConfirm } from "./useConfirm";
 
 const i18n = createI18n({ legacy: false, locale: "zh-CN", messages: { "zh-CN": {} } });
 
-// useI18n() must run inside a component setup, so mount a minimal host once.
 function confirmFn() {
   let confirm!: ReturnType<typeof useConfirm>;
   mount(

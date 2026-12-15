@@ -1,10 +1,3 @@
-//! Profile header contract shared by every shell.
-//!
-//! Subscription profiles are stored as plain YAML with a small, line-oriented
-//! comment header. Parsing and writing it here keeps Windows and mobile shells
-//! byte-compatible (portable export/import) and prevents header-injection bugs
-//! from being fixed in only one platform.
-
 const SUBSCRIBE_URL: &str = "subscribe-url:";
 const SUBSCRIPTION_USERINFO: &str = "subscription-userinfo:";
 const SUBSCRIPTION_ETAG: &str = "subscription-etag:";
@@ -19,8 +12,6 @@ const HEADER_KEYS: &[&str] = &[
     SUBSCRIBE_USER_AGENT,
 ];
 
-/// Read a `# key: value` header. Both `# key:` and `#key:` spellings are
-/// accepted; empty values return `None`.
 fn header_value<'a>(content: &'a str, key: &str) -> Option<&'a str> {
     content.lines().find_map(|line| {
         let rest = line.trim().strip_prefix('#')?.trim_start();
@@ -36,12 +27,10 @@ fn is_header_line(line: &str, key: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Extract the subscription URL stored in the profile header.
 pub fn extract_subscribe_url(content: &str) -> Option<String> {
     header_value(content, SUBSCRIBE_URL).map(str::to_string)
 }
 
-/// Extract `Subscription-Userinfo` (`upload=..; download=..; total=..; expire=..`).
 pub fn extract_subscription_userinfo(content: &str) -> Option<String> {
     header_value(content, SUBSCRIPTION_USERINFO).map(str::to_string)
 }
@@ -54,7 +43,6 @@ pub fn extract_subscription_last_modified(content: &str) -> Option<String> {
     header_value(content, SUBSCRIPTION_LAST_MODIFIED).and_then(sanitize_last_modified)
 }
 
-/// Extract a per-profile User-Agent override.
 pub fn extract_subscribe_user_agent(content: &str) -> Option<String> {
     header_value(content, SUBSCRIBE_USER_AGENT).map(str::to_string)
 }
@@ -70,7 +58,6 @@ pub fn strip_subscribe_header(content: &str) -> String {
         .join("\n")
 }
 
-/// Keep visible ASCII only, bounded; `None` means "fall back to the default".
 fn sanitize_visible_ascii(raw: &str, max_len: usize) -> Option<String> {
     let value = raw.trim();
     if value.is_empty()
@@ -82,17 +69,14 @@ fn sanitize_visible_ascii(raw: &str, max_len: usize) -> Option<String> {
     Some(value.to_string())
 }
 
-/// HTTP entity-tag from a response header.
 pub fn sanitize_etag(raw: &str) -> Option<String> {
     sanitize_visible_ascii(raw, 500)
 }
 
-/// HTTP Last-Modified value from a response header.
 pub fn sanitize_last_modified(raw: &str) -> Option<String> {
     sanitize_visible_ascii(raw, 128)
 }
 
-/// User-Agent whitelist: visible ASCII only, max 200 chars, trimmed.
 pub fn sanitize_user_agent(raw: &str) -> Option<String> {
     let cleaned: String = raw
         .chars()
@@ -103,8 +87,6 @@ pub fn sanitize_user_agent(raw: &str) -> Option<String> {
     (!cleaned.is_empty()).then(|| cleaned.to_string())
 }
 
-/// `Subscription-Userinfo` whitelist: digits / letters / `=;. _-`, max 200,
-/// must contain at least one `key=value` pair.
 pub fn sanitize_userinfo(raw: &str) -> Option<String> {
     let cleaned: String = raw
         .chars()
@@ -115,7 +97,6 @@ pub fn sanitize_userinfo(raw: &str) -> Option<String> {
     cleaned.contains('=').then(|| cleaned.to_string())
 }
 
-/// Build the comment header written when a profile is created/refreshed.
 pub fn build_header(url: &str, userinfo: Option<&str>, user_agent: Option<&str>) -> String {
     let mut header = format!("# {SUBSCRIBE_URL} {url}\n");
     if let Some(userinfo) = userinfo {
@@ -139,8 +120,6 @@ pub fn append_last_modified(header: &mut String, last_modified: Option<&str>) {
     }
 }
 
-/// Replace, insert or remove the User-Agent header line while preserving the
-/// original trailing-newline style.
 pub fn apply_header_user_agent(content: &str, user_agent: Option<&str>) -> String {
     let ends_with_newline = content.ends_with('\n');
     let mut lines: Vec<String> = content.lines().map(str::to_string).collect();

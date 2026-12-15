@@ -1,11 +1,3 @@
-//! Default data seeding and incremental baseline sync.
-//!
-//! `copy_missing` never touches an existing user file. Baseline files that
-//! ship with the package (rules, geodata) are upgraded only when the file in
-//! `Data/` is byte-identical to the previously recorded bundled copy - i.e. the
-//! user or the signed rule updater never modified it. A modified file is never
-//! overwritten.
-
 use crate::hash::sha256_file;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -14,8 +6,6 @@ use std::path::{Path, PathBuf};
 const BASELINE_ROOT_FILES: [&str; 3] = ["GeoIP.dat", "GeoSite.dat", "Country.mmdb"];
 const HASH_MANIFEST: &str = ".default-hashes.txt";
 
-/// Re-anchors `path` from `source` onto `destination`, replacing only the
-/// prefix (a plain string replace would rewrite repeated substrings too).
 pub(crate) fn rebase(path: &Path, source: &Path, destination: &Path) -> PathBuf {
     match path.strip_prefix(source) {
         Ok(relative) => destination.join(relative),
@@ -23,7 +13,6 @@ pub(crate) fn rebase(path: &Path, source: &Path, destination: &Path) -> PathBuf 
     }
 }
 
-/// Recursively copies files that do not exist yet; existing files win.
 pub(crate) fn copy_missing(source: &Path, destination: &Path) -> Result<()> {
     if !source.is_dir() {
         return Ok(());
@@ -47,9 +36,6 @@ pub(crate) fn copy_missing(source: &Path, destination: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Moves the contents of `source` into `destination` (used when a real data
-/// directory has to become a junction). Existing destination files win and the
-/// source copy is deleted.
 pub(crate) fn move_contents(source: &Path, destination: &Path) -> Result<()> {
     std::fs::create_dir_all(destination)?;
     if !source.is_dir() {
@@ -70,7 +56,6 @@ pub(crate) fn move_contents(source: &Path, destination: &Path) -> Result<()> {
         }
     }
     for directory in directories {
-        // Only remove directories that are now empty.
         if std::fs::read_dir(&directory)?.next().is_none() {
             let _ = std::fs::remove_dir(&directory);
         }
@@ -118,8 +103,6 @@ fn sync_baseline_file(
     }
     let data_hash = sha256_file(data_file)?;
     let Some(recorded) = hashes.get(rel).cloned() else {
-        // First upgrade of an old install: only start tracking when the file
-        // still matches the bundled copy; otherwise treat it as user-modified.
         if data_hash.eq_ignore_ascii_case(&default_hash) {
             hashes.insert(rel.to_string(), default_hash);
         }

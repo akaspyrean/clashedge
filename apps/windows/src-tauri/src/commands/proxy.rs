@@ -1,11 +1,3 @@
-// src-tauri/src/commands/proxy.rs
-//! 代理命令：系统代理、TUN 模式、代理模式、延迟测试、代理组
-//!
-//! 三个开关类命令不再直接操作 CoreManager 或注册表，而是路由到统一编排层
-//! `core::app_controller::AppController`（内部持事务串行锁，校验 → 持久化 →
-//! 同步运行时 → 实时应用 → 回滚 → 通知，事务主体在 `core::runtime`）。
-//! 这样前端命令与托盘事件行为一致，避免两套逻辑漂移。
-
 use tauri::{command, AppHandle, Manager};
 
 use crate::util::error::Result;
@@ -87,8 +79,6 @@ pub fn get_node_health(
         .unwrap_or_default()
 }
 
-/// 智能调度建议：返回当前节点的自适应检测间隔与更优候选节点。
-/// 判定完全基于本地滚动健康历史，不产生额外网络请求。
 #[command]
 pub fn get_node_probe_advice(
     state: tauri::State<'_, crate::AppState>,
@@ -126,8 +116,6 @@ pub async fn select_proxy_group(
     proxy: String,
 ) -> Result<()> {
     {
-        // 临界区内仅执行核心操作，块结束释放 guard 后再 refresh_tray
-        //（tokio Mutex 不可重入，refresh_tray 内部会再次 lock）。
         let core_guard = state.core_manager.get();
         match core_guard.as_ref() {
             Some(core) => core.select_proxy_group(group, proxy).await?,
@@ -138,6 +126,5 @@ pub async fn select_proxy_group(
             }
         }
     }
-    // UI 切换节点后，托盘对应子菜单勾选态跟随刷新。
     crate::core::runtime::refresh_tray(&app).await
 }

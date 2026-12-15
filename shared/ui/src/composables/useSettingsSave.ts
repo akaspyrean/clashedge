@@ -1,5 +1,3 @@
-// src/composables/useSettingsSave.ts - 设置页「保存」：只提交与基线有差异的顶层键。
-// 降级模式（config.yaml 损坏）下不提交：先在应用顶部横幅确认覆盖（后端同样拒绝）。
 
 import { useI18n } from "vue-i18n";
 import { useConfigStore } from "@/stores/config";

@@ -1,15 +1,3 @@
-//! Download, verify and stage the third-party assets pinned in assets.lock.json.
-//!
-//! Migrated from `scripts/assets/prepare.ps1`. The flow is unchanged:
-//!
-//! ```text
-//! download -> verify archive SHA256 -> extract -> verify extracted SHA256 -> stage
-//! ```
-//!
-//! Everything is cached: an already-staged file with a matching hash is never
-//! re-downloaded. Optional Authenticode publisher checks run for assets that
-//! declare one (defense in depth on top of the SHA256 pin).
-
 use anyhow::{bail, Context, Result};
 use clashedge_tools::{sha256_file, Args};
 use serde::Deserialize;
@@ -79,13 +67,11 @@ fn process_asset(asset: &Asset, cache: &Path, stage: &Path, proxy: Option<&str>)
         .unwrap_or(&asset.sha256)
         .to_lowercase();
 
-    // 1. Already staged and verified.
     if out.is_file() && sha256_file(&out)?.eq_ignore_ascii_case(&out_hash) {
         println!("  PASS  staged: {}", out.display());
         return Ok(());
     }
 
-    // 2. Cache the artifact, reusing it when its hash matches the lock.
     let archive_name = asset.url.rsplit('/').next().unwrap_or("asset");
     let archive = cache.join(archive_name);
     let expected_cache = if asset.extract.is_some() {
@@ -107,7 +93,6 @@ fn process_asset(asset: &Asset, cache: &Path, stage: &Path, proxy: Option<&str>)
     }
 
     let Some(member) = &asset.extract else {
-        // Raw asset: the cached file is the artifact itself.
         if let Some(parent) = out.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -116,7 +101,6 @@ fn process_asset(asset: &Asset, cache: &Path, stage: &Path, proxy: Option<&str>)
         return Ok(());
     };
 
-    // 3. Extract the pinned member and re-verify the extracted artifact.
     let extract_dir = cache.join(format!("extract_{}", asset.name));
     if extract_dir.exists() {
         std::fs::remove_dir_all(&extract_dir)?;
@@ -134,7 +118,6 @@ fn process_asset(asset: &Asset, cache: &Path, stage: &Path, proxy: Option<&str>)
         );
     }
 
-    // Publisher check (Windows only; the signature is an OS capability).
     if let Some(expected) = &asset.authenticode_subject {
         #[cfg(windows)]
         {

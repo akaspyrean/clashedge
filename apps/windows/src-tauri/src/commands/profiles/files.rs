@@ -1,7 +1,3 @@
-// src-tauri/src/commands/profiles/files.rs
-//! profile 文件操作辅助：净化路径构造、临时/备份/待删路径、
-//! 事务式文件替换（commit_profile_file）、激活失败回滚（activate_with_rollback）。
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -11,10 +7,8 @@ use tracing::warn;
 use crate::util::error::{Error, Result};
 use crate::util::paths::sanitize_profile_name;
 
-/// 临时文件名计数器（与进程 id 组合成随机后缀，保证同一进程内不撞名）
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// 构造净化后的 profile 文件路径（所有 profile 命令统一入口）
 pub(super) fn profile_path(
     profiles_dir: &std::path::Path,
     name: &str,
@@ -23,7 +17,6 @@ pub(super) fn profile_path(
     Ok(profiles_dir.join(format!("{}.yaml", safe)))
 }
 
-/// 生成临时文件路径：`{path}.tmp.{pid}-{n}`（随机后缀，与目标同目录同文件系统）。
 pub(super) fn temp_path_for(path: &Path) -> PathBuf {
     let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let mut name = path.file_name().unwrap_or_default().to_os_string();
@@ -31,24 +24,18 @@ pub(super) fn temp_path_for(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// 生成备份文件路径：`{name}.yaml` -> `{name}.yaml.bak`
 pub(super) fn backup_path_for(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".bak");
     path.with_file_name(name)
 }
 
-/// 删除暂存路径：`{name}.yaml` -> `{name}.yaml.pending-delete`。
-/// 扩展名不再是 `.yaml`，不会被 `list_profiles` 扫描到，删除中途失败时文件可恢复。
 pub(super) fn pending_delete_path_for(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".pending-delete");
     path.with_file_name(name)
 }
 
-/// 原子"占位"一个新 profile 文件名：`create_new` 失败（已存在）→ 报"已存在"。
-/// 替代"先 `exists()` 再写入"的 TOCTOU：并发创建同名 profile 时后到者不会静默覆盖。
-/// 占位文件是空文件，随后由 `atomic_write` / `commit_profile_file` 原子覆盖为真实内容。
 pub(super) fn reserve_new(path: &Path) -> Result<()> {
     match std::fs::OpenOptions::new()
         .write(true)
@@ -63,7 +50,6 @@ pub(super) fn reserve_new(path: &Path) -> Result<()> {
     }
 }
 
-/// 当前激活的 profile 名（来自共享配置）
 pub(super) fn active_profile(app: &AppHandle) -> String {
     app.state::<crate::AppState>()
         .config_manager
@@ -74,11 +60,6 @@ pub(super) fn active_profile(app: &AppHandle) -> String {
         .profile
 }
 
-/// 事务式用临时文件替换正式 profile 文件：
-/// 1. 若旧文件存在，先重命名为 `{name}.yaml.bak`（残留旧备份先清理）；
-/// 2. 临时文件 rename 为正式文件；
-/// 3. 任一步失败：把 .bak 恢复原位、清理临时文件，返回 Err——
-///    保证原来能工作的订阅不会因半途失败而丢失。
 pub(super) fn commit_profile_file(temp_path: &Path, target: &Path) -> Result<()> {
     let backup = backup_path_for(target);
 
@@ -97,14 +78,6 @@ pub(super) fn commit_profile_file(temp_path: &Path, target: &Path) -> Result<()>
     Ok(())
 }
 
-/// 激活 profile 并使其生效；激活失败时回滚已替换的文件（用 `.bak` 恢复旧内容）
-/// 并重新激活旧内容，保证「文件 + config + 运行核心」三者一致。
-///
-/// 前置：调用方已通过 `commit_profile_file` 把旧文件备份到 `.bak`、新内容写到
-/// target，且**已持有配置事务锁**（本函数用 `activate_profile_locked`，不再取
-/// 锁，避免嵌套死锁）。若激活（重启核心加载新内容）失败，target 上是坏的新版本，
-/// `.bak` 里是仍能工作的旧版本——这里恢复旧版本并重新激活，避免"磁盘已是坏新版本、
-/// 运行仍是旧状态"的半套状态。
 pub(super) async fn activate_with_rollback(
     app: &AppHandle,
     name: &str,
@@ -131,7 +104,6 @@ pub(super) async fn activate_with_rollback(
                 name, e
             )));
         }
-        // 文件恢复失败：保留 backup，明确提示备份位置，绝不静默吞掉。
         warn!(
             "Profile '{}' rollback file restore FAILED; backup preserved at {}",
             name,
@@ -206,7 +178,6 @@ mod tests {
         commit_profile_file(&temp, &target).unwrap();
 
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "new content");
-        // 旧内容保留在 .bak，临时文件已被消费（rename 走）不再存在
         assert_eq!(
             std::fs::read_to_string(backup_path_for(&target)).unwrap(),
             "old content"
@@ -219,12 +190,10 @@ mod tests {
         let dir = TempDir::new("rollback");
         let target = dir.path("sub.yaml");
         std::fs::write(&target, b"original").unwrap();
-        // 临时文件不存在 → 第二步 rename 必然失败，触发回滚
         let temp = temp_path_for(&target);
 
         assert!(commit_profile_file(&temp, &target).is_err());
 
-        // .bak 已恢复原位：原订阅内容完好，无残留备份/临时文件
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "original");
         assert!(!backup_path_for(&target).exists());
         assert!(!temp.exists());

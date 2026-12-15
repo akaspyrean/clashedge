@@ -1,9 +1,3 @@
-//! Shared helpers for the release tools.
-//!
-//! The two manifest generators used to be Python scripts. They are Rust
-//! binaries now so the release pipeline needs no Python runtime; their output
-//! format is unchanged because the updater protocol parses it.
-
 #[cfg(windows)]
 pub mod authenticode;
 
@@ -20,7 +14,6 @@ pub fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
-/// UTC calendar fields from unix seconds (Howard Hinnant's civil algorithm).
 pub fn utc_components(unix_secs: u64) -> (i64, u32, u32, u32, u32) {
     let secs = unix_secs as i64;
     let days = secs.div_euclid(86_400);
@@ -59,15 +52,11 @@ pub fn sha256_file(path: &Path) -> Result<String> {
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Minimal `--key value` / `--flag` parser matching the old argparse surface.
 pub struct Args {
     values: HashMap<String, String>,
     flags: Vec<String>,
 }
 
-/// Creates a ZIP archive from `source_dir`, storing every entry under
-/// `prefix` (the portable package keeps its historical `ClashEdge/` top-level
-/// folder). Deterministic order keeps the archive reproducible.
 pub fn zip_directory_with_prefix(
     source_dir: &std::path::Path,
     zip_path: &std::path::Path,

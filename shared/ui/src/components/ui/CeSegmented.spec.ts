@@ -14,7 +14,6 @@ function mountSeg(modelValue = "rule") {
       modelValue,
       options,
       ariaLabel: "代理模式",
-      // 模拟 v-model：把新值回灌，键盘导航才能连续进行。
       "onUpdate:modelValue": (v: string) => w.setProps({ modelValue: v }),
     },
     attachTo: document.body,
@@ -36,7 +35,7 @@ describe("CeSegmented", () => {
   it("emits update:modelValue on click, but not for the current value", async () => {
     const w = mountSeg("rule");
     await w.findAll("button")[2].trigger("click");
-    await w.findAll("button")[2].trigger("click"); // 已是当前值：不重复触发
+    await w.findAll("button")[2].trigger("click");
     expect(w.emitted("update:modelValue")).toEqual([["direct"]]);
     w.unmount();
   });
@@ -44,11 +43,11 @@ describe("CeSegmented", () => {
   it("moves selection with arrow keys, wraps around, and supports Home / End", async () => {
     const w = mountSeg("rule");
     const key = (i: number, k: string) => w.findAll("button")[i].trigger("keydown", { key: k });
-    await key(0, "ArrowRight"); // rule -> global
-    await key(1, "ArrowLeft"); // global -> rule
-    await key(0, "ArrowLeft"); // rule -> wraps to direct
-    await key(2, "Home"); // direct -> rule
-    await key(0, "End"); // rule -> direct
+    await key(0, "ArrowRight");
+    await key(1, "ArrowLeft");
+    await key(0, "ArrowLeft");
+    await key(2, "Home");
+    await key(0, "End");
     expect(w.emitted("update:modelValue")).toEqual([["global"], ["rule"], ["direct"], ["rule"], ["direct"]]);
     w.unmount();
   });

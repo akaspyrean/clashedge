@@ -1,14 +1,8 @@
-//! 基线报告输出子命令：`clashedge-bench report`。
-//!
-//! 从 stdin 读取订阅明文，运行一次完整管线后把 PipelineReport 以 JSON
-//! 供 bench-baseline 与 CI 消费。
-
 use std::io::Read;
 
 use clashedge_core::contracts::configuration::product_data::{
     GROUP_AI, GROUP_AUTO, GROUP_GLOBAL, GROUP_LADDER, GROUP_MANUAL, GROUP_MEDIA,
 };
-/// 与 Windows 壳层 `RESERVED_NODE_NAMES` 完全一致的保留名清单。
 pub const RESERVED_NODE_NAMES: &[&str] = &[
     "DIRECT",
     "REJECT",

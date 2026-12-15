@@ -1,5 +1,3 @@
-// src/api/geodata.ts
-// 地理数据命令的类型化封装（GeoIP / GeoSite 更新与状态）
 
 import { invoke } from "@tauri-apps/api/core";
 

@@ -25,37 +25,27 @@ use serde::{Deserialize, Serialize};
 
 use crate::util::error::Result;
 
-/// 状态文件名（位于应用数据目录）。
 const STATUS_FILE: &str = "auto-update-status.json";
 
-/// 错误文本最大保留长度（避免把超长响应体/带 token 的 URL 写进状态文件）。
 const MAX_ERROR_LEN: usize = 200;
 
-/// 单项更新记录。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct UpdateRecord {
-    /// 最后一次尝试（unix 秒）；0 = 从未尝试
     #[serde(default)]
     pub attempt: u64,
-    /// 最后一次成功（unix 秒）；0 = 从未成功
     #[serde(default)]
     pub success: u64,
-    /// 最后一次尝试是否成功
     #[serde(default)]
     pub ok: bool,
-    /// 失败原因（成功时为空串）
     #[serde(default)]
     pub error: String,
-    /// 连续失败次数；成功后归零，用于计算退避。
     #[serde(default)]
     pub failure_count: u32,
-    /// 最早允许下次自动重试的 unix 秒；0 表示无退避限制。
     #[serde(default)]
     pub retry_after: u64,
 }
 
 impl UpdateRecord {
-    /// 记录一次成功。
     pub fn success_at(now: u64) -> Self {
         Self {
             attempt: now,
@@ -67,7 +57,6 @@ impl UpdateRecord {
         }
     }
 
-    /// 记录一次失败（保留历史成功时间，便于展示"上次成功是何时"）。
     pub fn failure_at(now: u64, prev_success: u64, failure_count: u32, error: &str) -> Self {
         Self {
             attempt: now,
@@ -80,7 +69,6 @@ impl UpdateRecord {
     }
 }
 
-/// 截断并清洗错误文本（去掉控制字符、限长）。
 fn sanitize_error(msg: &str) -> String {
     let cleaned: String = msg
         .chars()
@@ -96,21 +84,18 @@ fn sanitize_error(msg: &str) -> String {
     }
 }
 
-/// Automatic retry backoff: 5m, 10m, 20m ... capped at 6h.
 fn retry_delay_secs(failures: u32) -> u64 {
     (5 * 60u64)
         .saturating_mul(1u64 << failures.saturating_sub(1).min(7))
         .min(6 * 60 * 60)
 }
 
-/// Whether an automatic retry is due for the given update key.
 pub fn retry_due(data_dir: &Path, key: &str, now: u64) -> bool {
     read_one(data_dir, key)
         .map(|record| record.retry_after == 0 || now >= record.retry_after)
         .unwrap_or(true)
 }
 
-/// 当前 unix 秒。
 pub fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -118,12 +103,10 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// 状态文件路径。
 fn status_path(data_dir: &Path) -> PathBuf {
     data_dir.join(STATUS_FILE)
 }
 
-/// 读取全部记录（文件缺失/损坏 → 空表）。
 pub fn read_all(data_dir: &Path) -> HashMap<String, UpdateRecord> {
     let path = status_path(data_dir);
     let Ok(content) = std::fs::read_to_string(&path) else {
@@ -132,16 +115,10 @@ pub fn read_all(data_dir: &Path) -> HashMap<String, UpdateRecord> {
     serde_json::from_str(&content).unwrap_or_default()
 }
 
-/// 读取单项记录。
 pub fn read_one(data_dir: &Path, key: &str) -> Option<UpdateRecord> {
     read_all(data_dir).remove(key)
 }
 
-/// 写入一项记录（原子写）。
-///
-/// 写失败只记 warn，不向上抛——自动更新的成败判定不应被"状态记录失败"污染。
-///
-/// 参数用 `ok` + `error` 文本而非 `Result`，避免要求调用方克隆错误类型。
 pub fn record(data_dir: &Path, key: &str, ok: bool, error: &str) {
     let now = now_secs();
     let mut all = read_all(data_dir);
@@ -161,20 +138,16 @@ pub fn record(data_dir: &Path, key: &str, ok: bool, error: &str) {
     }
 }
 
-/// 把整表写入磁盘（原子写）。
 fn write_all(data_dir: &Path, all: &HashMap<String, UpdateRecord>) -> Result<()> {
     let body = serde_json::to_string_pretty(all)
         .map_err(|e| crate::util::error::Error::Other(e.to_string()))?;
     crate::util::atomic::atomic_write(&status_path(data_dir), body.as_bytes())
 }
 
-/// GeoData / 规则集自动更新的记录键。
 pub const KEY_GEO: &str = "geo";
 
-/// 订阅自动刷新的记录键前缀。
 pub const KEY_SUBSCRIPTION_PREFIX: &str = "subscription:";
 
-/// 构造订阅记录键。
 pub fn subscription_key(profile: &str) -> String {
     format!("{}{}", KEY_SUBSCRIPTION_PREFIX, profile)
 }
@@ -207,7 +180,6 @@ mod tests {
         let r = read_one(&dir, KEY_GEO).expect("record exists");
         assert!(!r.ok);
         assert!(r.attempt > 0);
-        // 失败不应抹掉历史成功时间
         assert!(r.success > 0);
         assert_eq!(r.error, "network down");
 

@@ -1,20 +1,11 @@
-//! Pure subscription-normalization primitives.
-//!
-//! The shell owns network/provider I/O; this module owns the deterministic
-//! rules that must be identical on every platform: node-count limits, provider
-//! limits, name de-duplication and reserved-name renaming.
-
 use std::collections::HashSet;
 
 use serde_norway::Value;
 
-/// Hard cap for the number of nodes accepted from one subscription.
 pub const MAX_NODE_COUNT: usize = 1000;
 
-/// Hard cap for the number of `proxy-providers` declared by one subscription.
 pub const MAX_PROVIDER_COUNT: usize = 32;
 
-/// Deterministic normalization failure (never a silent skip).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NormalizeError {
     TooManyNodes { actual: usize, limit: usize },
@@ -36,20 +27,17 @@ impl std::fmt::Display for NormalizeError {
 
 impl std::error::Error for NormalizeError {}
 
-/// Normalized node set plus human-readable process warnings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NormalizedSubscription {
     pub proxies: Vec<Value>,
     pub warnings: Vec<String>,
 }
 
-/// Case-insensitive check against the built-in group/policy names.
 pub fn is_reserved_node_name(name: &str, reserved: &[&str]) -> bool {
     let n = name.trim();
     reserved.iter().any(|r| r.eq_ignore_ascii_case(n))
 }
 
-/// Keep the first node for each `name` (missing names are kept and treated as "").
 pub fn dedupe_by_name(nodes: Vec<Value>) -> Vec<Value> {
     let mut seen = HashSet::with_capacity(nodes.len());
     nodes
@@ -65,7 +53,6 @@ pub fn dedupe_by_name(nodes: Vec<Value>) -> Vec<Value> {
         .collect()
 }
 
-/// Prefix provider nodes with `{provider}-`, matching mihomo's convention.
 pub fn append_prefixed(out: &mut Vec<Value>, provider: &str, nodes: Vec<Value>) {
     for mut node in nodes {
         if !provider.is_empty() {
@@ -80,7 +67,6 @@ pub fn append_prefixed(out: &mut Vec<Value>, provider: &str, nodes: Vec<Value>) 
     }
 }
 
-/// Reject subscriptions that declare an unreasonable number of providers.
 pub fn validate_provider_count(count: usize) -> Result<(), NormalizeError> {
     if count > MAX_PROVIDER_COUNT {
         return Err(NormalizeError::TooManyProviders {
@@ -91,8 +77,6 @@ pub fn validate_provider_count(count: usize) -> Result<(), NormalizeError> {
     Ok(())
 }
 
-/// Final pass shared by every input format: limit, de-duplicate, rename nodes
-/// that collide with built-in names.
 pub fn finalize(
     proxies: Vec<Value>,
     warnings: Vec<String>,

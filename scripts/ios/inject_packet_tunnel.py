@@ -43,7 +43,6 @@ def relative(path: Path, base: Path) -> str:
     try:
         rel = os.path.relpath(path, base)
     except ValueError:
-        # Different Windows drives: XcodeGen also accepts absolute paths.
         return path.as_posix()
     return Path(rel).as_posix()
 
@@ -143,7 +142,6 @@ def inject(args: argparse.Namespace) -> None:
     project_dir = project_yml.parent
     repo_root = Path(args.repo_root).resolve() if args.repo_root else project_yml
     if args.repo_root is None:
-        # Walk up from the project spec until the ClashEdge sources are found.
         for candidate in [project_dir, *project_dir.parents]:
             if (candidate / "apps" / "ios" / "PacketTunnel").is_dir():
                 repo_root = candidate
@@ -240,8 +238,6 @@ def inject(args: argparse.Namespace) -> None:
     ]
     dependencies.append({"target": EXTENSION_NAME, "embed": True})
 
-    # The extension owns its entitlements template. The app's generated
-    # entitlements file only gains the App Group (other Tauri keys survive).
     extension_entitlements = entitlements_dir / "PacketTunnel.entitlements"
     if not extension_entitlements.exists():
         fail(f"missing entitlements template: {extension_entitlements}")

@@ -1,5 +1,3 @@
-//! SHA-256 helpers shared by the data baseline and the update transaction.
-
 use anyhow::Result;
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -32,8 +30,6 @@ pub(crate) fn sha256_file(path: &Path) -> Result<String> {
     sha256_reader(&mut file)
 }
 
-/// Hashes an already-open handle and rewinds it, so the caller can keep the
-/// exclusive handle across verification and extraction.
 pub(crate) fn sha256_locked(file: &mut File) -> Result<String> {
     file.seek(SeekFrom::Start(0))?;
     let hash = sha256_reader(file)?;
