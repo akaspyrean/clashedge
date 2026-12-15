@@ -47,15 +47,15 @@ clashedge-core = { path = "../../../crates/clashedge-core", version = "0.1.0" }
 tauri-plugin-vpn = { path = "../../../crates/tauri-plugin-vpn", version = "0.1.0" }
 
 serde = { version = "1", features = ["derive"] }
-serde_norway = "0.9"
+serde_norway.workspace = true
 serde_json = "1"
-tokio = { version = "1.38", features = ["rt-multi-thread", "macros", "time", "net", "fs", "process", "sync", "io-util"] }
+tokio.workspace = true
 # "log" feature: without it (and with no tracing subscriber installed) every tracing::info!/warn!
 # event is silently dropped and the log plugin never sees it (release logs were 0 bytes).
 tracing = { version = "0.1", features = ["log"] }
 log = "0.4"
 anyhow = "1.0"
-thiserror = "2.0"
+thiserror.workspace = true
 # 0.12（保持）：Cargo.lock 里另有 tauri 2.11+ 引入的 reqwest 0.13（不带 TLS feature），
 # 属上游依赖结构；升级到 0.13 会强制 aws-lc-rs 构建链（需 CMake/NASM），
 # 且其 `rustls` feature 走 rustls-platform-verifier（OS 证书库），会失去

@@ -8,28 +8,45 @@ component.
 
 | Component | Role | License | Upstream |
 | --- | --- | --- | --- |
-| mihomo (`App/ClashEdge/sidecar/mihomo-win64.exe`) | Proxy core | GPL-3.0 | https://github.com/MetaCubeX/mihomo |
+| mihomo (`App/ClashEdge/sidecar/mihomo-win64.exe`) | Proxy core (Windows, separate process) | GPL-3.0 | https://github.com/MetaCubeX/mihomo |
 | wintun.dll | TUN driver | Wintun prebuilt-binaries license (signed by WireGuard LLC) | https://www.wintun.net/ |
 | GeoIP.dat / GeoSite.dat | Rule-set GeoData | See meta-rules-dat notices | https://github.com/MetaCubeX/meta-rules-dat |
 | Country.mmdb | MaxMind GeoLite2 mirror | GeoLite2 EULA / CC BY-SA 4.0 | https://www.maxmind.com/en/geolite2/eula |
 | Built-in rule sets (direct/proxy/media/ai/ad) | Default rules | Derived from rule-set projects; see data file notices | e.g. Loyalsoldier/clash-rules |
 | Tauri 2 (Rust + JS) | App shell framework (Windows) | MIT / Apache-2.0 (dual) | https://github.com/tauri-apps/tauri |
-| Vue 3, Pinia, Vue Router, Vite, Element Plus, vue-i18n | Frontend libraries (Windows) | MIT (each project's own license) | https://vuejs.org/ etc. |
-| JetBrains Mono (Regular/Medium, latin woff2) | Monospace UI font, bundled in `apps/windows/src/assets/fonts/` (Windows) | SIL OFL 1.1 (`OFL-JetBrainsMono.txt` alongside) | https://github.com/JetBrains/JetBrainsMono |
-| Mihomo Android core (AAR / JNI) | Proxy core + TUN adapter (Android, preview) | GPL-3.0 | https://github.com/MetaCubeX/mihomo |
-| Kotlin, Jetpack Compose, AndroidX | Android UI / runtime (Android, preview) | Apache-2.0 (each project's own license) | https://developer.android.com/ |
+| Vue 3, Pinia, Vue Router, Vite, vue-i18n | Frontend libraries (Windows) | MIT (each project's own license) | https://vuejs.org/ etc. |
+| JetBrains Mono (Regular/Medium, latin woff2) | Monospace UI font, bundled in `shared/ui/src/assets/fonts/` | SIL OFL 1.1 (`OFL-JetBrainsMono.txt` alongside) | https://github.com/JetBrains/JetBrainsMono |
+| Mihomo Android core (AAR / JNI) | Proxy core + TUN adapter (Android, linked in-process) | GPL-3.0 | https://github.com/MetaCubeX/mihomo |
+| Mihomo iOS core (static archive in `PacketTunnel.appex`) | Proxy core + TUN adapter (iOS, linked in-process) | GPL-3.0 | https://github.com/MetaCubeX/mihomo |
+| Kotlin, AndroidX | Android runtime (Android) | Apache-2.0 (each project's own license) | https://developer.android.com/ |
 
 ## GPL-3.0 component: mihomo
 
-The portable package contains the **unmodified** official mihomo release binary
-(version and download URL are pinned in `assets.lock.json` and recorded in the
-package as `Other/Licenses/MIHOMO-SOURCE.txt`). The complete corresponding source
-code of exactly that version is available at
-`https://github.com/MetaCubeX/mihomo/tree/v<version>` (the tag named in
-`MIHOMO-SOURCE.txt`), and on request from the ClashEdge maintainers for at least
-three years after the release. The full GPL-3.0 text is in
-`Other/Licenses/GPL-3.0.txt`. ClashEdge's own code (MIT) runs mihomo as a separate
-process and does not link against it.
+Mihomo is GPL-3.0 and ClashEdge uses it in **two different ways**:
+
+- **Windows**: the portable package contains the unmodified official mihomo
+  release binary (version and download URL pinned in `assets.lock.json` and
+  recorded as `Other/Licenses/MIHOMO-SOURCE.txt`). It runs as a separate
+  process and is not linked into ClashEdge.
+- **Android / iOS**: mihomo is compiled into the application (`libgojni.so`
+  through the AAR on Android, a static archive linked into the PacketTunnel
+  app extension on iOS). The thin ClashEdge wrapper source is in this
+  repository (`packaging/android/mihomo-wrapper`,
+  `packaging/ios/mihomo-wrapper`); the mihomo source itself is fetched from
+  upstream at the pinned tag during the build and is never vendored here.
+
+The complete corresponding source code of the exact mihomo version is
+available at `https://github.com/MetaCubeX/mihomo/tree/v<version>` (the tag
+named in `MIHOMO-SOURCE.txt` / the wrapper `go.mod`) and on request from the
+ClashEdge maintainers for at least three years after the release. The full
+GPL-3.0 text is in `Other/Licenses/GPL-3.0.txt`.
+
+ClashEdge's own code is MIT (GPL-compatible), but a distributed binary that
+links GPL-3.0 code is a combined work: anyone shipping the Android or iOS
+builds must satisfy GPL-3.0's source and notice obligations for that binary.
+This notice records the integration; it is not a legal opinion. A licensing
+review before public distribution of the linked mobile builds remains
+**WAITING_EXTERNAL** (a decision for the maintainers).
 
 ## Notes
 
