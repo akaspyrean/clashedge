@@ -260,6 +260,7 @@ class ClashVpnService : VpnService() {
             .setContentTitle("ClashEdge")
             .setContentText("VPN is running")
             .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setColor(getColor(R.color.ce_brand_accent))
             .setOngoing(true)
             .build()
     }

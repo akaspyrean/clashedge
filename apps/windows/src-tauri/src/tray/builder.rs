@@ -325,17 +325,17 @@ pub fn build_tray_icon(
     let light_taskbar = crate::util::autostart::is_light_taskbar();
     // 目标色：开=绿，关=蓝。浅色任务栏用深色系，深色任务栏用浅色系。
     // 浅色开=深绿 #0A5A2A（eye-vs-body 8.37:1 ≥ AAA 7:1，旧值 #0F6E33 仅 6.37:1 不达标）。
-    let (body_r, body_g, body_b) = match (config.general.system_proxy, light_taskbar) {
-        (true, true) => (0x0A, 0x5A, 0x2A),
-        (false, true) => (0x17, 0x4F, 0xA0),
-        (true, false) => (0x96, 0xDF, 0xB0),
-        (false, false) => (0xA8, 0xC8, 0xF5),
+    let (body_r, body_g, body_b, _) = match (config.general.system_proxy, light_taskbar) {
+        (true, true) => crate::design_tokens::TRAY_ON_LIGHT,
+        (false, true) => crate::design_tokens::TRAY_OFF_LIGHT,
+        (true, false) => crate::design_tokens::TRAY_ON_DARK,
+        (false, false) => crate::design_tokens::TRAY_OFF_DARK,
     };
     // 眼睛色与猫身相反：浅色任务栏=白眼，深色任务栏=深眼。
-    let (eye_r, eye_g, eye_b) = if light_taskbar {
-        (0xFF, 0xFF, 0xFF)
+    let (eye_r, eye_g, eye_b, _) = if light_taskbar {
+        crate::design_tokens::TRAY_EYE_LIGHT
     } else {
-        (0x24, 0x24, 0x28)
+        crate::design_tokens::TRAY_EYE_DARK
     };
 
     // 识别眼睛像素（亮白，sum>=380）并着色。源图白点已扩为 4x4，不做膨胀。
