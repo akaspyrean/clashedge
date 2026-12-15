@@ -204,8 +204,28 @@ pub fn run() {
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 let mut last_wall_check = std::time::SystemTime::now();
                 let mut previous = network_fingerprint().await;
+                // 局部恢复（清 fake-IP + 重测组）连续失败说明控制器可能已失联；
+                // 升级为一次整进程重启，但有冷却，避免网络抖动时反复重启。
+                let mut recovery_failures: u32 = 0;
+                let mut last_restart: Option<std::time::Instant> = None;
                 loop {
                     ticker.tick().await;
+                    // 没有运行中的内核就没有可恢复的链路：跳过本轮指纹与
+                    // DNS 探测（空闲期零网络唤醒）。内核重新启动后重新取基线，
+                    // 避免拿旧指纹误判成一次网络切换。
+                    let serving = {
+                        let state = watchdog_app.state::<AppState>();
+                        state
+                            .core_manager
+                            .get()
+                            .map(|core| matches!(core.status(), CoreStatus::Running))
+                            .unwrap_or(false)
+                    };
+                    if !serving {
+                        previous = None;
+                        last_wall_check = std::time::SystemTime::now();
+                        continue;
+                    }
                     let now = std::time::SystemTime::now();
                     let resumed = now
                         .duration_since(last_wall_check)
@@ -219,8 +239,36 @@ pub fn run() {
                         if let Some(core) = state.core_manager.get() {
                             if matches!(core.status(), CoreStatus::Running) {
                                 info!("Network watchdog detected resume/network change; refreshing fake-IP and auto selection");
-                                if let Err(error) = core.recover_after_network_change().await {
-                                    warn!("Network recovery probe failed: {}", error);
+                                match core.recover_after_network_change().await {
+                                    Ok(()) => recovery_failures = 0,
+                                    Err(error) => {
+                                        recovery_failures += 1;
+                                        warn!(
+                                            "Network recovery probe failed ({} consecutive): {}",
+                                            recovery_failures, error
+                                        );
+                                        let cooldown_elapsed = last_restart
+                                            .map(|at| {
+                                                at.elapsed()
+                                                    >= std::time::Duration::from_secs(300)
+                                            })
+                                            .unwrap_or(true);
+                                        if recovery_failures >= 2 && cooldown_elapsed {
+                                            recovery_failures = 0;
+                                            last_restart = Some(std::time::Instant::now());
+                                            warn!(
+                                                "Network recovery failed twice; restarting the core once"
+                                            );
+                                            if let Err(restart_error) = core.restart().await {
+                                                error!(
+                                                    "Core restart after network recovery failure failed: {}",
+                                                    restart_error
+                                                );
+                                            } else {
+                                                info!("Core restarted after network recovery failure");
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
