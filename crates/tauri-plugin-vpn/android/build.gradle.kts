@@ -12,7 +12,8 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        minSdk = 24
+        // Mihomo's gomobile AAR requires API 26.
+        minSdk = 26
         consumerProguardFiles("consumer-rules.pro")
     }
 
