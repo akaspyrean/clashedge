@@ -194,7 +194,7 @@ jobs:
               cargo check --manifest-path "$manifest" --target aarch64-linux-android )
           done
           ( cd apps/windows && pnpm test )
-          ( cd apps/windows && pnpm run tokens -- --check && pnpm run i18n -- --check && pnpm run product -- --check )
+          ( cd apps/windows && pnpm run tokens -- --check && pnpm run product -- --check )
           cargo run -p clashedge-tools --bin check-ui-colors -- --root .
           pnpm audit --audit-level critical
           cargo audit

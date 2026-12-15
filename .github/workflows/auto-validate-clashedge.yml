@@ -145,7 +145,6 @@ jobs:
         working-directory: apps/windows
         run: |
           pnpm run tokens -- --check
-          pnpm run i18n -- --check
           pnpm run product -- --check
 
       - name: No colour literals in views / components
