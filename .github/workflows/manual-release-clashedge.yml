@@ -605,7 +605,20 @@ jobs:
           path: crates/tauri-plugin-vpn/android/libs
       - name: Build the Tauri Android release APK/AAB
         working-directory: apps/windows
-        run: pnpm exec tauri android build --apk --aab --split-per-abi --target aarch64 armv7
+        shell: bash
+        # Maven Central / Gradle plugin portal can return HTTP 429 on shared
+        # runner IPs; Gradle's own retry only covers connection errors, not
+        # status codes. Bound the retry so a real compile failure still fails.
+        run: |
+          set -e
+          for attempt in 1 2 3; do
+            if pnpm exec tauri android build --apk --aab --split-per-abi --target aarch64 armv7; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Android build failed (attempt $attempt); retrying in 30s"
+            sleep 30
+          done
       - name: Verify the Mihomo core is packaged
         shell: bash
         run: |
