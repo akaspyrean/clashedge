@@ -146,6 +146,81 @@ pub fn usable_sources(quotas: &[Option<TrafficQuota>], now_secs: u64) -> Vec<usi
     }
 }
 
+/// One connection sample: stable id, leaf proxy name and cumulative counters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectionSample {
+    pub id: String,
+    pub node: String,
+    pub upload: u64,
+    pub download: u64,
+}
+
+/// Attributes per-connection traffic to the proxy node that carried it.
+///
+/// mihomo reports cumulative counters for *open* connections only, so each
+/// snapshot contributes just the delta since the previous one. A connection
+/// that disappears is forgotten after its last observed counters were
+/// counted; a counter that goes backwards (restarted core reusing an id) is
+/// treated as a fresh connection.
+#[derive(Debug, Default, Clone)]
+pub struct TrafficLedger {
+    seen: std::collections::HashMap<String, (u64, u64)>,
+    totals: std::collections::HashMap<String, u64>,
+}
+
+impl TrafficLedger {
+    /// Feed one snapshot; returns the `(node, bytes)` deltas aggregated per
+    /// node, sorted for deterministic output.
+    pub fn ingest(
+        &mut self,
+        samples: impl IntoIterator<Item = ConnectionSample>,
+    ) -> Vec<(String, u64)> {
+        use std::collections::{HashMap, HashSet};
+
+        let mut deltas: HashMap<String, u64> = HashMap::new();
+        let mut alive = HashSet::new();
+        for sample in samples {
+            alive.insert(sample.id.clone());
+            let (upload, download) = match self.seen.get(&sample.id) {
+                Some((last_up, last_down))
+                    if sample.upload >= *last_up && sample.download >= *last_down =>
+                {
+                    (sample.upload - last_up, sample.download - last_down)
+                }
+                // New connection, or a reset counter: everything is new.
+                _ => (sample.upload, sample.download),
+            };
+            let bytes = upload.saturating_add(download);
+            if bytes > 0 {
+                *deltas.entry(sample.node.clone()).or_default() += bytes;
+            }
+            self.seen
+                .insert(sample.id, (sample.upload, sample.download));
+        }
+        self.seen.retain(|id, _| alive.contains(id));
+        for (node, bytes) in &deltas {
+            *self.totals.entry(node.clone()).or_default() += bytes;
+        }
+        let mut out: Vec<(String, u64)> = deltas.into_iter().collect();
+        out.sort();
+        out
+    }
+
+    /// Accumulated bytes per node since the ledger was created, sorted.
+    /// Survives connections closing (their counted bytes stay attributed).
+    pub fn totals(&self) -> Vec<(String, u64)> {
+        let mut out: Vec<(String, u64)> =
+            self.totals.iter().map(|(k, v)| (k.clone(), *v)).collect();
+        out.sort();
+        out
+    }
+
+    /// Number of connections currently tracked (open in the last snapshot).
+    pub fn tracked(&self) -> usize {
+        self.seen.len()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,5 +353,66 @@ mod tests {
         assert_eq!(usable_sources(&[exhausted, exhausted], 0), vec![0, 1]);
         // Empty input stays empty.
         assert!(usable_sources(&[], 0).is_empty());
+    }
+
+    fn sample(id: &str, node: &str, upload: u64, download: u64) -> ConnectionSample {
+        ConnectionSample {
+            id: id.to_string(),
+            node: node.to_string(),
+            upload,
+            download,
+        }
+    }
+
+    #[test]
+    fn ledger_counts_a_connection_once_and_then_only_its_delta() {
+        let mut ledger = TrafficLedger::default();
+        assert_eq!(
+            ledger.ingest([sample("c1", "Node A", 10, 20)]),
+            vec![("Node A".to_string(), 30)]
+        );
+        // Same cumulative counters -> no double counting.
+        assert!(ledger.ingest([sample("c1", "Node A", 10, 20)]).is_empty());
+        // Growth is attributed as the delta.
+        assert_eq!(
+            ledger.ingest([sample("c1", "Node A", 15, 25)]),
+            vec![("Node A".to_string(), 10)]
+        );
+        assert_eq!(ledger.tracked(), 1);
+    }
+
+    #[test]
+    fn ledger_aggregates_nodes_and_forgets_closed_connections() {
+        let mut ledger = TrafficLedger::default();
+        let first = ledger.ingest([
+            sample("c1", "Node A", 1, 1),
+            sample("c2", "Node A", 2, 2),
+            sample("c3", "Node B", 3, 3),
+        ]);
+        assert_eq!(
+            first,
+            vec![("Node A".to_string(), 6), ("Node B".to_string(), 6)]
+        );
+
+        // c3 closed: only the still-open connections are tracked afterwards.
+        let second = ledger.ingest([sample("c1", "Node A", 2, 2), sample("c2", "Node A", 2, 2)]);
+        assert_eq!(second, vec![("Node A".to_string(), 2)]);
+        assert_eq!(ledger.tracked(), 2);
+        // Totals keep the bytes of closed connections too.
+        assert_eq!(
+            ledger.totals(),
+            vec![("Node A".to_string(), 8), ("Node B".to_string(), 6)]
+        );
+    }
+
+    #[test]
+    fn ledger_treats_a_rewound_counter_as_a_new_connection() {
+        let mut ledger = TrafficLedger::default();
+        ledger.ingest([sample("c1", "Node A", 100, 100)]);
+        // Restarted core reused the id with smaller counters.
+        assert_eq!(
+            ledger.ingest([sample("c1", "Node A", 5, 5)]),
+            vec![("Node A".to_string(), 10)]
+        );
     }
 }

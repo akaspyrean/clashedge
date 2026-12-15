@@ -168,14 +168,15 @@
 ### 已完成（`refactor/remove-profile-failover` / PR #226，CI 全绿并合入）
 - [x] 移除 #218 后失效的旧单订阅主备切换：统一节点池后切换 active profile 不再改变节点池，故删除 failover 状态机、命令、巡检分支、托盘标记与 UI 入口（净减约 1150 行）。
 
-### 进行中（`feat/quota-allocation-and-verification`，未合并）
-- [x] 流量分配（可用部分）：`quota::usable_sources` 在至少一个订阅仍有流量时排除耗尽/过期的来源；全部耗尽时保留全部（避免节点池清零）；含 core 与 shell 测试。逐连接加权再平衡仍受 mihomo 无权重组的限制，需控制器流量计数。
+### 已完成（`feat/quota-allocation-and-verification` / PR #227，CI 全绿并合入）
+- [x] 流量分配（可用部分）：`quota::usable_sources` 在至少一个订阅仍有流量时排除耗尽/过期的来源；全部耗尽时保留全部（避免节点池清零）；含 core 与 shell 测试。
 - [x] 场景分流 UI 入口：已接线（`ProxiesView` 自适应探测，见 M5）。
 - [x] 备份恢复 UI 验收：`AdvancedTab.spec.ts` 覆盖导出、确认后导入、取消不导入；UI 30 文件 / 195 测试通过。
 - [x] 配置事务/异常恢复补充验证：损坏订阅隔离（不影响其它订阅）、备份恢复失败回滚（文件与启用集合）。
-- [x] M6：workspace 依赖统一为 `workspace = true`（消除 5 条 unused workspace dependency 警告）；Mihomo GPL-3.0 静态链接义务文档化。
-- [~] M8：验收报告已更新；真机、签名、GPL 合规结论仍 WAITING_EXTERNAL。
-- [ ] 本分支 CI 结果。
+
+### 进行中（`feat/traffic-ledger`，未合并）
+- [x] 逐连接流量记账：`quota::TrafficLedger` 按 mihomo 连接累计计数的增量归因到节点，`get_connections` 追加 `nodeTrafficDelta` / `nodeTrafficTotal`（会话累计，已关闭连接已计入的字节保留）；core 11 项 quota 测试、shell 2 项连接测试。真正的加权再平衡仍受 mihomo 无权重策略组限制。
+- [~] 本分支 CI：首轮 `ios-tauri` / `desktop-cross (macos)` 被 runner 取消（非代码失败），推新提交重跑。
 
 ### 本轮已完成（`feat/ios-mihomo-core` / PR #224，CI run 49500553454 全绿）
 - iOS（模拟器级验证完成）：Go C ABI 包装复用 Android 同一 Mihomo 实现；XCFramework（device + arm64 模拟器）在 macOS runner 真实构建；PacketTunnel app-extension 注入生成工程并在模拟器编译链接成功；`nm`/`otool` 校验 appex 导出 `clashedge_mihomo_start` 且链接 `NetworkExtension`。`ios-tauri` 11m20s。
