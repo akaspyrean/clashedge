@@ -4,7 +4,7 @@
 
 轻量便携的 Mihomo 客户端，支持智能分流，开箱即用。
 
-[![License](https://img.shields.io/badge/License-MIT-2465F0?style=flat-square&labelColor=15171B)](LICENSE)
+[![License](https://img.shields.io/badge/License-GPL--3.0-2465F0?style=flat-square&labelColor=15171B)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/akaspyrean/clashedge/auto-validate-clashedge.yml?branch=main&label=CI&style=flat-square&labelColor=15171B&color=2465F0)](https://github.com/akaspyrean/clashedge/actions/workflows/auto-validate-clashedge.yml)
 [![Release](https://img.shields.io/github/v/release/akaspyrean/clashedge?style=flat-square&label=Release&labelColor=15171B&color=2465F0&prefix=v)](../../releases)
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-2465F0?style=flat-square&labelColor=15171B)](#平台)
@@ -157,4 +157,4 @@ flowchart LR
 
 ## 许可
 
-[MIT](LICENSE)。第三方组件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。仅用于网络配置、代理管理与技术研究，请自行确认相关配置及网络服务符合所在地法律法规及服务条款。
+[GPL-3.0](LICENSE)。第三方组件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。仅用于网络配置、代理管理与技术研究，请自行确认相关配置及网络服务符合所在地法律法规及服务条款。
