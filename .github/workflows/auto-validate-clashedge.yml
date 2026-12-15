@@ -201,6 +201,12 @@ jobs:
       - name: Initialize the Tauri iOS project
         working-directory: apps/windows
         run: pnpm exec tauri ios init --ci
+      # Real Xcode build for the simulator: no signing identity is required,
+      # and compiling the generated project proves the iOS target is buildable
+      # instead of merely generatable.
+      - name: Build the iOS app for the simulator (unsigned)
+        working-directory: apps/windows
+        run: pnpm exec tauri ios build --debug --target aarch64-sim --ci
       - name: Upload the generated iOS project
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
