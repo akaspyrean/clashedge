@@ -16,7 +16,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         options: [String: NSObject]?,
         completionHandler: @escaping (Error?) -> Void
     ) {
-        guard let configYaml = AppGroup.runtimeConfig, !configYaml.isEmpty else {
+        // The containing app passes the generated runtime config through the
+        // provider configuration when it starts the tunnel. App Group storage
+        // is only for state the two processes share afterwards.
+        let providerConfig = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
+        guard let configYaml = providerConfig?["config"] as? String, !configYaml.isEmpty else {
             completionHandler(Self.error("no runtime configuration; open ClashEdge and connect first"))
             return
         }
@@ -39,9 +43,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 completionHandler(Self.error("packet flow has no socket file descriptor"))
                 return
             }
-            let home = FileManager.default.containerURL(
-                forSecurityApplicationGroupIdentifier: AppGroup.identifier
-            )?.appendingPathComponent("mihomo").path ?? NSTemporaryDirectory()
+            // Prefer the data dir the app already manages (rules/geodata live
+            // there); fall back to the App Group container, then a temp dir.
+            let home = (providerConfig?["home"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                ?? FileManager.default.containerURL(
+                    forSecurityApplicationGroupIdentifier: AppGroup.identifier
+                )?.appendingPathComponent("mihomo").path
+                ?? NSTemporaryDirectory()
+            try? FileManager.default.createDirectory(
+                atPath: home, withIntermediateDirectories: true)
             if let failure = self.bridge.start(
                 configYaml: configYaml,
                 tunFd: self.tunnelFd,
