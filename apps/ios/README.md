@@ -34,7 +34,7 @@ cd apps/windows && npx tauri ios init
 #      clashedge_ffi_free_string
 cd ../.. && cargo build -p clashedge-ffi --release --target aarch64-apple-ios
 
-# 3. 用 gomobile 生成 Mihomo 静态库（参考 apps/android/mihomo-wrapper）
+# 3. 用 gomobile 生成 Mihomo 静态库（参考 packaging/android/mihomo-wrapper）
 # 4. 把 apps/ios/ 下的 Swift 文件与 entitlements 加入生成的 Xcode 工程
 # 5. 配置签名团队与 App Group 后 xcodebuild
 ```

@@ -1,4 +1,4 @@
-module github.com/akaspyrean/clashedge/apps/android/mihomo-wrapper
+module github.com/akaspyrean/clashedge/packaging/android/mihomo-wrapper
 
 go 1.26.0
 

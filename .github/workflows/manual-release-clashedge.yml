@@ -194,7 +194,7 @@ jobs:
               cargo check --manifest-path "$manifest" --target aarch64-linux-android )
           done
           ( cd apps/windows && pnpm test )
-          ( cd apps/windows && pnpm run tokens -- --check && pnpm run i18n -- --check && pnpm run product -- --check )
+          ( cd apps/windows && pnpm run tokens -- --check && pnpm run product -- --check )
           cargo run -p clashedge-tools --bin check-ui-colors -- --root .
           pnpm audit --audit-level critical
           cargo audit
@@ -205,41 +205,6 @@ jobs:
 
   # Android quality gate: runs lint and unit tests on ubuntu-latest.
   # This ensures Android code quality before the unsigned build.
-  android-quality:
-    needs: prepare
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-          fetch-depth: 0
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Install Android SDK packages
-        run: |
-          set -e
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" >/dev/null
-
-      - name: Run Android lint
-        working-directory: apps/android
-        run: |
-          chmod +x gradlew
-          ./gradlew lint --console=plain --no-daemon
-
-      - name: Run Android unit tests
-        working-directory: apps/android
-        run: |
-          ./gradlew test --console=plain --no-daemon
-
   # Build the mihomo-core AAR as part of the release chain. The reusable
   # workflow hybrid-build-mihomo-aar.yml checks out the wrapper + the pinned mihomo
   # source and runs gomobile bind; its mihomo-version default matches the
@@ -477,7 +442,7 @@ jobs:
 
   # Tauri Android release APK/AAB with the real Mihomo AAR. Engineering artifact
   # until the on-device verification allows deleting the legacy Compose lane.
-  android-tauri-unsigned:
+  android-build-unsigned:
     needs: [prepare, quality, android-build-aar]
     runs-on: ubuntu-latest
     permissions:
@@ -532,169 +497,44 @@ jobs:
             unzip -Z1 "$APK" | grep -Eq '^lib/[^/]+/libgojni\.so$' || { echo "FATAL: $APK does not contain libgojni.so"; exit 1; }
             echo "  $(basename "$APK"): libgojni.so present"
           done
+      # Rename the Tauri/Gradle outputs to the product convention so the
+      # signing and publishing jobs stay ABI-agnostic.
+      - name: Stage the unsigned artifacts with product names
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -e
+          mkdir -p android-artifacts
+          shopt -s nullglob
+          for APK in apps/windows/src-tauri/gen/android/app/build/outputs/apk/release/*-unsigned.apk; do
+            base=$(basename "$APK")
+            case "$base" in
+              app-arm64-*) abi=arm64-v8a ;;
+              app-arm-*)   abi=armeabi-v7a ;;
+              *) echo "unexpected APK: $base"; exit 1 ;;
+            esac
+            cp "$APK" "android-artifacts/ClashEdge-android-$VERSION-$abi-unsigned.apk"
+          done
+          for AAB in apps/windows/src-tauri/gen/android/app/build/outputs/bundle/release/*.aab; do
+            base=$(basename "$AAB")
+            case "$base" in
+              app-arm64-*) abi=arm64-v8a ;;
+              app-arm-*)   abi=armeabi-v7a ;;
+              *) echo "unexpected AAB: $base"; exit 1 ;;
+            esac
+            cp "$AAB" "android-artifacts/ClashEdge-android-$VERSION-$abi-unsigned.aab"
+          done
+          ls -l android-artifacts
+
       - name: Upload the Tauri Android artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-tauri-unsigned
-          path: |
-            apps/windows/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
-            apps/windows/src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
-          if-no-files-found: error
-          retention-days: 7
-
-  # Android unsigned build (parallel to Windows build). Runs on ubuntu-latest with JDK 17
-  # and the Android SDK. Produces an UNSIGNED release APK; signing happens later
-  # in the `android-sign` job which runs in the protected `release` environment.
-  android-build-unsigned:
-    needs: [prepare, quality, android-quality, android-build-aar]
-    runs-on: ubuntu-latest
-    # No release environment, no signing secrets: this job runs third-party Gradle code.
-    permissions:
-      contents: read
-    outputs:
-      version: ${{ needs.prepare.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-          fetch-depth: 0
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 17
-
-      # ubuntu-latest ships the Android SDK pre-installed; sdkmanager is at
-      # $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager. Install only what
-      # AGP 8.5.2 + compileSdk 34 needs.
-      - name: Install Android SDK packages
-        run: |
-          set -e
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" >/dev/null
-
-      # Shared Rust core: subscription parsing + runtime-config synthesis.
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
-        with:
-          toolchain: 1.97.1
-          targets: aarch64-linux-android, armv7-linux-androideabi
-
-      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: |
-            crates/clashedge-core
-            crates/clashedge-ffi
-
-      - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
-
-      - name: Build shared Rust core (Android, both ABIs)
-        run: |
-          cargo ndk -P 26 -t arm64-v8a -t armeabi-v7a \
-            -o apps/android/app/src/main/jniLibs \
-            build --release -p clashedge-ffi
-
-      # Stage the pinned rule set (direct/proxy/media/ai/ad) into the Android
-      # app assets. Commit and SHA256 pins come from assets.lock.json (the same
-      # single source the Windows lane uses through prepare.ps1); raw URLs with
-      # a commit sha are immutable. Windows-style path separators inside
-      # prepare.ps1 break on Linux, so staging + verification are inlined here
-      # instead of calling it.
-      - name: Stage rule assets into Android app (hash-verified)
-        run: |
-          set -e
-          dst="apps/android/app/src/main/assets/rules"
-          mkdir -p "$dst"
-          commit=$(jq -r '.assets[] | select(.name == "rule-direct") | .version' assets.lock.json | sed 's/^external@//')
-          if [ -z "$commit" ]; then echo "rule-direct commit missing from assets.lock.json"; exit 1; fi
-          base="https://raw.githubusercontent.com/akaspyrean/external/$commit/rules"
-          for f in direct proxy media ai ad; do
-            expected=$(jq -r --arg key "rule-$f" '.assets[] | select(.name == $key) | .sha256' assets.lock.json)
-            if [ -z "$expected" ]; then echo "sha256 pin missing for rule-$f in assets.lock.json"; exit 1; fi
-            curl -fsSL "$base/$f.yaml" -o "$dst/$f.yaml"
-            actual=$(sha256sum "$dst/$f.yaml" | awk '{print $1}')
-            if [ "$actual" != "$expected" ]; then
-              echo "  MISMATCH $dst/$f.yaml ($base/$f.yaml)"
-              echo "    expected: $expected"
-              echo "    actual:   $actual"
-              exit 1
-            fi
-            echo "  staged: $dst/$f.yaml ($(wc -c < "$dst/$f.yaml") bytes, sha256 verified)"
-          done
-
-      # Download the mihomo-core AAR produced by android-build-aar into app/libs/
-      # so the Gradle auto-detect (app/build.gradle.kts) wires it as a dependency.
-      - name: Download mihomo-core AAR
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mihomo-core-aar
-          path: apps/android/app/libs
-
-      - name: Verify Mihomo AAR before packaging
-        run: |
-          test -s apps/android/app/libs/mihomo-core.aar
-          unzip -Z1 apps/android/app/libs/mihomo-core.aar | grep -Eq '(^|/)libgojni\.so$'
-          unzip -Z1 apps/android/app/libs/mihomo-core.aar | grep -q '^classes.jar$'
-
-      - name: Build unsigned release APK
-        working-directory: apps/android
-        env:
-          CLASHEDGE_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleRelease --console=plain --no-daemon
-
-      - name: Verify APK structure (unsigned)
-        run: |
-          set -e
-          AAPT2="$ANDROID_HOME/build-tools/34.0.0/aapt2"
-          APKDIR="apps/android/app/build/outputs/apk/release"
-          # ABI splits produce one APK per ABI; every one must carry libgojni.so
-          # or the resulting APK is not a functional VPN client.
-          shopt -s nullglob
-          APKs=("$APKDIR"/app-*-release-unsigned.apk)
-          if [ "${#APKs[@]}" -eq 0 ]; then echo "APK not found in $APKDIR"; exit 1; fi
-          for APK in "${APKs[@]}"; do
-            unzip -Z1 "$APK" | grep -Eq '^lib/[^/]+/libgojni\.so$' || {
-              echo "FATAL: $APK does not contain libgojni.so"; exit 1;
-            }
-            unzip -Z1 "$APK" | grep -Eq '^lib/[^/]+/libclashedge_ffi\.so$' || {
-              echo "FATAL: $APK does not contain libclashedge_ffi.so"; exit 1;
-            }
-            echo "  ok: $(basename "$APK") ($("$AAPT2" dump badging "$APK" | head -1))"
-          done
-
-      - name: Rename and stage unsigned Android artifact
-        run: |
-          set -e
-          ver="${{ needs.prepare.outputs.version }}"
-          APKDIR="apps/android/app/build/outputs/apk/release"
-          shopt -s nullglob
-          for src in "$APKDIR"/app-*-release-unsigned.apk; do
-            abi=$(basename "$src" | sed -E 's/^app-(.+)-release-unsigned\.apk$/\1/')
-            dst="ClashEdge-android-$ver-$abi-unsigned.apk"
-            cp "$src" "$dst"
-            sha256sum "$dst" | awk '{print $1}' > "$dst.sha256"
-            echo "APK (unsigned): $dst ($(du -h "$dst" | cut -f1))"
-          done
-
-      - name: Upload unsigned Android artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
           name: android-release-unsigned
-          path: |
-            ClashEdge-android-${{ needs.prepare.outputs.version }}-*-unsigned.apk
-            ClashEdge-android-${{ needs.prepare.outputs.version }}-*-unsigned.apk.sha256
+          path: android-artifacts/*
           if-no-files-found: error
           retention-days: 7
 
-  # Android signing job: runs in the protected `release` environment,
-  # downloads the unsigned APK, signs it with the keystore, and uploads
-  # the signed artifact. This is the ONLY job that has access to the
-  # Android signing keystore secrets.
   android-sign:
     needs: [prepare, android-build-unsigned]
     runs-on: ubuntu-latest
@@ -737,6 +577,16 @@ jobs:
               --out "$SIGNED" "$UNSIGNED"
             echo "Signed APK: $SIGNED"
           done
+          # AABs are JARs: sign them with jarsigner and the same keystore.
+          shopt -s nullglob
+          for UNSIGNED in ClashEdge-android-$ver-*-unsigned.aab; do
+            abi=$(basename "$UNSIGNED" | sed -E "s/^ClashEdge-android-$ver-(.+)-unsigned\.aab$/\1/")
+            SIGNED="ClashEdge-android-$ver-$abi.aab"
+            "$JAVA_HOME/bin/jarsigner" -keystore keystore.jks -storepass "$ANDROID_STORE_PASSWORD" \
+              -keypass "$ANDROID_KEY_PASSWORD" -sigalg SHA256withRSA -digestalg SHA-256 \
+              -signedjar "$SIGNED" "$UNSIGNED" "$ANDROID_KEY_ALIAS"
+            echo "Signed AAB: $SIGNED"
+          done
 
       - name: Verify APK signature and version
         run: |
@@ -753,6 +603,10 @@ jobs:
             "$APKSIGNER" verify --print-certs "$APK"
             "$AAPT2" dump badging "$APK" | head -1
           done
+          for AAB in ClashEdge-android-$ver-*.aab; do
+            test -f "$AAB" || { echo "AAB not found: $AAB"; exit 1; }
+            "$JAVA_HOME/bin/jarsigner" -verify "$AAB"
+          done
 
       - name: Stage signed Android artifact
         run: |
@@ -766,6 +620,11 @@ jobs:
             sha256sum "$src" | awk '{print $1}' > "$src.sha256"
             echo "APK (signed): $src ($(du -h "$src" | cut -f1))"
           done
+          shopt -s nullglob
+          for src in ClashEdge-android-$ver-*.aab; do
+            sha256sum "$src" | awk '{print $1}' > "$src.sha256"
+            echo "AAB (signed): $src ($(du -h "$src" | cut -f1))"
+          done
 
       - name: Upload signed Android artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -774,6 +633,8 @@ jobs:
           path: |
             release/ClashEdge-android-${{ needs.prepare.outputs.version }}-*.apk
             release/ClashEdge-android-${{ needs.prepare.outputs.version }}-*.apk.sha256
+            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-*.aab
+            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-*.aab.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -958,6 +819,10 @@ jobs:
             release/ClashEdge-android-${{ needs.prepare.outputs.version }}-arm64-v8a.apk.sha256
             release/ClashEdge-android-${{ needs.prepare.outputs.version }}-armeabi-v7a.apk
             release/ClashEdge-android-${{ needs.prepare.outputs.version }}-armeabi-v7a.apk.sha256
+            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-arm64-v8a.aab
+            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-arm64-v8a.aab.sha256
+            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-armeabi-v7a.aab
+            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-armeabi-v7a.aab.sha256
 
       - name: Upload release assets
         shell: bash
@@ -972,6 +837,10 @@ jobs:
           upload=(release/$ZIP_NAME release/$ZIP_NAME.sha256 release/portable-manifest.json release/portable-manifest.json.minisig)
           for apk in "${apks[@]}"; do
             upload+=("$apk" "$apk.sha256")
+          done
+          aabs=(release/ClashEdge-android-$ver-*.aab)
+          for aab in "${aabs[@]}"; do
+            upload+=("$aab" "$aab.sha256")
           done
           for f in "${upload[@]}"; do
             if [ ! -f "$f" ]; then echo "Upload source missing: $f" >&2; exit 1; fi

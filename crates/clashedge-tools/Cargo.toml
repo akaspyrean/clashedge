@@ -46,10 +46,6 @@ name = "prepare-assets"
 path = "src/bin/prepare-assets.rs"
 
 [[bin]]
-name = "sync-rules"
-path = "src/bin/sync-rules.rs"
-
-[[bin]]
 name = "sign-portable"
 path = "src/bin/sign-portable.rs"
 

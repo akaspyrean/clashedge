@@ -2,7 +2,7 @@ import Foundation
 
 /// C ABI of the embedded Mihomo core.
 ///
-/// The Go core is shared with Android (`apps/android/mihomo-wrapper`), but
+/// The Go core is shared with Android (`packaging/android/mihomo-wrapper`), but
 /// Android consumes gomobile's generated Java class while iOS needs a
 /// `c-archive` build of the same wrapper. The C symbols below are the intended
 /// contract: they do NOT exist yet, so this file will not link until the

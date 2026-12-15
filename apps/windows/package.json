@@ -12,9 +12,8 @@
     "tauri": "tauri",
     "test": "vitest run",
     "tokens": "node ../../scripts/tokens/build.ts",
-    "i18n": "node ../../scripts/i18n/build.ts",
     "product": "node ../../scripts/product/build.ts",
-    "prebuild": "pnpm run tokens && pnpm run i18n && pnpm run product"
+    "prebuild": "pnpm run tokens && pnpm run product"
   },
   "dependencies": {},
   "devDependencies": {

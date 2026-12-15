@@ -95,7 +95,8 @@ fn validate_release(args: &Args) -> Result<()> {
         .map(|entry| entry.path())
         .filter(|path| {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            name.starts_with("ClashEdge-android-") && name.ends_with(".apk")
+            name.starts_with("ClashEdge-android-")
+                && (name.ends_with(".apk") || name.ends_with(".aab"))
         })
         .collect();
     apks.sort();
@@ -118,8 +119,9 @@ fn validate_release(args: &Args) -> Result<()> {
             bail!("APK sha256 file mismatch for {name}: file says {recorded}, actual {actual}");
         }
         let mb = apk.metadata()?.len() as f64 / (1024.0 * 1024.0);
-        println!("  apk      : {name} ({mb:.1} MB)");
-        if mb > 110.0 {
+        println!("  artifact : {name} ({mb:.1} MB)");
+        // Size gate stays on installable APKs; AABs are upload-only bundles.
+        if name.ends_with(".apk") && mb > 110.0 {
             bail!("APK SIZE REGRESSION: {name} is {mb:.1} MB (>110 MB limit)");
         }
     }
