@@ -110,10 +110,10 @@ pub fn detect_region(node_name: &str) -> Option<&'static str> {
             .chars()
             .all(|c| c.is_ascii_alphabetic() || c.is_ascii_digit())
             && alias.len() <= 3
+            // 对 2-3 字母的短代码只在“独立词”位置才算，避免 "Premium" 命中 "in"。
+            && !contains_word(&lower, alias)
         {
-            if !contains_word(&lower, alias) {
-                continue;
-            }
+            continue;
         }
         if lower.contains(alias) || name.contains(alias) {
             let len = alias.chars().count();
