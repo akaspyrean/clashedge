@@ -2,7 +2,7 @@ package com.clashedge.vpn
 
 /**
  * Adapter to the gomobile-generated Mihomo core shared with the Android app
- * (`apps/android/mihomo-wrapper`).
+ * (`packaging/android/mihomo-wrapper`).
  *
  * The core classes are only present when the Mihomo AAR is bundled. When they
  * are absent the bridge reports it explicitly instead of pretending the VPN is

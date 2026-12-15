@@ -33,7 +33,7 @@ ClashEdge 是一个 Mihomo 图形客户端（Mihomo 是 Clash 内核的活跃延
 | **Windows** | ✅ 正式版 | 系统代理 · TUN（Wintun） | 便携目录 |
 | **Android** | 🔶 预览版 | VpnService（TUN） | APK |
 
-> Android 预览版自 v0.1.0 起随 [Release](../../releases) 发布，包含换网恢复与订阅状态通知；通知受 Android 系统权限控制。Mihomo 内核（AAR/JNI）仍为占位实现，暂无真实代理。正式版前置条件见 [`apps/android/README.md`](apps/android/README.md)。
+> Android 客户端现在与桌面端共用同一套 Tauri 2 + Rust Core + Vue UI，Mihomo 内核以 AAR 打包进 APK；真机 VPN 验证仍待完成。
 
 ## 一个例子
 
@@ -108,7 +108,7 @@ flowchart TB
 | 目录 | 内容 |
 | --- | --- |
 | `apps/windows/` | Windows 客户端（Tauri 2：Rust 后端 + Vue 3 前端） |
-| `apps/android/` | Android 客户端（Kotlin + Jetpack Compose） |
+| `packaging/android/` | Mihomo Android 封装（Go）与 AAR 构建 |
 | `docs/` | 用户文档、架构与设计规范、审计报告 |
 | `design/` `packaging/` `scripts/` | 设计资源、打包配置与构建脚本 |
 

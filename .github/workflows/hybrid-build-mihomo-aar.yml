@@ -4,12 +4,12 @@ on:
   push:
     branches: [main]
     paths:
-      - "apps/android/mihomo-wrapper/**"
+      - "packaging/android/mihomo-wrapper/**"
       - ".github/workflows/hybrid-build-mihomo-aar.yml"
   pull_request:
     branches: [main]
     paths:
-      - "apps/android/mihomo-wrapper/**"
+      - "packaging/android/mihomo-wrapper/**"
       - ".github/workflows/hybrid-build-mihomo-aar.yml"
   workflow_dispatch:
     inputs:
@@ -61,7 +61,7 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
-          cache-dependency-path: clashedge/apps/android/mihomo-wrapper/go.mod
+          cache-dependency-path: clashedge/packaging/android/mihomo-wrapper/go.mod
 
       - name: Set up Android SDK + NDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
@@ -79,7 +79,7 @@ jobs:
           go install golang.org/x/mobile/cmd/gobind@${X_MOBILE_VERSION}
 
       - name: Build AAR from wrapper
-        working-directory: clashedge/apps/android/mihomo-wrapper
+        working-directory: clashedge/packaging/android/mihomo-wrapper
         run: |
           # go.mod already points at ../../../../mihomo-source, which resolves
           # to the mihomo-source checkout that sits next to the clashedge/ dir.
@@ -97,7 +97,7 @@ jobs:
             .
 
       - name: Verify AAR
-        working-directory: clashedge/apps/android/mihomo-wrapper
+        working-directory: clashedge/packaging/android/mihomo-wrapper
         run: |
           unzip -l mihomo-core.aar
           echo "AAR size: $(du -h mihomo-core.aar)"
@@ -106,5 +106,5 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mihomo-core-aar
-          path: clashedge/apps/android/mihomo-wrapper/mihomo-core.aar
+          path: clashedge/packaging/android/mihomo-wrapper/mihomo-core.aar
           retention-days: 30

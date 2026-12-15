@@ -187,7 +187,7 @@ PROCESS-NAME,OneDrive.exe,DIRECT   # OneDrive 直连
 ### Q50: Android 版能正常用吗？
 **现状**：**预览版，无真实代理能力**。仅可体验 UI、VPN 授权流程、订阅导入界面。
 
-**时间表**：见 [`apps/android/README.md`](../apps/android/README.md) 前置条件清单。
+**时间线**：Android 端已并入 Tauri 共享 UI 工程，真机 VPN 验证清单见 `docs/ARCHITECTURE.md`。
 
 ### Q51: 安装 APK 提示"解析包失败"
 **原因**：

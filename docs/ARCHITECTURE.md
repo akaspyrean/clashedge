@@ -27,7 +27,6 @@ Cargo.toml              # Cargo workspace（default-members 仅 clashedge-core�
 .cargo/config.toml      # target-dir 保持历史打包路径；ts-rs 合同导出目录
 apps/
   windows/              # 正式产品：Tauri 2（Rust 后端 + Vue 3 前端）
-  android/              # 冻结实验：无真实内核，进入发布链路前须过 apps/android/README 的前置项
 crates/
   clashedge-core/            # 平台无关业务核：订阅解码 / 节点归一化 / profile 头协议
   clashedge-contracts/       # 应用契约：配置模型 / 状态 / 命令 / 事件 / 结构化错误；
@@ -49,7 +48,7 @@ clashedge-contracts（serde/ts-rs，无运行时依赖）
         ↑
 clashedge-application（业务逻辑 + 能力 trait，无平台依赖）
         ↑
-平台壳层 apps/windows（Tauri/Windows API）· apps/android（JNI，冻结）
+平台壳层 apps/windows（Tauri + 共享 Vue UI；Android/iOS 复用同一工程）
 ```
 
 守卫测试强制 contracts / application 不依赖 tauri/tokio/windows/jni/reqwest；
@@ -218,12 +217,8 @@ push v* tag → Quality（fmt/clippy/test/audit/前端测试/build）
 - 订阅 URL（含 token）仍明文保存在 `profiles/*.yaml` 头注释：DPAPI 加密会破坏"整体迁移到另一台机器"
   这一便携核心卖点，暂缓；需要时应提供"导出时脱敏"。
 - Windows ARM64：`assets.lock.json` 仅 amd64 内核与 wintun。
-- Android 预览版（APK，随 Release 发布）：换网恢复与订阅状态通知已可用，但 Mihomo 内核
-  AAR/JNI 仍为占位实现，暂无真实代理。订阅解析已提取为纯 Kotlin `SubscriptionParser`，
-  Node 保留凭据字段，并跑与 Windows 相同的 `tests/fixtures/subscription` 契约测试；
-  路径过滤的 `Android CI` 会在每次 Android 改动时执行单测、lint 与 `assembleRelease`。
-  解析器仍是 Kotlin 重复实现；`clashedge-core` 已加入 `aarch64-linux-android` 交叉编译门禁，
-  这是迁移到共享核的前置条件，正式版仍需真机验证。详见 `apps/android/README.md`。
+- Android：与桌面共用 Tauri 工程和共享 Vue UI，Mihomo 内核以 AAR 打包进 APK；
+  VPN 由 Kotlin VpnService + Rust 插件桥接驱动。真机 VPN / 代理流量验证仍待完成。
 - 新增修改状态的功能时，一律加 AppController 方法。**整个 `src/` 里只有 `app_controller.rs`、
   `runtime.rs`（仅在控制器持锁时被调用）、`persistence.rs` 可以直接 `set_config(..)`**，
   由 `main.rs::architecture_guards` 测试强制；崩溃自愈 / 启动恢复这类内部路径用
