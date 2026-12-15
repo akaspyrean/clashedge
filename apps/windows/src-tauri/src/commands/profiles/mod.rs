@@ -60,6 +60,23 @@ pub(crate) async fn rename_profile_locked(
 ) -> Result<()> {
     let was_active = active_profile(app) == old_name;
     std::fs::rename(old_path, new_path)?;
+    // 启用集合跟随文件名迁移；失败只告警（下次列表会过滤掉不存在的旧名）。
+    match crate::util::paths::get_app_data_dir(app) {
+        Ok(data_dir) => {
+            if let Err(error) = crate::config::profile_state::rename_profile(
+                &data_dir,
+                &active_profile(app),
+                old_name,
+                new_name,
+            ) {
+                warn!(
+                    "Profile renamed but enabled state was not migrated: {}",
+                    error
+                );
+            }
+        }
+        Err(error) => warn!("Profile renamed but data dir is unavailable: {}", error),
+    }
 
     // 非激活 profile：仅重命名文件即可。
     if !was_active {
@@ -140,6 +157,8 @@ pub(crate) async fn commit_subscription_update_locked(
 pub async fn list_profiles(app: AppHandle) -> Result<Vec<serde_json::Value>> {
     let profiles_dir = get_profiles_dir(&app)?;
     let active = active_profile(&app);
+    let data_dir = crate::util::paths::get_app_data_dir(&app)?;
+    let enabled = crate::config::profile_state::enabled_profiles(&data_dir, &active);
     let mut profiles = Vec::new();
 
     if profiles_dir.exists() {
@@ -162,6 +181,8 @@ pub async fn list_profiles(app: AppHandle) -> Result<Vec<serde_json::Value>> {
                         .map(|s| s.to_string_lossy().into_owned())
                         .unwrap_or_default(),
                     "active": name == active,
+                    // 是否参与统一节点池（多订阅可同时启用）。
+                    "enabled": enabled.contains(&name),
                     // 订阅地址脱敏——前端只获得 host 或脱敏 URL，
                     // token/key 不返回前端。后端更新功能读回文件内完整 URL 重新拉取。
                     "url": extract_subscribe_url(&head)
@@ -177,6 +198,16 @@ pub async fn list_profiles(app: AppHandle) -> Result<Vec<serde_json::Value>> {
     }
 
     Ok(profiles)
+}
+
+/// 启用/停用一个订阅：写入持久化启用集合并立即应用合并后的节点池。
+#[command]
+pub async fn set_profile_enabled(app: AppHandle, name: String, enabled: bool) -> Result<()> {
+    let state = app.state::<crate::AppState>();
+    state
+        .controller
+        .set_profile_enabled(&app, &name, enabled)
+        .await
 }
 
 #[command]
@@ -256,6 +287,16 @@ pub(crate) async fn delete_profile_locked(
     // 仅告警，避免用户看到"删除失败"却已生效的矛盾反馈。
     if let Err(e) = std::fs::remove_file(&pending) {
         warn!("Profile deleted but pending file cleanup failed: {}", e);
+    }
+    match crate::util::paths::get_app_data_dir(app) {
+        Ok(data_dir) => {
+            if let Err(e) =
+                crate::config::profile_state::remove_profile(&data_dir, &active_profile(app), name)
+            {
+                warn!("Profile deleted but enabled state was not updated: {}", e);
+            }
+        }
+        Err(e) => warn!("Profile deleted but data dir is unavailable: {}", e),
     }
     Ok(())
 }
