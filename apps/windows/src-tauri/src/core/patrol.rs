@@ -21,7 +21,7 @@ use serde_json::Value as Json;
 use std::time::Duration;
 use tauri::Manager;
 use tokio::time::timeout;
-use tracing::{debug, info, warn};
+use tracing::{debug, error, info, warn};
 
 use crate::core::link_health::LinkHealth;
 use crate::util::error::Result;
@@ -50,23 +50,69 @@ const BUILTIN_NON_NODES: &[&str] = &["DIRECT", "REJECT", "REJECT-DROP", "PASS", 
 /// 不返回导致巡检线程卡死。
 const PATROL_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// 连续多少轮读不到控制器后判定内核「失去响应」。
+const HUNG_CORE_FAILURES: u32 = 3;
+/// 失去响应重启的冷却时间：避免网络抖动时反复杀掉正常内核。
+const HUNG_CORE_RESTART_COOLDOWN: Duration = Duration::from_secs(600);
+
+/// 单轮巡检的可观测结果。控制器不可达与普通错误分开，供主循环决定是否重启。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PatrolOutcome {
+    Ok,
+    /// 子进程仍在，但外部控制器连续不可达（挂起 / 死锁 / 端口被掐）。
+    ControllerUnreachable,
+}
+
 pub async fn run(app: tauri::AppHandle) {
-    if let Err(e) = timeout(PATROL_TIMEOUT, patrol_once(&app)).await {
-        debug!("Initial node pool patrol skipped: {}", e);
-    }
+    let mut controller_failures: u32 = 0;
+    let mut last_restart: Option<tokio::time::Instant> = None;
     loop {
-        tokio::time::sleep(PATROL_INTERVAL).await;
-        if let Err(e) = timeout(PATROL_TIMEOUT, patrol_once(&app)).await {
-            debug!("Node pool patrol skipped: {}", e);
+        match timeout(PATROL_TIMEOUT, patrol_once(&app)).await {
+            Ok(Ok(PatrolOutcome::Ok)) => controller_failures = 0,
+            Ok(Ok(PatrolOutcome::ControllerUnreachable)) => {
+                controller_failures += 1;
+                warn!(
+                    "Mihomo controller unreachable ({}/{} consecutive patrols)",
+                    controller_failures, HUNG_CORE_FAILURES
+                );
+                if should_restart_hung_core(
+                    controller_failures,
+                    last_restart.map(|at| at.elapsed()),
+                ) {
+                    controller_failures = 0;
+                    last_restart = Some(tokio::time::Instant::now());
+                    let state = app.state::<crate::AppState>();
+                    if let Some(core) = state.core_manager.get() {
+                        warn!("Mihomo is alive but unresponsive; restarting the core");
+                        if let Err(error) = core.restart().await {
+                            error!("Restart of the unresponsive core failed: {}", error);
+                        }
+                    }
+                }
+            }
+            Ok(Err(e)) => debug!("Node pool patrol error: {}", e),
+            Err(e) => debug!("Node pool patrol timed out: {}", e),
         }
+        tokio::time::sleep(PATROL_INTERVAL).await;
     }
 }
 
+/// 连续失败达到阈值且冷却已过才重启；纯函数便于断言边界。
+fn should_restart_hung_core(
+    consecutive_failures: u32,
+    since_last_restart: Option<Duration>,
+) -> bool {
+    consecutive_failures >= HUNG_CORE_FAILURES
+        && since_last_restart
+            .map(|elapsed| elapsed >= HUNG_CORE_RESTART_COOLDOWN)
+            .unwrap_or(true)
+}
+
 /// 单轮巡检：内核在跑 → 取 /proxies → 失活判定 → 必要时触发自动恢复。
-async fn patrol_once(app: &tauri::AppHandle) -> Result<()> {
+async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
     let state = app.state::<crate::AppState>();
     let Some(failover) = state.profile_failover.get() else {
-        return Ok(());
+        return Ok(PatrolOutcome::Ok);
     };
     // Reconcile persisted profile state even when Mihomo failed to start.
     state.controller.reconcile_profile_failover(app).await?;
@@ -82,18 +128,20 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<()> {
     let proxies = {
         let Some(core) = state.core_manager.get() else {
             state.link_health.set(LinkHealth::Unknown);
-            return Ok(()); // 内核尚未初始化（应用启动早期）
+            return Ok(PatrolOutcome::Ok); // 内核尚未初始化（应用启动早期）
         };
         if !core.is_running() {
             state.link_health.set(LinkHealth::Unknown);
-            return Ok(()); // 内核未运行：巡检静默跳过
+            return Ok(PatrolOutcome::Ok); // 内核未运行：巡检静默跳过
         }
         match core.get_proxies_raw().await {
             Ok(proxies) => proxies,
             Err(error) => {
-                // 读不到真实状态时宁可 Unknown，也不能沿用上一次的 Healthy。
-                state.link_health.set(LinkHealth::Unknown);
-                return Err(error);
+                // 子进程还在但控制器读不到：链路必须显示为异常，不能沿用
+                // 上一次的 Healthy；主循环据此累计并最终重启挂起的内核。
+                debug!("Unable to read /proxies from the running core: {}", error);
+                state.link_health.set(LinkHealth::Degraded);
+                return Ok(PatrolOutcome::ControllerUnreachable);
             }
         }
     };
@@ -218,7 +266,7 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<()> {
         let outcome = crate::commands::update_status::run_auto_recovery(app).await?;
         info!("Auto recovery outcome: {}", outcome);
     }
-    Ok(())
+    Ok(PatrolOutcome::Ok)
 }
 
 fn profile_file_exists(app: &tauri::AppHandle, name: &str) -> bool {
@@ -552,6 +600,17 @@ mod tests {
             serde_json::json!({ "type": "Selector", "now": "Leaf" }),
         );
         assert_eq!(resolve_effective_now(&map, "A"), Some("Leaf"));
+    }
+
+    #[test]
+    fn hung_core_restart_needs_threshold_and_cooldown() {
+        assert!(!should_restart_hung_core(2, None));
+        assert!(should_restart_hung_core(3, None));
+        assert!(!should_restart_hung_core(3, Some(Duration::from_secs(599))));
+        assert!(should_restart_hung_core(
+            3,
+            Some(HUNG_CORE_RESTART_COOLDOWN)
+        ));
     }
 
     #[test]
