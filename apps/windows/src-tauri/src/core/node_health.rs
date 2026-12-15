@@ -24,6 +24,8 @@ const MAX_SESSIONS_PER_NODE: usize = 50;
 const MAX_TRACKED_NODES: usize = 500;
 const MAX_NODE_NAME_BYTES: usize = 256;
 const REQUIRED_SUCCESSFUL_POINTS: usize = 2;
+/// Per-network memory only keeps recent evidence; older sessions expire.
+const NETWORK_MEMORY_TTL_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 pub const PROBE_ENDPOINTS: &[&str] = &[
     // msftconnecttest 优先：Windows NCSI 同源域名，已在 fake-ip-filter 白名单，
     // 不额外触境外连接；后两个端点提供多源冗余（两点成功才计可用）。
@@ -41,6 +43,10 @@ pub struct NodeProbePoint {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ProbeSession {
     tested_at_ms: u64,
+    /// Opaque route identity of the network the probe ran on. Only a hash is
+    /// ever stored (see `network_key`), never an SSID or an address.
+    #[serde(default)]
+    network: Option<String>,
     points: Vec<NodeProbePoint>,
 }
 
@@ -160,7 +166,12 @@ impl NodeHealthHistory {
         }
     }
 
-    pub fn record(&self, node: &str, points: Vec<NodeProbePoint>) -> Result<NodeHealthSummary> {
+    pub fn record(
+        &self,
+        node: &str,
+        network: Option<&str>,
+        points: Vec<NodeProbePoint>,
+    ) -> Result<NodeHealthSummary> {
         if node.trim().is_empty() || node.len() > MAX_NODE_NAME_BYTES {
             return Err(Error::Other(
                 "invalid node name for health history".to_string(),
@@ -176,6 +187,7 @@ impl NodeHealthHistory {
         let sessions = file.nodes.entry(history_key.clone()).or_default();
         sessions.push_back(ProbeSession {
             tested_at_ms: now_ms(),
+            network: network.map(str::to_string),
             points,
         });
         while sessions.len() > MAX_SESSIONS_PER_NODE {
@@ -281,6 +293,56 @@ impl NodeHealthHistory {
         }
     }
 
+    /// Best currently-available node remembered for this network.
+    ///
+    /// Only recent sessions count; at least one must have succeeded and
+    /// successes must outnumber failures. `None` keeps the default scheduling
+    /// so a stale memory can never exclude a recovered node for long.
+    pub fn best_node_for_network(&self, network: &str, available: &[String]) -> Option<String> {
+        if network.is_empty() || available.is_empty() {
+            return None;
+        }
+        let now = now_ms();
+        let file = self
+            .file
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut best: Option<(String, f64, u64)> = None;
+        for (node, sessions) in file.nodes.iter() {
+            if !available.iter().any(|name| name == node) {
+                continue;
+            }
+            let mut ok = 0usize;
+            let mut total = 0usize;
+            let mut latest = 0u64;
+            for session in sessions {
+                if session.network.as_deref() != Some(network) {
+                    continue;
+                }
+                if now.saturating_sub(session.tested_at_ms) > NETWORK_MEMORY_TTL_MS {
+                    continue;
+                }
+                total += 1;
+                latest = latest.max(session.tested_at_ms);
+                if session.available() {
+                    ok += 1;
+                }
+            }
+            if total == 0 || ok == 0 || ok * 2 <= total {
+                continue;
+            }
+            let ratio = ok as f64 / total as f64;
+            if best
+                .as_ref()
+                .map(|(_, best_ratio, best_latest)| (ratio, latest) > (*best_ratio, *best_latest))
+                .unwrap_or(true)
+            {
+                best = Some((node.clone(), ratio, latest));
+            }
+        }
+        best.map(|(node, _, _)| node)
+    }
+
     pub fn summaries(&self, names: Option<&[String]>) -> Vec<NodeHealthSummary> {
         let file = self
             .file
@@ -299,6 +361,20 @@ impl NodeHealthHistory {
         summaries.sort_by(|a, b| b.score.total_cmp(&a.score));
         summaries
     }
+}
+
+/// Opaque, stable key for a route fingerprint.
+///
+/// The fingerprint can contain interface addresses; only this short digest is
+/// persisted, so the memory file carries no network identity in clear text.
+pub fn network_key(fingerprint: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(fingerprint.as_bytes());
+    digest
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn summarize(node: &str, sessions: &VecDeque<ProbeSession>) -> NodeHealthSummary {
@@ -451,8 +527,8 @@ mod tests {
         let dir = temp_data_dir();
         let history = NodeHealthHistory::load(&dir);
         for _ in 0..10 {
-            history.record("good", points(Some(50))).unwrap();
-            history.record("bad", points(None)).unwrap();
+            history.record("good", None, points(Some(50))).unwrap();
+            history.record("bad", None, points(None)).unwrap();
         }
         assert_eq!(history.recommended_probe_interval("good"), 300);
         assert_eq!(history.recommended_probe_interval("bad"), 30);
@@ -470,8 +546,8 @@ mod tests {
         let dir = temp_data_dir();
         let history = NodeHealthHistory::load(&dir);
         for _ in 0..10 {
-            history.record("good", points(Some(50))).unwrap();
-            history.record("bad", points(None)).unwrap();
+            history.record("good", None, points(Some(50))).unwrap();
+            history.record("bad", None, points(None)).unwrap();
         }
         let candidates = vec!["good".to_string(), "bad".to_string()];
         assert_eq!(
@@ -483,12 +559,39 @@ mod tests {
     }
 
     #[test]
+    fn network_memory_prefers_recent_successful_nodes() {
+        let dir = temp_data_dir();
+        let history = NodeHealthHistory::load(&dir);
+        let wifi = network_key("v4=if1:gw192.168.1.1;v4def=if1;v6=None");
+        let other = network_key("v4=if2:gw10.0.0.1;v4def=if2;v6=None");
+        for _ in 0..3 {
+            history.record("A", Some(&wifi), points(Some(80))).unwrap();
+            history.record("B", Some(&wifi), points(None)).unwrap();
+            history.record("C", Some(&other), points(Some(10))).unwrap();
+        }
+
+        let available = vec!["A".to_string(), "B".to_string(), "C".to_string()];
+        assert_eq!(
+            history.best_node_for_network(&wifi, &available).as_deref(),
+            Some("A")
+        );
+        // Unknown network: no memory, default scheduling stays in charge.
+        assert_eq!(history.best_node_for_network("unknown", &available), None);
+        // The remembered node is not available any more.
+        let without_a = vec!["B".to_string(), "C".to_string()];
+        assert_eq!(history.best_node_for_network(&wifi, &without_a), None);
+        // Only an opaque digest is stored.
+        assert!(!wifi.contains("192.168"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn advice_combines_both_signals() {
         let dir = temp_data_dir();
         let history = NodeHealthHistory::load(&dir);
         for _ in 0..10 {
-            history.record("good", points(Some(50))).unwrap();
-            history.record("bad", points(None)).unwrap();
+            history.record("good", None, points(Some(50))).unwrap();
+            history.record("bad", None, points(None)).unwrap();
         }
         let advice = history.advice("bad", &["good".to_string()]);
         assert_eq!(advice.recommended_interval_sec, 30);
