@@ -54,11 +54,8 @@ pub async fn start(app: &AppHandle) -> Result<()> {
     crate::core::spawn::ensure_geodata(&data_dir);
     ensure_shared_assets(app, &data_dir).await;
 
-    let profile = crate::core::spawn::read_active_profile(&data_dir, &config);
-    // No named pipe on Android: the external controller stays loopback TCP.
-    let runtime = clashedge_core::config::build_runtime_config(&config, profile.as_deref(), "")
-        .map_err(|error| Error::Other(format!("build runtime config: {}", error)))?;
-    let yaml = serde_norway::to_string(&runtime)?;
+    // Same merged node pool and runtime generator as the desktop core.
+    let (yaml, _) = crate::core::spawn::runtime_config_yaml(&data_dir, &config)?;
 
     tauri_plugin_vpn::start(app, yaml, data_dir.to_string_lossy().into_owned())
         .map_err(|error| Error::Other(error.to_string()))?;

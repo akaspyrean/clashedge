@@ -20,6 +20,8 @@ export interface ProfileInfo {
   name: string;
   path: string;
   active: boolean;
+  /** 是否参与统一节点池；多订阅可同时启用。 */
+  enabled?: boolean;
   /** 订阅地址（# subscribe-url: 注释头）；无则为 null，界面据此显示「更新」按钮 */
   url?: string | null;
   /** 订阅流量 / 到期信息（Subscription-Userinfo 响应头）：
@@ -38,6 +40,8 @@ export const profilesApi = {
   rename: (oldName: string, newName: string) =>
     invoke<void>("rename_profile", { oldName, newName }),
   activate: (name: string) => invoke<void>("activate_profile", { name }),
+  setEnabled: (name: string, enabled: boolean) =>
+    invoke<void>("set_profile_enabled", { name, enabled }),
   getContent: (name: string) => invoke<string>("get_profile_content", { name }),
   updateContent: (name: string, content: string) =>
     invoke<void>("update_profile_content", { name, content }),

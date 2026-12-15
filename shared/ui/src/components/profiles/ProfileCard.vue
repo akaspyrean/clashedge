@@ -28,6 +28,7 @@ const emit = defineEmits<{
   (e: "ua"): void;
   (e: "export"): void;
   (e: "delete"): void;
+  (e: "toggle-enabled"): void;
 }>();
 
 const { t } = useI18n();
@@ -59,6 +60,7 @@ const expireText = computed(() => {
 const tags = computed(() => {
   const out: { text: string; tone: string }[] = [];
   if (props.profile.active) out.push({ text: t("profiles.active"), tone: "accent" });
+  if (props.profile.enabled && !props.profile.active) out.push({ text: t("profiles.enabled"), tone: "neutral" });
   if (props.failed) out.push({ text: t("profiles.status_failed"), tone: "danger" });
   if (daysLeft.value !== null) {
     if (daysLeft.value < 0) out.push({ text: t("profiles.status_expired"), tone: "danger" });
@@ -105,6 +107,9 @@ function onPrimary() {
             <MoreHorizontal :size="16" :stroke-width="1.75" aria-hidden="true" />
           </CeButton>
           <template #menu>
+            <button type="button" role="menuitem" class="ce-menu-item" @click="emit('toggle-enabled')">
+              {{ profile.enabled ? t("profiles.disable") : t("profiles.enable") }}
+            </button>
             <button type="button" role="menuitem" class="ce-menu-item" v-if="profile.url && primary.kind !== 'refresh'" @click="emit('refresh')">
                 {{ t("profiles.update") }}
               </button>
@@ -197,6 +202,11 @@ function onPrimary() {
 .tag-accent {
   background: var(--ce-accent-soft);
   color: var(--ce-accent-fg);
+}
+
+.tag-neutral {
+  background: var(--ce-fill-soft);
+  color: var(--ce-text-secondary);
 }
 
 .tag-warning {

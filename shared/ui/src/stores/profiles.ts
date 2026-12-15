@@ -71,6 +71,11 @@ export const useProfilesStore = defineStore("profiles", {
     },
     getContent: (name: string) => profilesApi.getContent(name),
     updateContent: (name: string, content: string) => profilesApi.updateContent(name, content),
+    /** 启用/停用一个订阅；后端会立即应用合并后的节点池。 */
+    async setEnabled(name: string, enabled: boolean) {
+      await profilesApi.setEnabled(name, enabled);
+      await this.list();
+    },
     async activate(name: string) {
       await profilesApi.activate(name);
       await this.loadFailover();
