@@ -1,10 +1,11 @@
-# ClashEdge toolchain pin: fixed stable release so `clippy -D warnings` and CI results
-# are reproducible (a floating "stable" lets new lints break the gate at random).
-# Bump deliberately together with a clippy/fmt pass.
+# ClashEdge toolchain pin: fixed stable release so `clippy -D warnings` and CI
+# results are reproducible (a floating "stable" lets new lints break the gate at
+# random). Bump deliberately together with a clippy/fmt pass.
 [toolchain]
-# Pin the host as well as the version. A bare "1.97.1" resolves to the machine's
-# default host (GNU on some Windows setups); Tauri's resource compiler then
-# fails on repository paths containing spaces. The Windows product is built and
-# shipped with MSVC, so make that explicit and reproducible.
-channel = "1.97.1-x86_64-pc-windows-msvc"
+# Pin the version only, never the host: a host tuple such as
+# `1.97.1-x86_64-pc-windows-msvc` is rejected by rustup on macOS/Linux and also
+# leaks into Xcode script phases that do not inherit RUSTUP_TOOLCHAIN. Each CI
+# job selects its host explicitly through the rust-toolchain action; Windows
+# builds use MSVC there.
+channel = "1.97.1"
 components = ["clippy", "rustfmt"]
