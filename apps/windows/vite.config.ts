@@ -43,11 +43,6 @@ export default defineConfig(async () => ({
         codeSplitting: {
           groups: [
             {
-              name: "element-plus",
-              test: /node_modules[\\/]element-plus[\\/]/,
-              priority: 2,
-            },
-            {
               name: "vue-vendor",
               test: /node_modules[\\/](@vue|vue|vue-router|vue-i18n|pinia)[\\/]/,
               priority: 1,

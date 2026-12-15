@@ -79,8 +79,4 @@ const hintId = `pref-${uid}-hint`;
   flex: 1;
   min-width: 0;
 }
-
-.pref-control-wide :deep(.el-input) {
-  width: 100%;
-}
 </style>
