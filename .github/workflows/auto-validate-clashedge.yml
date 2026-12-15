@@ -44,6 +44,8 @@ jobs:
           filters: |
             ui:
               - 'shared/ui/**'
+              # A workflow edit must exercise the jobs it changes.
+              - '.github/workflows/**'
               - 'apps/windows/vite.config.ts'
               - 'apps/windows/package.json'
               - 'package.json'
