@@ -341,6 +341,32 @@ fn validate_sha(sha: &str) -> Result<()> {
     }
 }
 
+/// Release assets are flat: the last path segment is the asset name.
+fn asset_name(rel: &str) -> &str {
+    rel.rsplit('/').next().unwrap_or(rel)
+}
+
+/// Full download URL for one manifest path (tag-pinned release, flat asset).
+fn asset_url(tag: &str, rel: &str) -> String {
+    format!("{}{}/{}", ASSET_URL_PREFIX, tag, asset_name(rel))
+}
+
+/// Reject two manifest paths that would download the same release asset:
+/// they would silently overwrite each other on disk.
+fn validate_asset_names(files: &HashMap<String, FileMeta>) -> Result<()> {
+    let mut by_name: HashMap<&str, &str> = HashMap::new();
+    for rel in files.keys() {
+        let name = asset_name(rel);
+        if let Some(existing) = by_name.insert(name, rel) {
+            return Err(Error::Other(format!(
+                "rules manifest: 路径 '{}' 与 '{}' 映射到同一资产名 '{}'",
+                existing, rel, name
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// 校验 rule_sets 元数据（契约 §2/§3）：行为类型合法、mrs_supported 一致性、
 /// 只有 domain/ipcidr 才可声明 mrs。
 fn validate_rule_sets(rule_sets: &HashMap<String, RuleSetMeta>) -> Result<()> {
@@ -409,6 +435,8 @@ fn validate_manifest(m: &RulesManifest) -> Result<RuleVersion> {
     if m.files.is_empty() {
         return Err(Error::Other("rules manifest: files 不得为空".to_string()));
     }
+    // Asset names are flat, so two different paths must never map to one name.
+    validate_asset_names(&m.files)?;
     // HashMap 键天然唯一；逐项校验路径白名单 / sha256 / 大小上限。
     for (rel, meta) in &m.files {
         validate_target_path(rel)?;
@@ -556,7 +584,7 @@ async fn plan_incremental_download(
         if let Some(parent) = target.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let url = format!("{}{}/{}", ASSET_URL_PREFIX, tag, rel);
+        let url = asset_url(&tag, rel);
         let max = if rel.ends_with(".yaml") || rel.ends_with(".mrs") {
             MAX_RULE_BYTES
         } else {
@@ -1170,6 +1198,60 @@ mod tests {
         files2.remove("rules/direct.mrs");
         let direct2 = preferred_asset_for("direct", &rule_sets, &files2).unwrap();
         assert_eq!(direct2.0, "rules/direct.yaml");
+    }
+
+    #[test]
+    fn asset_name_is_the_flat_release_name() {
+        assert_eq!(asset_name("rules/ai.yaml"), "ai.yaml");
+        assert_eq!(asset_name("GeoIP.dat"), "GeoIP.dat");
+        assert_eq!(asset_name("geodata/Country.mmdb"), "Country.mmdb");
+    }
+
+    #[test]
+    fn asset_url_points_at_the_flat_release_asset() {
+        let version = RuleVersion::parse("2026.12.15.1").unwrap();
+        assert_eq!(
+            asset_url(&version.tag(), "rules/ai.yaml"),
+            "https://github.com/akaspyrean/external/releases/download/rules-v2026.12.15.1/ai.yaml"
+        );
+        assert_eq!(
+            asset_url(&version.tag(), "GeoIP.dat"),
+            "https://github.com/akaspyrean/external/releases/download/rules-v2026.12.15.1/GeoIP.dat"
+        );
+    }
+
+    #[test]
+    fn manifest_rejects_two_paths_for_the_same_asset() {
+        let meta = |digit: &str| FileMeta {
+            sha256: digit.repeat(64),
+            size: 1,
+        };
+        let mut rule_sets = HashMap::new();
+        rule_sets.insert(
+            "direct".to_string(),
+            RuleSetMeta {
+                behavior: "domain".to_string(),
+                mrs_supported: false,
+                formats: vec!["yaml".to_string()],
+            },
+        );
+        let mut files = HashMap::new();
+        files.insert("GeoIP.dat".to_string(), meta("0"));
+        files.insert("geodata/GeoIP.dat".to_string(), meta("1"));
+        let mut manifest = RulesManifest {
+            schema_version: 1,
+            version: "2026.12.15.1".to_string(),
+            generated_at: "2026-12-15T00:00:00Z".to_string(),
+            min_client_version: String::new(),
+            rule_sets,
+            files,
+        };
+        let error = validate_manifest(&manifest).unwrap_err().to_string();
+        assert!(error.contains("同一资产名"), "{}", error);
+
+        // Control: a unique asset name passes the same manifest.
+        manifest.files.remove("geodata/GeoIP.dat");
+        assert!(validate_manifest(&manifest).is_ok());
     }
 
     #[test]
