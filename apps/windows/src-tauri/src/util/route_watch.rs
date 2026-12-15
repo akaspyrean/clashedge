@@ -81,9 +81,8 @@ fn ipv6_route_source() -> Option<String> {
     Some(addr.ip().to_string())
 }
 
-/// 网络指纹：IPv4 路由身份 + IPv4 默认路由表 + IPv6 源地址 + DNS 可达性。
-/// 任一维度存在即返回 Some；全部缺失返回 None（离线时不触发恢复）。
-pub async fn network_fingerprint() -> Option<String> {
+/// Cheap route-only identity: no DNS lookup, no external traffic.
+fn route_identity() -> (Option<String>, Option<String>, Option<String>) {
     #[cfg(windows)]
     let (ipv4_route, ipv4_defaults) = {
         // TUN can make GetBestRoute report the virtual adapter, so also track the
@@ -96,8 +95,29 @@ pub async fn network_fingerprint() -> Option<String> {
     };
     #[cfg(not(windows))]
     let (ipv4_route, ipv4_defaults): (Option<String>, Option<String>) = (None, None);
+    (ipv4_route, ipv4_defaults, ipv6_route_source())
+}
 
-    let ipv6_source = ipv6_route_source();
+/// Route-only fingerprint for per-network memory keys.
+///
+/// Returns None while offline so callers never record a "network" that is
+/// really just the absence of one.
+pub fn network_fingerprint_fast() -> Option<String> {
+    let (ipv4_route, ipv4_defaults, ipv6_source) = route_identity();
+    if ipv4_route.is_none() && ipv4_defaults.is_none() && ipv6_source.is_none() {
+        None
+    } else {
+        Some(format!(
+            "v4={:?};v4def={:?};v6={:?}",
+            ipv4_route, ipv4_defaults, ipv6_source
+        ))
+    }
+}
+
+/// 网络指纹：IPv4 路由身份 + IPv4 默认路由表 + IPv6 源地址 + DNS 可达性。
+/// 任一维度存在即返回 Some；全部缺失返回 None（离线时不触发恢复）。
+pub async fn network_fingerprint() -> Option<String> {
+    let (ipv4_route, ipv4_defaults, ipv6_source) = route_identity();
     // DNS is used only as a reachability bit. Its load-balanced answer set is
     // intentionally excluded so ordinary CDN rotation cannot trigger recovery.
     let dns_reachable = tokio::time::timeout(

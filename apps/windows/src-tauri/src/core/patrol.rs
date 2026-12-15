@@ -125,7 +125,7 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
         .get_config()
         .general
         .profile;
-    let proxies = {
+    let mut latest = {
         let Some(core) = state.core_manager.get() else {
             state.link_health.set(LinkHealth::Unknown);
             return Ok(PatrolOutcome::Ok); // 内核尚未初始化（应用启动早期）
@@ -145,7 +145,7 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
             }
         }
     };
-    let mut report = analyze(&proxies);
+    let mut report = analyze(&latest);
 
     // 最小影响优先：先让 mihomo 自己重新测速并清理 fake-IP，再考虑切换 Profile
     // 或刷新订阅。典型场景是单个生效节点被掐死而 url-test 尚未完成切换——
@@ -155,7 +155,10 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
             if core.is_running() {
                 match core.recover_after_network_change().await {
                     Ok(()) => match core.get_proxies_raw().await {
-                        Ok(fresh) => report = analyze(&fresh),
+                        Ok(fresh) => {
+                            report = analyze(&fresh);
+                            latest = fresh;
+                        }
                         Err(error) => {
                             debug!("Unable to re-read proxies after local retest: {}", error)
                         }
@@ -165,6 +168,34 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
             }
         }
     }
+    // 网络记忆：换到已知网络且选路仍不可用时，优先尝试该网络历史上可用的
+    // 节点。只选当前确实存活、且在该网络成功多于失败的节点；切换后重新核验，
+    // 成功就不再做更重的订阅刷新。
+    if report.should_recover() {
+        if let Some(core) = state.core_manager.get() {
+            let network = crate::util::route_watch::network_fingerprint_fast()
+                .map(|fingerprint| crate::core::node_health::network_key(&fingerprint));
+            if let Some(network) = network {
+                let available = healthy_node_names(&latest);
+                if let Some(node) = core.best_node_for_network(&network, &available) {
+                    info!("Network memory suggests '{}' for this network", node);
+                    if core
+                        .select_proxy_group(
+                            crate::config::model::product_data::GROUP_AUTO.to_string(),
+                            node,
+                        )
+                        .await
+                        .is_ok()
+                    {
+                        if let Ok(fresh) = core.get_proxies_raw().await {
+                            report = analyze(&fresh);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // 只缓存"有证据"的结论：刚导入/未测速的节点池保持 Unknown。
     state.link_health.set(report.link_health());
 
@@ -342,6 +373,20 @@ fn last_delay(v: &Json) -> Option<u64> {
         .and_then(|arr| arr.last())
         .and_then(|e| e.get("delay"))
         .and_then(|d| d.as_u64())
+}
+
+/// 当前有成功测速记录的节点名（网络记忆的候选集）。
+fn healthy_node_names(proxies: &Json) -> Vec<String> {
+    let Some(map) = proxies.get("proxies").and_then(|value| value.as_object()) else {
+        return Vec::new();
+    };
+    map.iter()
+        .filter(|(name, value)| {
+            !is_group_value(value) && !BUILTIN_NON_NODES.contains(&name.as_str())
+        })
+        .filter(|(_, value)| last_delay(value).is_some_and(|delay| delay > 0))
+        .map(|(name, _)| name.clone())
+        .collect()
 }
 
 /// 路由组生效节点解析：`now` 可能指向子组（扶梯出行 → 自动优选 → 节点），

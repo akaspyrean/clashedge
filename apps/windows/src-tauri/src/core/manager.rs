@@ -537,7 +537,11 @@ impl CoreManager {
                 delay_ms: probe_delay(third),
             },
         ];
-        self.node_health.record(&node, points)
+        // Remember which network this sample came from (opaque digest only), so
+        // returning to a known network can prefer a node that worked there.
+        let network = crate::util::route_watch::network_fingerprint_fast()
+            .map(|fingerprint| crate::core::node_health::network_key(&fingerprint));
+        self.node_health.record(&node, network.as_deref(), points)
     }
 
     /// 读取所有节点或给定节点的滚动健康摘要。
@@ -546,6 +550,11 @@ impl CoreManager {
         names: Option<&[String]>,
     ) -> Vec<crate::core::node_health::NodeHealthSummary> {
         self.node_health.summaries(names)
+    }
+
+    /// Best currently-available node remembered for this network.
+    pub fn best_node_for_network(&self, network: &str, available: &[String]) -> Option<String> {
+        self.node_health.best_node_for_network(network, available)
     }
 
     /// 智能调度建议：自适应检测间隔 + 更优候选节点（基于本地健康历史）。
