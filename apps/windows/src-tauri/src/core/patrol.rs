@@ -87,7 +87,26 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<()> {
         }
         core.get_proxies_raw().await?
     };
-    let report = analyze(&proxies);
+    let mut report = analyze(&proxies);
+
+    // 最小影响优先：先让 mihomo 自己重新测速并清理 fake-IP，再考虑切换 Profile
+    // 或刷新订阅。典型场景是单个生效节点被掐死而 url-test 尚未完成切换——
+    // 一次组内重测通常即可恢复，刷新订阅既慢又可能改动用户的 Profile。
+    if report.should_recover() {
+        if let Some(core) = state.core_manager.get() {
+            if core.is_running() {
+                match core.recover_after_network_change().await {
+                    Ok(()) => match core.get_proxies_raw().await {
+                        Ok(fresh) => report = analyze(&fresh),
+                        Err(error) => {
+                            debug!("Unable to re-read proxies after local retest: {}", error)
+                        }
+                    },
+                    Err(error) => debug!("Local node retest failed: {}", error),
+                }
+            }
+        }
+    }
 
     if let Some(active) = failover.active() {
         let current_profile = state
