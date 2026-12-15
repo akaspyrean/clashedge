@@ -568,6 +568,7 @@ pub fn run() {
             crate::commands::geodata::set_geodata_urls,
             // Profile commands
             crate::commands::profiles::list_profiles,
+            crate::commands::profiles::set_profile_enabled,
             crate::commands::profiles::create_profile,
             crate::commands::profiles::delete_profile,
             crate::commands::profiles::rename_profile,

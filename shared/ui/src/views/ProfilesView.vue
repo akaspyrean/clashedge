@@ -68,6 +68,16 @@ async function onActivate(name: string) {
   }
 }
 
+/** 启用/停用一个订阅：多订阅可同时参与统一节点池。 */
+async function onToggleEnabled(name: string, enabled: boolean) {
+  try {
+    await profiles.setEnabled(name, enabled);
+    notify.ok();
+  } catch (e) {
+    notify.fail(e);
+  }
+}
+
 async function onRefresh(name: string) {
   if (refreshing.value.has(name)) return;
   refreshing.value.add(name);
@@ -137,6 +147,7 @@ async function onDelete(name: string) {
           :failed="failed.has(p.name)"
           :error-message="failedMessages.get(p.name)"
           @activate="onActivate(p.name)"
+          @toggle-enabled="onToggleEnabled(p.name, !p.enabled)"
           @refresh="onRefresh(p.name)"
           @rename="open('rename', p.name)"
           @edit="open('edit', p.name)"

@@ -10,6 +10,7 @@
 pub mod capabilities;
 pub mod config;
 pub mod contracts;
+pub mod node_pool;
 pub mod normalize;
 pub mod subscription;
 pub mod subscription_payload;
@@ -20,7 +21,9 @@ pub use capabilities::{
     ApplicationEventSink, ConfigurationStore, MihomoRuntime, NetworkAccess, NetworkChangeMonitor,
     NotificationService, PlatformPaths, ProfileStore, UnsupportedPlatform,
 };
-pub use config::{build_runtime_config, builtin_rule_sets, merge_rules};
+pub use config::{
+    build_runtime_config, build_runtime_config_with_proxies, builtin_rule_sets, merge_rules,
+};
 
 /// Current Unix time in milliseconds, clamped to `u64`.
 ///

@@ -22,6 +22,8 @@ ts-rs = { version = "12", features = ["serde-compat", "serde-json-impl"] }
 # Capability interfaces consumed by the application layer.
 async-trait = "0.1"
 ipnet = "2"
+# Stable, credential-free node fingerprints for cross-subscription de-duplication.
+sha2 = "0.11"
 
 [build-dependencies]
 # Product contract constants generated from shared/product.json.

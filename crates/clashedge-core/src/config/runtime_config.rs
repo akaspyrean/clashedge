@@ -56,6 +56,50 @@ pub fn build_runtime_config(
     profile_content: Option<&str>,
     external_controller_pipe: &str,
 ) -> Result<Value, ApplicationError> {
+    let profile_proxies = parse_profile_proxies(profile_content)?;
+    build_runtime_config_with_proxies(app, profile_proxies, external_controller_pipe)
+}
+
+/// Parse the `proxies` list out of one subscription body.
+///
+/// An empty `proxies:` list is treated as "not provided" so it cannot mask
+/// nodes imported explicitly through `extra`.
+fn parse_profile_proxies(
+    profile_content: Option<&str>,
+) -> Result<Option<Vec<Value>>, ApplicationError> {
+    let profile_map = match profile_content {
+        Some(content) if !content.trim().is_empty() => {
+            let value: Value = serde_norway::from_str(content).map_err(|e| {
+                ApplicationError::new(
+                    "config.parse_error",
+                    ErrorCategory::Configuration,
+                    "errors.config_parse_failed",
+                    true,
+                    false,
+                    [("detail", e.to_string())],
+                )
+            })?;
+            value.as_mapping().cloned().unwrap_or_default()
+        }
+        _ => Mapping::new(),
+    };
+    Ok(profile_map
+        .get("proxies")
+        .and_then(|value| value.as_sequence())
+        .filter(|sequence| !sequence.is_empty())
+        .cloned())
+}
+
+/// Build the runtime config from an already merged / de-duplicated node list.
+///
+/// The platform shell owns subscription I/O and pooling; this function keeps
+/// the single Mihomo config shape (groups, whitelist, zero-node fallback)
+/// identical for one subscription or many.
+pub fn build_runtime_config_with_proxies(
+    app: &ApplicationConfig,
+    profile_proxies: Option<Vec<Value>>,
+    external_controller_pipe: &str,
+) -> Result<Value, ApplicationError> {
     let mut map = Mapping::new();
     macro_rules! put {
         ($k:expr, $v:expr) => {
@@ -185,31 +229,7 @@ pub fn build_runtime_config(
         put!("geodata-mode", app.general.geodata_mode.clone());
     }
 
-    // 5) 解析激活 Profile 内容（订阅只提供节点；解析失败明确报错）
-    let profile_map = match profile_content {
-        Some(c) if !c.trim().is_empty() => {
-            let value: Value = serde_norway::from_str(c).map_err(|e| {
-                ApplicationError::new(
-                    "config.parse_error",
-                    ErrorCategory::Configuration,
-                    "errors.config_parse_failed",
-                    true,
-                    false,
-                    [("detail", e.to_string())],
-                )
-            })?;
-            value.as_mapping().cloned().unwrap_or_default()
-        }
-        _ => Mapping::new(),
-    };
-    // 空 `proxies:` 列表视为"未提供"：Some([]) 会遮蔽 extra 里显式导入的节点
-    let profile_proxies = profile_map
-        .get("proxies")
-        .and_then(|v| v.as_sequence())
-        .filter(|s| !s.is_empty())
-        .cloned();
-
-    // 6) 订阅顶层键严格白名单：仅 `proxies` 进入（hosts/sniffer/script/listeners
+    // 5) 订阅顶层键严格白名单：仅 `proxies` 进入（hosts/sniffer/script/listeners
     //    等一律不透传——防止订阅改写控制器或绕过应用分流结构）。
     let mut groups = app.proxy_groups.clone();
     let effective_proxies = profile_proxies.or_else(|| {
@@ -532,6 +552,36 @@ mod tests {
             .filter_map(|p| p.as_str())
             .collect();
         assert_eq!(names, vec!["Node1", "Node2"]);
+    }
+
+    #[test]
+    fn accepts_a_premerged_deduplicated_node_list() {
+        let app = test_app();
+        let mut other = ss_node("Other");
+        if let Some(map) = other.as_mapping_mut() {
+            // ss_node shares every connection parameter; change one so the pool
+            // has two distinct identities.
+            map.insert(Value::String("port".into()), Value::from(9999));
+        }
+        let pool = crate::node_pool::build_node_pool(&[
+            ("sub-a".to_string(), vec![ss_node("Shared"), other]),
+            ("sub-b".to_string(), vec![ss_node("Shared")]),
+        ]);
+        assert_eq!(pool.nodes.len(), 2);
+        assert_eq!(pool.merged, 1);
+
+        let runtime =
+            build_runtime_config_with_proxies(&app, Some(pool.proxies()), "pipe:x").unwrap();
+        let map = runtime.as_mapping().unwrap();
+        let names: Vec<&str> = map
+            .get("proxies")
+            .unwrap()
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.get("name").and_then(|n| n.as_str()))
+            .collect();
+        assert_eq!(names, vec!["Shared", "Other"]);
     }
 
     #[test]

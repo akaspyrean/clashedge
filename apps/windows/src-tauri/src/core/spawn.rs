@@ -26,7 +26,7 @@ use crate::util::error::{Error, Result};
 use crate::util::job::assign_child_to_job;
 use crate::util::paths::sanitize_profile_name;
 use crate::util::process::{owns_pid, port_owner, terminate_owned};
-use clashedge_core::config::build_runtime_config as app_build_runtime_config;
+use clashedge_core::config::build_runtime_config_with_proxies as app_build_runtime_config_with_proxies;
 
 /// 单个 mihomo 日志文件的轮转阈值
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
@@ -43,52 +43,76 @@ pub fn stdout_log_path(data_dir: &Path) -> PathBuf {
 // runtime-config
 // ---------------------------------------------------------------------------
 
-/// 读取激活 Profile 的原始内容（名称经净化，防路径穿越）。
-/// 内置预设 `DIRECT` 没有对应文件，直接返回 None（不再每次启动打 warn）。
-pub fn read_active_profile(data_dir: &Path, config: &Config) -> Option<String> {
-    let name = config.general.profile.trim();
+/// 读取指定 Profile 的原始内容（名称经净化，防路径穿越）。
+pub fn read_profile(data_dir: &Path, name: &str) -> Option<String> {
+    let name = name.trim();
     if name.is_empty() {
         return None;
     }
     let safe = sanitize_profile_name(name).ok()?;
-    let path = data_dir.join("profiles").join(format!("{}.yaml", safe));
-    match std::fs::read_to_string(&path) {
-        Ok(content) => Some(content),
-        Err(_) => {
-            if !safe.eq_ignore_ascii_case("DIRECT") {
-                warn!(
-                    "Active profile '{}' not found at {}; using builtin preset",
-                    safe,
-                    crate::util::paths::redact_path_for_log(&path)
-                );
-            }
-            None
-        }
-    }
+    std::fs::read_to_string(data_dir.join("profiles").join(format!("{}.yaml", safe))).ok()
 }
 
-/// 生成并原子写入运行时配置，返回 `(路径, 内容 sha256 前 16 位)`。
-/// 哈希用于"配置无实质变化则跳过热重载"（审计 B8）。
-/// T12C 优化：内容哈希未变化时跳过磁盘写入（避免重复 I/O）。
-pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf, String)> {
-    let profile = read_active_profile(data_dir, config);
-    // Windows uses a named pipe for the controller; Android/macOS/Linux have
-    // no named pipe, so the runtime config must not carry one (the loopback TCP
-    // `external-controller` from AppConfig is the only controller there).
+/// 合并全部已启用订阅 → 统一节点池（跨订阅去重）→ 运行时 YAML。
+/// 返回 `(yaml, 内容 sha256 前 16 位)`；单个订阅损坏只跳过该订阅。
+pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, String)> {
+    let enabled = crate::config::profile_state::enabled_profiles(data_dir, &config.general.profile);
+    let mut inputs: Vec<(String, Vec<serde_norway::Value>)> = Vec::new();
+    for name in &enabled {
+        let Some(content) = read_profile(data_dir, name) else {
+            warn!("Enabled subscription '{}' is missing; skipped", name);
+            continue;
+        };
+        match clashedge_core::subscription_payload::parse_payload(&content) {
+            Ok(normalized) => {
+                for warning in &normalized.warnings {
+                    debug!("Subscription '{}': {}", name, warning);
+                }
+                inputs.push((name.clone(), normalized.proxies));
+            }
+            Err(error) => warn!(
+                "Enabled subscription '{}' could not be parsed and was skipped: {}",
+                name, error
+            ),
+        }
+    }
+    let pool = clashedge_core::node_pool::build_node_pool(&inputs);
+    if pool.merged > 0 {
+        debug!(
+            "Unified node pool: {} nodes ({} duplicate entries merged)",
+            pool.nodes.len(),
+            pool.merged
+        );
+    }
+    let proxies = if pool.nodes.is_empty() {
+        None
+    } else {
+        Some(pool.proxies())
+    };
+    // Windows uses a named pipe for the controller; other platforms use the
+    // loopback TCP `external-controller` from AppConfig and must not carry one.
     #[cfg(windows)]
     let pipe = controller_pipe_name(&config.proxy.secret);
     #[cfg(not(windows))]
     let pipe = String::new();
-    let runtime = app_build_runtime_config(config, profile.as_deref(), &pipe)
+    let runtime = app_build_runtime_config_with_proxies(config, proxies, &pipe)
         .map_err(|e| Error::Other(format!("build runtime config: {}", e)))?;
     let yaml = serde_norway::to_string(&runtime)?;
-    let path = runtime_config_path(data_dir);
     let digest = Sha256::digest(yaml.as_bytes());
     let hash: String = digest
         .iter()
         .take(8)
         .map(|b| format!("{:02x}", b))
         .collect();
+    Ok((yaml, hash))
+}
+
+/// 生成并原子写入运行时配置，返回 `(路径, 内容 sha256 前 16 位)`。
+/// 哈希用于"配置无实质变化则跳过热重载"（审计 B8）。
+/// T12C 优化：内容哈希未变化时跳过磁盘写入（避免重复 I/O）。
+pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf, String)> {
+    let (yaml, hash) = runtime_config_yaml(data_dir, config)?;
+    let path = runtime_config_path(data_dir);
     // T12C 优化：内容哈希未变化时跳过磁盘写入（避免重复 I/O）。
     if let Ok(existing) = std::fs::read_to_string(&path) {
         let existing_digest = Sha256::digest(existing.as_bytes());
