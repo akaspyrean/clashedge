@@ -80,7 +80,7 @@
 - [x] 移除已确认未使用的依赖 `directories`、`tracing-subscriber`（cargo unused_dependencies 验证）
 - [x] 迁移已废弃的 `lucide-vue-next@1.0.0` → 官方维护的 `@lucide/vue@1.91.0`（typecheck/build/189 测试通过）
 - [x] 死代码/重复资源/无效依赖清理；统一版本与默认配置（workspace 依赖统一为 `workspace = true`；删除旧 failover ~1150 行）
-- [x] 核实 Mihomo 集成与分发的许可证义务：`THIRD_PARTY_NOTICES.md` 已如实记录静态链接事实与 GPL-3.0 义务；合规结论需维护者/法务确认（WAITING_EXTERNAL）
+- [x] 核实 Mihomo 集成与分发的许可证义务：`docs/legal/THIRD_PARTY_NOTICES.md` 已如实记录静态链接事实与 GPL-3.0 义务；合规结论需维护者/法务确认（WAITING_EXTERNAL）
 
 ## M7 构建、发布与更新自动化
 - [x] 合并上游检查与 Mihomo 自动更新职责：当前为 `hybrid-update-mihomo-core.yml`（版本解析一次，驱动桌面 pin 提醒与 Android AAR 重建）、`hybrid-build-mihomo-aar.yml`（可复用构建）、`hybrid-update-mihomo-core.yml`、`manual-publish-mihomo-core.yml`、`auto-validate-clashedge.yml`、`manual-release-clashedge.yml`
@@ -90,9 +90,9 @@
 - [!] 自动签名与发布：无签名凭据/发布权限（须标记未签名/未发布）
 
 ## M8 最终验收
-- [~] 功能验收（无退化、单一 UI/核心、无虚假状态、可恢复）：架构与构建验收已完成；真机运行项外部阻塞，见 `docs/refactor-acceptance-report.md`
+- [~] 功能验收（无退化、单一 UI/核心、无虚假状态、可恢复）：架构与构建验收已完成；真机运行项外部阻塞，见 `docs/dev/refactor-acceptance-report.md`
 - [x] 性能对照（相对本轮基线，同环境）：`docs/benchmarks/V2_COMPARISON.md`
-- [x] 精简用户/开发说明与最终验收报告：`docs/refactor-acceptance-report.md` 已更新
+- [x] 精简用户/开发说明与最终验收报告：`docs/dev/refactor-acceptance-report.md` 已更新
 
 ## 审计发现（M0 输出，直接驱动上述任务）
 1. **架构现状**：Rust workspace 已有 `clashedge-core`（订阅解析/归一化/校验/安全）、`clashedge-contracts`（IPC 契约）、`clashedge-application`（能力接口/配置合成），Windows shell 经 path 依赖消费三者——统一核心骨架已存在。
@@ -166,7 +166,7 @@
 - [ ] 本分支 CI。
 
 ### 新指令轮次（GPL-3.0 / 零遥测 / 闭环）状态
-- [x] 许可证统一 GPL-3.0：`LICENSE` 全文、Cargo/npm 元数据、README 徽章、`THIRD_PARTY_NOTICES.md`（分支 `chore/gpl-3.0`）。
+- [x] 许可证统一 GPL-3.0：`LICENSE` 全文、Cargo/npm 元数据、README 徽章、`docs/legal/THIRD_PARTY_NOTICES.md`（分支 `chore/gpl-3.0`）。
 - [x] 遥测审计：自有源码、依赖清单、移动端原生代码与打包资源全量扫描；真实遥测代码 0、SDK 0、自动上传 0（命中仅为 Win32 `PROCESSENTRY32W` 与广告规则域名）。
 - [x] 注释去冗余：275 个源码文件移除 4,441 处非必要注释（源码净减约 4,775 行），保留 1,302 处必要注释（版权/许可、`# Safety`/lint 指令、反常规设置、魔数与 Win32 常量说明）；生成文件、第三方许可证与文档保持不变。Rust 测试 128 项、前端 195 项、typecheck/clippy/token/颜色检查全绿。
 - [~] 移动端启动屏 Token 化：PR #231（CI 中）。
@@ -263,7 +263,7 @@
 | R10.04 | 自动故障反馈 | [-] | **取消**：与"零遥测"要求冲突；改为本地诊断日志，不上传 |
 | R10.05 | 发布 | [~] | 工作流就绪；签名/发布 [!] 缺凭据 |
 | R11.01 | 对标技术吸收 | [~] | 贯穿进行，无独立终点 |
-| R12.01-04 | 量化/基线对比/验收报告/产品验收 | [x] | `docs/benchmarks/V2_COMPARISON.md`、`docs/refactor-acceptance-report.md`；产品实机验收 [!] |
+| R12.01-04 | 量化/基线对比/验收报告/产品验收 | [x] | `docs/benchmarks/V2_COMPARISON.md`、`docs/dev/refactor-acceptance-report.md`；产品实机验收 [!] |
 
 ---
 

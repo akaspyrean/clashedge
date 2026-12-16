@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 
 use crate::util::error::{Error, Result};
 
-const ASSET_LOCK: &str = include_str!("../../../../../assets.lock.json");
+const ASSET_LOCK: &str = include_str!("../../../../../scripts/assets.lock.json");
 const UPDATED_CORE_DIR: &str = "core-updates";
 const CORE_BINARY_NAME: &str = "mihomo-win64.exe";
 const CORE_MANIFEST_NAME: &str = "mihomo-core-manifest.json";

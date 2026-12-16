@@ -27,7 +27,7 @@ struct Asset {
 fn main() -> Result<()> {
     let args = Args::parse()?;
     let root = PathBuf::from(args.get("root").unwrap_or("."));
-    let lock_path = root.join("assets.lock.json");
+    let lock_path = root.join("scripts").join("assets.lock.json");
     let cache = root.join("build").join("assets").join("cache");
     let stage = root.join("build").join("assets").join("staging");
     let proxy = args.get("proxy");
