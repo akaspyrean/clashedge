@@ -23,8 +23,6 @@ Data/
 └── core-session.json        # 核心进程会话信息 (自动管理)
 ```
 
----
-
 ## ⚙️ config.yaml 完整字段
 
 ```yaml
@@ -185,8 +183,6 @@ profiles:
 mixin: {}                          # 深度合并到 runtime-config.yaml
 ```
 
----
-
 ## 🎛️ 界面对应配置映射
 
 | 界面位置 | 配置字段 | 说明 |
@@ -211,8 +207,6 @@ mixin: {}                          # 深度合并到 runtime-config.yaml
 | 设置 → DNS → 上游 DNS | `dns.nameserver` | 重启核心生效 |
 | 设置 → 高级 → Geo 自动更新 | `geodata.auto_update` | 后台单次 |
 | 设置 → 高级 → 控制器端口 | `advanced.controller_port` | 重启核心生效 |
-
----
 
 ## 🔧 进阶配置技巧
 
@@ -284,8 +278,6 @@ sniffer:
   enabled: false
 ```
 
----
-
 ## 🌐 规则集配置
 
 ### 内置规则提供者 (自动管理)
@@ -335,8 +327,6 @@ rules:
   - "MATCH,扶梯出行"
 ```
 
----
-
 ## 🔄 热重载机制
 
 ClashEdge 采用**配置哈希比对**决定是否热重载：
@@ -359,8 +349,6 @@ ClashEdge 采用**配置哈希比对**决定是否热重载：
 - 修改语言、主题、UI 设置
 - 仅打开设置页未修改
 - 订阅元数据更新 (URL、UA、备注)
-
----
 
 ## 📝 配置迁移与备份
 
@@ -386,8 +374,6 @@ Copy-Item Data/config.yaml, Data/profiles/ -Destination "Backup/" -Recurse
 - 启动时自动运行迁移脚本 (`config/migration.rs`)
 - 订阅文件 `profiles/*.yaml` 格式稳定，跨版本可用
 
----
-
 ## 🔍 调试配置
 
 ### 查看当前运行时配置
@@ -410,7 +396,5 @@ Copy-Item Data/config.yaml, Data/profiles/ -Destination "Backup/" -Recurse
 | TUN 启动失败 | 无管理员权限 / 驱动未安装 | 以管理员运行 / 重装驱动 |
 | DNS 解析失败 | 上游 DoH 不通 / Fake-IP 冲突 | 检查网络 / 调整 `fake_ip_filter` |
 | 规则加载失败 | YAML 语法错误 / 文件损坏 | 检查 `runtime-config.yaml` 语法 |
-
----
 
 > **提示**：大部分配置通过界面修改即可，手动编辑 `config.yaml` 仅用于界面未暴露的高级选项。修改后建议通过界面「重载配置」按钮应用，或重启核心。

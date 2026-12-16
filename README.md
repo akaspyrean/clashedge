@@ -1,160 +1,189 @@
 <div align="center">
 
+<img src="apps/client/src-tauri/icons/cat-256x256.png" alt="ClashEdge" width="88" />
+
 # ClashEdge
 
-轻量便携的 Mihomo 客户端，支持智能分流，开箱即用。
+**导入订阅即用的跨平台 Mihomo 客户端，内置规则分流，无需手写规则。**
+
+*A cross-platform Mihomo client with built-in routing. Import a subscription and go.*
 
 [![License](https://img.shields.io/badge/License-GPL--3.0-2465F0?style=flat-square&labelColor=15171B)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/akaspyrean/clashedge/auto-validate-clashedge.yml?branch=main&label=CI&style=flat-square&labelColor=15171B&color=2465F0)](https://github.com/akaspyrean/clashedge/actions/workflows/auto-validate-clashedge.yml)
-[![Release](https://img.shields.io/github/v/release/akaspyrean/clashedge?style=flat-square&label=Release&labelColor=15171B&color=2465F0&prefix=v)](../../releases)
-[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-2465F0?style=flat-square&labelColor=15171B)](#平台)
-[![Android](https://img.shields.io/badge/Android-Preview-F0A01E?style=flat-square&labelColor=15171B)](#平台)
+[![Release](https://img.shields.io/github/v/release/akaspyrean/clashedge?style=flat-square&label=Release&labelColor=15171B&color=2465F0&prefix=v)](https://github.com/akaspyrean/clashedge/releases)
 
-![source](https://img.shields.io/badge/source-akaspyrean/external-2465F0?&label=规则集来源&style=flat-square&labelColor=15171B) ![direct](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fakaspyrean%2Fexternal%2Fmain%2Fstats.json&query=%24.rules.direct.yaml&label=直连系统&style=flat-square&labelColor=15171B&color=2465F0) ![proxy](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fakaspyrean%2Fexternal%2Fmain%2Fstats.json&query=%24.rules.proxy.yaml&label=扶梯出行&style=flat-square&labelColor=15171B&color=2465F0) ![media](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fakaspyrean%2Fexternal%2Fmain%2Fstats.json&query=%24.rules.media.yaml&label=影音视听&style=flat-square&labelColor=15171B&color=2465F0) ![ai](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fakaspyrean%2Fexternal%2Fmain%2Fstats.json&query=%24.rules.ai.yaml&label=人工智能&style=flat-square&labelColor=15171B&color=2465F0) ![ad](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fakaspyrean%2Fexternal%2Fmain%2Fstats.json&query=%24.rules.ad.yaml&label=广告拦截&style=flat-square&labelColor=15171B&color=2465F0) 
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-2465F0?style=flat-square&labelColor=15171B)](#平台支持)
+[![macOS](https://img.shields.io/badge/macOS-2465F0?style=flat-square&labelColor=15171B)](#平台支持)
+[![Linux](https://img.shields.io/badge/Linux-2465F0?style=flat-square&labelColor=15171B)](#平台支持)
+[![Android](https://img.shields.io/badge/Android-Preview-F0A01E?style=flat-square&labelColor=15171B)](#平台支持)
+[![iOS](https://img.shields.io/badge/iOS-Preview-F0A01E?style=flat-square&labelColor=15171B)](#平台支持)
 
-[下载](../../releases) · [快速开始](#快速开始) · [文档](docs/index.md) · [常见问题](docs/faq.md)
+[下载](https://github.com/akaspyrean/clashedge/releases) · [快速开始](#快速开始) · [文档](docs/index.md) · [常见问题](docs/faq.md) · [贡献指南](CONTRIBUTING.md)
 
 </div>
 
-> 新手请从 **这是什么** 读到 **快速开始**。想理解分流原理，看 [进阶](#进阶分流体系如何工作)。
+> 新用户可先看 [简介](#简介) 与 [快速开始](#快速开始)；想理解分流原理，见 [工作原理](#工作原理)。
 
-## 这是什么
+## 简介
 
-ClashEdge 是一个 Mihomo 图形客户端（Mihomo 是 Clash 内核的活跃延续，ClashEdge 负责把它包装成开箱即用的桌面与移动应用）。你提供订阅链接，它负责规则分流、节点选择与系统接入。
+ClashEdge 是构建在 [Mihomo](https://github.com/MetaCubeX/mihomo)（Clash 内核的活跃分支）之上的**跨平台控制层**。
 
-- **便携优先**：Windows 解压即用，程序与数据分离（`App/` + `Data/`），复制文件夹即整体迁移。
-- **开箱即用**：内置经签名校验的规则链与策略组，订阅只提供节点，无需手写任何规则。
-- **内核托管**：mihomo 配置由应用统一生成并守护——崩溃自启、端口预检、热重载；常规控制器 API 走由安装密钥派生的 Windows named pipe（pipe 本身不校验 HTTP secret，访问依赖 Windows pipe ACL），日志流保留带密钥的 loopback HTTP；连续崩溃时逐步退避并通知。
-- **订阅与网络恢复**：支持 ETag 条件刷新和失败退避；唤醒或换网后清理 fake-IP 映射并重新测速自动优选组。
-- **订阅状态提醒**：接近到期或流量额度不足时发送系统通知。
+职责划分如下：
 
-| 平台 | 状态 | 网络接入 | 分发形态 |
+- **订阅**：仅作为节点来源。
+- **内核**（Mihomo）：负责分流、TUN 与 DNS。
+- **ClashEdge**：负责配置生成、内核守护与系统接入。
+
+## 特性
+
+- **便携优先**：Windows 解压即用，`App/` 与 `Data/` 分离，复制整个目录即可迁移。
+- **开箱即用**：内置规则链与策略组；内核、Wintun 驱动与 5 个规则集的版本及 SHA256 由 `scripts/assets.lock.json` 锁定并校验（完整性校验，不等同于数字签名），无需编写规则。
+- **内核托管**：统一生成并守护 mihomo 配置，支持崩溃自启、端口预检、热重载，以及连续崩溃时的退避通知。
+- **订阅与恢复**：支持基于 ETag 的条件刷新与失败退避；唤醒或切换网络后，清理 fake-IP 映射并重新测速优选。
+- **状态提醒**：订阅临近到期或流量不足时发送系统通知。
+
+## 平台支持
+
+| 平台 | 发行状态 | 网络接入方式 | 发行产物 |
 | --- | --- | --- | --- |
-| **Windows** | ✅ 正式版 | 系统代理 · TUN（Wintun） | 便携目录 |
-| **Android** | 🔶 预览版 | VpnService（TUN） | APK |
+| Windows 10 / 11 | ✅ 已发行 | 系统代理、TUN（Wintun） | 便携目录 ZIP |
+| macOS | ✅ 已发行 | 系统代理 | dmg（Ad-hoc 签名） |
+| Linux | ✅ 已发行 | 系统代理 | AppImage / deb |
+| Android | 🔶 预览 | VpnService（TUN） | apk / aab |
+| iOS | 🔶 预览 | Network Extension（PacketTunnel） | 模拟器 / 工程包（未签名） |
 
-> Android 客户端现在与桌面端共用同一套 Tauri 2 + Rust Core + Vue UI，Mihomo 内核以 AAR 打包进 APK；真机 VPN 验证仍待完成。
+**架构说明**：桌面与移动端共用 Tauri 2 工程及 `shared/ui` 前端；业务规则集中在 `clashedge-core`，Android 通过 JNI 桥接复用。移动端 VPN 由 Kotlin `VpnService` 与 iOS `PacketTunnel` 配合 Rust 插件驱动。
 
-## 一个例子
+> ⚠️ 移动端真机 VPN 与签名流程仍在验证中，详见 [构建与发布](docs/build-release.md) 与 [iOS 说明](apps/client/ios/README.md)。
 
-导入订阅后，你在浏览器打开一个 AI 站点——
+<details>
+<summary>内置规则集（数据来自 akaspyrean/external，数量为实时数据）</summary>
 
-```mermaid
-flowchart LR
-    A["浏览器发起请求"] --> B{"内置规则链<br/>自动分诊"}
-    B -- "命中 AI 规则" --> C["人工智能组"]
-    B -- "命中国内规则" --> D["DIRECT 直连"]
-    C --> E["人工优选"]
-    E --> F(["AI 服务经代理到达"])
-    D --> G(["国内站点直接返回"])
-    classDef brand fill:#2465F0,stroke:#1C55D4,color:#FFFFFF
-    classDef soft fill:#EBF1FE,stroke:#2465F0,color:#15171B
-    class C,E brand
-    class A,B,D,F,G soft
-```
+![direct](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fakaspyrean%2Fexternal%2Fmain%2Fstats.json&query=%24.rules.direct.yaml&label=直连系统&style=flat-square&labelColor=15171B&color=2465F0)
+![proxy](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fakaspyrean%2Fexternal%2Fmain%2Fstats.json&query=%24.rules.proxy.yaml&label=扶梯出行&style=flat-square&labelColor=15171B&color=2465F0)
+![media](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fakaspyrean%2Fexternal%2Fmain%2Fstats.json&query=%24.rules.media.yaml&label=影音视听&style=flat-square&labelColor=15171B&color=2465F0)
+![ai](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fakaspyrean%2Fexternal%2Fmain%2Fstats.json&query=%24.rules.ai.yaml&label=人工智能&style=flat-square&labelColor=15171B&color=2465F0)
+![ad](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fakaspyrean%2Fexternal%2Fmain%2Fstats.json&query=%24.rules.ad.yaml&label=广告拦截&style=flat-square&labelColor=15171B&color=2465F0)
 
-整个过程无需任何配置：广告被拦截、国内流量直连、AI 与影音流量各走各的出口。
+</details>
 
-## 快速开始
+## 工作原理
 
-### Windows
-
-| 步骤 | 操作 |
-| --- | --- |
-| 1 | 从 [Releases](../../releases) 下载 `ClashEdge-portable-win64.zip`，解压到任意目录（建议非系统盘） |
-| 2 | 运行 `ClashEdge.exe`，首次启动自动创建 `Data` 目录 |
-| 3 | 左侧「订阅」→「添加订阅」，粘贴订阅链接 |
-| 4 | 首页「启动核心」，状态变为「已连接」 |
-| 5 | 开启「系统代理」或「TUN 模式」 |
-
-### Android
-
-下载 [Release](../../releases) 中的 `ClashEdge-android-<version>.apk` → 安装（允许未知来源）→ 授予 VPN 权限 → 添加订阅 → 启动核心。
-
-### 常见问题
-
-- **TUN 模式**：需要管理员权限，程序会自动请求 UAC 提权。
-- **杀毒软件误报**：属未签名便携程序的常见现象，可添加信任，说明见 [FAQ](docs/faq.md)。
-- **订阅与配置细节**：见 [配置详解](docs/configuration.md)。
-
-## 进阶：分流体系如何工作
+订阅导入后，请求会由内置规则链自动分流：
 
 ```mermaid
 flowchart TB
-    A[客户端配置]
-    A --> C[在线规则]
-    A --> B[节点选择]
-    C --> E[规则匹配]
-    B --> D[自动优选 / 人工优选]
-    E --> G[直连 / 拦截]
-    E --> F[分类代理]
-    D --> F
-    F --> H[人工智能]
-    F --> I[影音视听]
-    F --> J[扶梯出行]
+    A["导入订阅（仅提供节点）"] --> B["应用生成 mihomo 配置"]
+    B --> C{"内置规则链自动分流"}
+    C -- "人工智能" --> G1["人工智能组"]
+    C -- "影音视听" --> G2["影音视听组"]
+    C -- "扶梯出行" --> G3["扶梯出行组"]
+    C -- "国内 / 私网" --> D["DIRECT 直连"]
+    C -- "广告" --> X["REJECT 拦截"]
+    G1 --> P["自动优选 / 人工优选"]
+    G2 --> P
+    G3 --> P
+    P --> M(["节点出口"])
+    D --> N(["本地直连"])
+    X --> Z(["拦截"])
+    classDef brand fill:#2465F0,stroke:#1C55D4,color:#FFFFFF
+    classDef soft fill:#EBF1FE,stroke:#2465F0,color:#15171B
+    class G1,G2,G3,P brand
+    class A,B,C,D,X,M,N,Z soft
 ```
+
+### 策略组说明
 
 | 策略组 | 类型 | 说明 |
 | --- | --- | --- |
-| **扶梯出行** | Select | 主出口组：自动 / 人工优选 + DIRECT |
+| **扶梯出行** | Select | 主出口组，可选自动或人工优选节点，也可选 DIRECT |
 | **人工智能** | Select | AI 服务专用出口 |
 | **影音视听** | Select | 流媒体专用出口 |
-| **人工优选** | Select | 全部订阅节点，纯手动选择 |
-| **自动优选** | URL-Test | 每 2 分钟测速，自动选最低延迟（容差 100ms） |
-| **GLOBAL** | Select | Global 模式专用，规则模式下隐藏 |
+| **人工优选** | Select | 包含全部订阅节点，纯手动选择 |
+| **自动优选** | URL-Test | 每 120 秒测速；仅当候选节点比当前快 100ms 以上才切换，避免频繁抖动 |
+| **GLOBAL** | Select | 仅用于 Global 模式，规则模式下隐藏 |
+
+## 快速开始
+
+所有发行产物统一发布在 [GitHub Releases](https://github.com/akaspyrean/clashedge/releases)。
+
+### Windows
+
+1. 下载便携版 ZIP 并解压。
+2. 运行 `ClashEdge.exe`，在左侧「订阅」→「添加订阅」中粘贴订阅链接。
+3. 启动核心，然后开启系统代理或 TUN。
+
+> TUN 模式需要管理员权限，程序会自动请求 UAC。未签名的便携程序可能被杀毒软件误报，参见 [常见问题](docs/faq.md) 与 [配置详解](docs/configuration.md)。
+
+### macOS
+
+1. 下载 dmg 并安装。
+2. 添加订阅，启动核心。
+3. 开启系统代理。
+
+### Linux
+
+1. 下载 AppImage 或 deb 并安装。
+2. 添加订阅，启动核心。
+3. 开启系统代理。
+
+### Android（预览）
+
+1. 下载 apk 并安装（需允许未知来源）。
+2. 授予 VPN 权限。
+3. 添加订阅，启动核心。
+
+### iOS（预览）
+
+暂无正式安装包，仅提供模拟器与未签名工程包，参见 [iOS 说明](apps/client/ios/README.md)。
+
+## 文档
+
+| 类别 | 链接 |
+| --- | --- |
+| 用户文档 | [文档中心](docs/index.md) · [快速上手](docs/getting-started.md) · [配置详解](docs/configuration.md) · [界面手册](docs/ui-guide.md) · [常见问题](docs/faq.md) |
+| 开发文档 | [架构设计](docs/architecture.md) · [设计系统](docs/design-system.md) · [构建与发布](docs/build-release.md) · [便携包结构](docs/packaging/portable-layout.md) |
 
 ## 仓库结构
 
-| 目录 | 内容 |
+| 路径 | 说明 |
 | --- | --- |
-| `apps/client/` | 共享客户端（Tauri 2：Rust 后端 + Vue 3 前端；Windows / Android / iOS） |
-| `packaging/android/` | Mihomo Android 封装（Go）与 AAR 构建 |
-| `docs/` | 用户文档、架构与设计规范、审计报告 |
-| `design/` `packaging/` `scripts/` | 设计资源、打包配置与构建脚本 |
+| `apps/client/` | 共享 Tauri 2 客户端（Rust 后端） |
+| `apps/client/ios/` | iOS 原生扩展：PacketTunnel、Entitlements、Shared |
+| `shared/ui/` | Vue 3 前端，五个平台共用 |
+| `shared/product.json` | 策略组、内置规则集与规则链的唯一数据源 |
+| `crates/` | `core`、`ffi`、`launcher`、`tools`、`bench`、`tauri-plugin-vpn` |
+| `packaging/` | Android AAR、iOS XCFramework、Windows 便携版模板 |
+| `scripts/` | 构建脚本，以及内核与驱动版本、SHA256 的锁定文件 `assets.lock.json` |
+| `design/` · `tests/` · `docs/` | 设计 Token、测试夹具、文档与审计报告 |
 
-## 维护者参考
+## 开发
 
-### 本地检查
+本地检查命令与 CI 的 `lint-test` 作业保持一致：
 
-以下检查在 CI 中统一执行，本地运行用于提前发现问题。
-
-| 命令 | 作用 |
-| --- | --- |
-| `cd apps/client/src-tauri && cargo fmt --check` | Rust 格式检查 |
-| `cargo clippy --all-targets -- -D warnings` | Rust 静态检查（警告即失败） |
-| `cargo test` | Rust 单元测试 |
-| `cargo audit` / `cargo deny` | 依赖漏洞与许可审计 |
-| `cd apps/client && npm test` | 前端单元测试 |
-
-### 发布
-
-```mermaid
-flowchart LR
-    T["维护者：推送版本 tag"] --> B["Release Workflow<br/>Windows 便携包 · Android APK<br/>签名与校验"]
-    B --> R["GitHub Release<br/>产物 + 校验值"]
-    classDef brand fill:#2465F0,stroke:#1C55D4,color:#FFFFFF
-    classDef soft fill:#EBF1FE,stroke:#2465F0,color:#15171B
-    class R brand
-    class T,B soft
+```bash
+pnpm install --frozen-lockfile
+(cd apps/client && pnpm run typecheck && pnpm test)
+(cd apps/client/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --all-targets)
+cargo audit
+cargo deny --manifest-path apps/client/src-tauri/Cargo.toml check licenses bans sources
 ```
 
-- 版本号只来自手动推送的 tag，仓库内版本字段不参与决定。
-- 构建与签名细节见[构建与发布](docs/build-release.md)。
+## 贡献
 
-### 文档
+欢迎提交 Issue 与 Pull Request，完整流程参见 [CONTRIBUTING.md](CONTRIBUTING.md)。简要约定如下：
 
-[快速上手](docs/getting-started.md) · [配置详解](docs/configuration.md) · [界面手册](docs/ui-guide.md) · [架构设计](docs/architecture.md) · [设计系统](docs/design-system.md) · [便携包结构](docs/packaging/portable-layout.md)
-
-## 参与贡献
-
-- 面向人的文档使用中文；提交信息与 PR 标题使用英文。
-- 分支从 `main` 创建，使用 `feat/`、`fix/`、`docs/` 等前缀。
-- PR 默认以 Squash merge 合并，每个 PR 只有一个主要目标。
+- 提交信息与 PR 标题使用英文，遵循 [Conventional Commits](https://www.conventionalcommits.org/)。
+- 分支从 `main` 创建，每个 PR 聚焦一个目标，默认使用 Squash merge。
+- 修改 `design/tokens.json` 后运行 `npm run tokens` 重新生成 `tokens.css` 与 `Tokens.kt`，不要手改生成文件。
+- 版本号仅由手动推送的 tag 决定，仓库内的版本字段不参与发布判断。
 
 ## 安全
 
-请不要在公开 Issue 中披露漏洞，使用 GitHub 私密报告：**Security → Report a vulnerability**。
+请勿在公开 Issue 中披露漏洞。请通过 GitHub **Security → Report a vulnerability** 私密报告，详见 [SECURITY.md](SECURITY.md)。
 
-## 许可
+## 许可证
 
-[GPL-3.0](LICENSE)。第三方组件见 [THIRD_PARTY_NOTICES.md](docs/legal/THIRD_PARTY_NOTICES.md)。仅用于网络配置、代理管理与技术研究，请自行确认相关配置及网络服务符合所在地法律法规及服务条款。
+本项目基于 [GPL-3.0](LICENSE) 发布。第三方组件的许可信息见 [THIRD_PARTY_NOTICES.md](docs/legal/THIRD_PARTY_NOTICES.md)。
+
+本项目仅用于网络配置、代理管理与技术研究。请自行确认使用行为符合所在地的法律法规及相关服务条款。
