@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="apps/client/src-tauri/icons/cat-logo-512.png" alt="ClashEdge" width="88" />
-
 # ClashEdge
 
 **导入订阅即用的跨平台 Mihomo 客户端，内置规则分流，无需手写规则。**
@@ -12,11 +10,8 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/akaspyrean/clashedge/auto-validate-clashedge.yml?branch=main&label=CI&style=flat-square&labelColor=15171B&color=2465F0)](https://github.com/akaspyrean/clashedge/actions/workflows/auto-validate-clashedge.yml)
 [![Release](https://img.shields.io/github/v/release/akaspyrean/clashedge?style=flat-square&label=Release&labelColor=15171B&color=2465F0&prefix=v)](https://github.com/akaspyrean/clashedge/releases)
 
-[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-2465F0?style=flat-square&labelColor=15171B)](#桌面端)
-[![macOS](https://img.shields.io/badge/macOS-2465F0?style=flat-square&labelColor=15171B)](#桌面端)
-[![Linux](https://img.shields.io/badge/Linux-2465F0?style=flat-square&labelColor=15171B)](#桌面端)
-[![Android](https://img.shields.io/badge/Android-Preview-F0A01E?style=flat-square&labelColor=15171B)](#移动端)
-[![iOS](https://img.shields.io/badge/iOS-Preview-F0A01E?style=flat-square&labelColor=15171B)](#移动端)
+[![Desktop](https://img.shields.io/badge/Desktop-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-2465F0?style=flat-square&labelColor=15171B)](#桌面端)
+[![Mobile](https://img.shields.io/badge/Mobile-Android%20%C2%B7%20iOS-F0A01E?style=flat-square&labelColor=15171B)](#移动端)
 
 [下载](https://github.com/akaspyrean/clashedge/releases) · [快速开始](#快速开始) · [文档](docs/index.md) · [常见问题](docs/faq.md) · [贡献指南](CONTRIBUTING.md)
 
