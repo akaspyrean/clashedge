@@ -18,64 +18,6 @@ use crate::config::constants::{
 static SNIFFER_VAL: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
 static PROFILE_SECTION_VAL: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
 
-pub const SCENARIO_AUTO_SUFFIX: &str = " · 自动优选";
-
-fn add_scenario_auto_groups(groups: &mut Vec<Value>, node_names: &[String]) {
-    use std::collections::HashSet;
-
-    let mut used: HashSet<String> = groups
-        .iter()
-        .filter_map(|group| {
-            group
-                .get("name")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
-        .collect();
-    let mut children = Vec::new();
-    for scenario in [GROUP_AI, GROUP_MEDIA] {
-        let Some(group) = groups
-            .iter_mut()
-            .find(|group| group.get("name").and_then(Value::as_str) == Some(scenario))
-        else {
-            continue;
-        };
-        let mut name = format!("{scenario}{SCENARIO_AUTO_SUFFIX}");
-        let mut suffix = 2;
-        while used.contains(&name) {
-            name = format!("{scenario}{SCENARIO_AUTO_SUFFIX} ({suffix})");
-            suffix += 1;
-        }
-        used.insert(name.clone());
-
-        let mut child = Mapping::new();
-        for (key, value) in [
-            ("name", Value::from(name.clone())),
-            ("type", Value::from("url-test")),
-            ("url", Value::from("https://cp.cloudflare.com/generate_204")),
-            ("interval", Value::from(120)),
-            ("max-failed-times", Value::from(2)),
-            ("tolerance", Value::from(100)),
-            ("expected-status", Value::from(204)),
-            ("timeout", Value::from(5000)),
-            ("lazy", Value::Bool(true)),
-        ] {
-            child.insert(Value::String(key.to_string()), value);
-        }
-        child.insert(
-            Value::String("proxies".to_string()),
-            Value::Sequence(node_names.iter().cloned().map(Value::from).collect()),
-        );
-        children.push(Value::Mapping(child));
-
-        if let Some(proxies) = group.get_mut("proxies").and_then(Value::as_sequence_mut) {
-            proxies.retain(|value| value.as_str() != Some(name.as_str()));
-            proxies.insert(0, Value::from(name));
-        }
-    }
-    groups.extend(children);
-}
-
 fn sniffer_val() -> &'static Value {
     SNIFFER_VAL.get_or_init(|| serde_norway::from_str(SNIFFER_YAML).expect("SNIFFER_YAML"))
 }
@@ -312,7 +254,6 @@ pub fn build_runtime_config_with_proxies(
                     }
                 }
             }
-            add_scenario_auto_groups(&mut groups, &node_names);
         }
         put!("proxies", Value::Sequence(proxies.clone()));
     }
@@ -401,6 +342,9 @@ pub fn build_runtime_config_with_proxies(
             Value::Sequence(vec![Value::from(GROUP_MANUAL), Value::from(GROUP_AUTO)]),
         );
         groups.push(Value::Mapping(fallback));
+        // 人工智能 / 影音视听默认保持「人工优选」本身（首项），人工兜底只追加到末尾，
+        // 不前置替换，否则默认选中会落到兜底组而不是人工优选。
+        let manual_first_groups = [GROUP_AI, GROUP_MEDIA];
         let route_groups = [GROUP_GLOBAL, GROUP_LADDER, GROUP_AI, GROUP_MEDIA];
         for group in groups.iter_mut() {
             let Some(name) = group.get("name").and_then(|name| name.as_str()) else {
@@ -409,6 +353,7 @@ pub fn build_runtime_config_with_proxies(
             if !route_groups.contains(&name) {
                 continue;
             }
+            let keep_manual_first = manual_first_groups.contains(&name);
             let Some(proxies) = group
                 .get_mut("proxies")
                 .and_then(|proxies| proxies.as_sequence_mut())
@@ -416,7 +361,7 @@ pub fn build_runtime_config_with_proxies(
                 continue;
             };
             for value in proxies.iter_mut() {
-                if value.as_str() == Some(GROUP_MANUAL) {
+                if !keep_manual_first && value.as_str() == Some(GROUP_MANUAL) {
                     *value = Value::from(MANUAL_FALLBACK_GROUP);
                 }
             }
@@ -653,7 +598,7 @@ mod tests {
     }
 
     #[test]
-    fn scenarios_get_independent_lazy_auto_groups() {
+    fn scenarios_default_to_manual_without_auto_child_groups() {
         let app = test_app();
         let profile =
             serde_norway::to_string(&Value::Sequence(vec![ss_node("Node1"), ss_node("Node2")]))
@@ -674,72 +619,22 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing group {name}"))
         };
 
-        let first_member = |name: &str| {
-            group(name)
+        for scenario in [GROUP_AI, GROUP_MEDIA] {
+            let first = group(scenario)
                 .get("proxies")
                 .and_then(Value::as_sequence)
                 .and_then(|proxies| proxies.first())
                 .and_then(Value::as_str)
-                .unwrap()
-                .to_string()
-        };
-        let ai_child = first_member(GROUP_AI);
-        let media_child = first_member(GROUP_MEDIA);
-        assert_eq!(ai_child, format!("{GROUP_AI}{SCENARIO_AUTO_SUFFIX}"));
-        assert_eq!(media_child, format!("{GROUP_MEDIA}{SCENARIO_AUTO_SUFFIX}"));
-        assert_ne!(ai_child, media_child, "each scenario needs its own group");
-
-        let child = group(&ai_child);
-        assert_eq!(child.get("type").and_then(Value::as_str), Some("url-test"));
-        assert_eq!(child.get("lazy").and_then(Value::as_bool), Some(true));
-        let names: Vec<&str> = child
-            .get("proxies")
-            .unwrap()
-            .as_sequence()
-            .unwrap()
+                .unwrap();
+            assert_eq!(first, GROUP_MANUAL, "{scenario} must default to manual");
+        }
+        // 人工智能 / 影音视听不再有专属的「· 自动优选」子组，只剩内置主组本身。
+        let scenario_groups: Vec<&str> = groups
             .iter()
-            .filter_map(Value::as_str)
+            .filter_map(|g| g.get("name").and_then(Value::as_str))
+            .filter(|name| name.starts_with(GROUP_AI) || name.starts_with(GROUP_MEDIA))
             .collect();
-        assert_eq!(names, vec!["Node1", "Node2"]);
-    }
-
-    #[test]
-    fn scenario_auto_group_name_avoids_custom_group_collision() {
-        let mut app = test_app();
-        let collision = format!("{GROUP_AI}{SCENARIO_AUTO_SUFFIX}");
-        app.proxy_groups.push(
-            serde_norway::from_str(&format!(
-                "name: {collision}\ntype: select\nproxies: [DIRECT]\n"
-            ))
-            .unwrap(),
-        );
-        let profile = format!(
-            "proxies:\n{}",
-            serde_norway::to_string(&Value::Sequence(vec![ss_node("Node1")])).unwrap()
-        );
-        let runtime = build_runtime_config(&app, Some(&profile), "pipe:x").unwrap();
-        let groups = runtime
-            .as_mapping()
-            .unwrap()
-            .get("proxy-groups")
-            .unwrap()
-            .as_sequence()
-            .unwrap();
-        let ai = groups
-            .iter()
-            .find(|g| g.get("name").and_then(Value::as_str) == Some(GROUP_AI))
-            .unwrap();
-        let first = ai
-            .get("proxies")
-            .and_then(Value::as_sequence)
-            .and_then(|p| p.first())
-            .and_then(Value::as_str)
-            .unwrap();
-        assert_eq!(first, format!("{collision} (2)"));
-        assert!(groups.iter().any(|g| {
-            g.get("name").and_then(Value::as_str) == Some(collision.as_str())
-                && g.get("type").and_then(Value::as_str) == Some("select")
-        }));
+        assert_eq!(scenario_groups, vec![GROUP_AI, GROUP_MEDIA]);
     }
 
     #[test]

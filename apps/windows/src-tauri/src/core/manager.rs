@@ -220,7 +220,7 @@ impl CoreManager {
         }
 
         let mihomo_path = self.mihomo_path.clone();
-        crate::core::integrity::verify_core_binary(&mihomo_path, &self.data_dir)?;
+        crate::core::integrity::verify_core_binary(&mihomo_path)?;
         let mut cmd = tokio::process::Command::new(&mihomo_path);
         cmd.arg("-v");
         #[cfg(target_os = "windows")]

@@ -5,9 +5,8 @@
 //! `Unsupported` (never a fake success). `ApplicationCapabilities` describes
 //! the business features the composed application exposes.
 //!
-//! Security invariant: there is no Mihomo core update capability. Independent
-//! kernel updates were removed in T01 and stay removed (see
-//! `MIHOMO_CORE_UPDATE_CAPABILITY`).
+//! Security invariant: there is no Mihomo core update capability; independent
+//! kernel updates stay removed.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -98,8 +97,6 @@ impl Default for ApplicationCapabilities {
         }
     }
 }
-
-pub const MIHOMO_CORE_UPDATE_CAPABILITY: &str = "mihomo_core_update";
 
 #[cfg(test)]
 mod tests {

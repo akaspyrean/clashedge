@@ -133,27 +133,7 @@ pub fn get_sidecar_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
 }
 
 pub fn get_mihomo_path(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
-    let data_dir = get_app_data_dir(app_handle)?;
     let mut integrity_errors = Vec::new();
-
-    let bundled_version = crate::core::integrity::bundled_core_version()?;
-    for updated in crate::core::integrity::updated_core_candidates(&data_dir) {
-        let version = updated
-            .parent()
-            .and_then(Path::file_name)
-            .and_then(|name| name.to_str())
-            .unwrap_or_default();
-        if !crate::core::integrity::is_newer_version(version, &bundled_version) {
-            continue;
-        }
-        match crate::core::integrity::verify_core_binary(&updated, &data_dir) {
-            Ok(()) => return Ok(updated),
-            Err(e) => {
-                tracing::warn!("Ignoring untrusted updated Mihomo binary: {}", e);
-                integrity_errors.push(e.to_string());
-            }
-        }
-    }
 
     let mut candidates: Vec<PathBuf> = Vec::new();
 
@@ -180,7 +160,7 @@ pub fn get_mihomo_path(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
         if !path.is_file() {
             continue;
         }
-        match crate::core::integrity::verify_core_binary(&path, &data_dir) {
+        match crate::core::integrity::verify_core_binary(&path) {
             Ok(()) => return Ok(path),
             Err(e) => {
                 tracing::warn!("Ignoring Mihomo binary with failed integrity check: {}", e);

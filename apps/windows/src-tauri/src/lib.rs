@@ -515,10 +515,6 @@ pub fn run() {
             crate::commands::update::get_staged_update,
             crate::commands::update::discard_staged_update,
             crate::commands::update::restart_and_apply_update,
-            crate::commands::core_update::core_update_chain_ready,
-            crate::commands::core_update::check_core_update,
-            crate::commands::core_update::download_core_update,
-            crate::commands::core_update::get_staged_core_update,
             crate::commands::update_status::get_auto_update_status,
             crate::commands::update_status::trigger_auto_recovery,
         ])
