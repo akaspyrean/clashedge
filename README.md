@@ -107,7 +107,7 @@ flowchart TB
 
 | 目录 | 内容 |
 | --- | --- |
-| `apps/windows/` | Windows 客户端（Tauri 2：Rust 后端 + Vue 3 前端） |
+| `apps/client/` | 共享客户端（Tauri 2：Rust 后端 + Vue 3 前端；Windows / Android / iOS） |
 | `packaging/android/` | Mihomo Android 封装（Go）与 AAR 构建 |
 | `docs/` | 用户文档、架构与设计规范、审计报告 |
 | `design/` `packaging/` `scripts/` | 设计资源、打包配置与构建脚本 |
@@ -120,11 +120,11 @@ flowchart TB
 
 | 命令 | 作用 |
 | --- | --- |
-| `cd apps/windows/src-tauri && cargo fmt --check` | Rust 格式检查 |
+| `cd apps/client/src-tauri && cargo fmt --check` | Rust 格式检查 |
 | `cargo clippy --all-targets -- -D warnings` | Rust 静态检查（警告即失败） |
 | `cargo test` | Rust 单元测试 |
 | `cargo audit` / `cargo deny` | 依赖漏洞与许可审计 |
-| `cd apps/windows && npm test` | 前端单元测试 |
+| `cd apps/client && npm test` | 前端单元测试 |
 
 ### 发布
 

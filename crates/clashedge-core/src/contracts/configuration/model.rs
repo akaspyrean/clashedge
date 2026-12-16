@@ -1,5 +1,5 @@
 // contracts/src/configuration/model.rs — migrated from
-// apps/windows/src-tauri/src/config/model.rs (T05).
+// apps/client/src-tauri/src/config/model.rs (T05).
 //
 // This is the REAL application configuration model moved verbatim: structs,
 // serde layout (kebab-case), defaults, built-in baselines and migration

@@ -1,7 +1,7 @@
 //! Configuration data model.
 //!
 //! T05: the real `config.yaml` model was migrated verbatim from
-//! `apps/windows/src-tauri/src/config/model.rs` into this crate
+//! `apps/client/src-tauri/src/config/model.rs` into this crate
 //! (`model.rs`). Serialization names (kebab-case) and behavior are unchanged,
 //! so persisted configs remain compatible across shells.
 //!

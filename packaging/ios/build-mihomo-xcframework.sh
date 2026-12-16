@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 WRAPPER_DIR="$SCRIPT_DIR/mihomo-wrapper"
-OUT_DIR="${1:-$REPO_ROOT/apps/ios/Frameworks}"
+OUT_DIR="${1:-$REPO_ROOT/apps/client/ios/Frameworks}"
 MIN_IOS="${IPHONEOS_DEPLOYMENT_TARGET:-14.0}"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
