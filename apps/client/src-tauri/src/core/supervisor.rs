@@ -10,7 +10,7 @@ use tracing::{debug, error, info, warn};
 use crate::config::model::Config;
 use crate::core::controller::api_url;
 use crate::core::health::parse_bind_error;
-use crate::core::manager::{CoreManager, CoreStatus, READY_POLL_INTERVAL, READY_TIMEOUT};
+use crate::core::manager::{CoreManager, CoreStatus, READY_TIMEOUT};
 use crate::core::pipe_http::PipeHttpClient;
 use crate::core::spawn;
 use crate::util::error::{Error, Result};
@@ -279,20 +279,21 @@ impl CoreManager {
                 if let Some(addr) = controller_override.read().clone() {
                     cfg.proxy.external_controller = addr;
                 }
-                let (runtime_config, hash) = match spawn::write_runtime_config(&data_dir, &cfg) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        error!("Failed to write runtime config for restart: {}", e);
-                        break;
-                    }
-                };
+                let (runtime_config, hash, mrs_full) =
+                    match spawn::write_runtime_config(&data_dir, &cfg) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            error!("Failed to write runtime config for restart: {}", e);
+                            break;
+                        }
+                    };
                 // 本次恢复尝试从现在起算稳定运行时间：若就绪探测失败，
                 // 下一次崩溃不能被误判为「稳定运行后的偶发崩溃」而清空熔断窗口。
                 *started_at
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner()) =
                     Some(std::time::Instant::now());
-                match spawn::spawn_mihomo(&mihomo_path, &data_dir, &runtime_config) {
+                match spawn::spawn_mihomo(&mihomo_path, &data_dir, &runtime_config, mrs_full) {
                     Ok(spawned) => {
                         let stdout_offset = spawned.stdout_offset;
                         let child = spawned.child;
@@ -468,53 +469,25 @@ impl AutoRestartChecker {
         } else {
             format!("http://{}", addr)
         };
-        let url = api_url(&base, &["version"], None)?;
-        let headers = reqwest::header::HeaderMap::new();
-        let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
-        loop {
-            let exited = self
-                .child
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .as_mut()
-                .and_then(|c| c.try_wait().ok().flatten());
-            if let Some(st) = exited {
-                return Err(Error::Other(format!(
-                    "mihomo exited during auto-restart startup (code {:?})",
-                    st.code()
-                )));
-            }
-            match self
-                .api_client
-                .get(url.clone())
-                .headers(headers.clone())
-                .send()
-                .await
-            {
-                Ok(resp) if resp.status().is_success() => break,
-                Ok(_) | Err(_) => {
-                    if tokio::time::Instant::now() >= deadline {
-                        return Err(Error::Other(
-                            "mihomo did not become ready after auto-restart".to_string(),
-                        ));
-                    }
-                    tokio::time::sleep(READY_POLL_INTERVAL).await;
-                }
-            }
-        }
+        let headers =
+            crate::core::controller::authorization_headers(&self.config.read().proxy.secret)?;
+        let version_url = api_url(&base, &["version"], None)?;
+        crate::core::lifecycle::wait_controller_ready(
+            &self.child,
+            &self.api_client,
+            &version_url,
+            &headers,
+            READY_TIMEOUT,
+        )
+        .await?;
         let mixed_port = self.config.read().general.mixed_port;
-        let proxy_addr = format!("127.0.0.1:{}", mixed_port);
-        match crate::core::health::probe_tcp(
-            proxy_addr.as_str(),
-            crate::core::health::PORT_PROBE_TIMEOUT,
+        let configs_url = api_url(&base, &["configs"], None)?;
+        crate::core::lifecycle::wait_mixed_port_ready(
+            &self.api_client,
+            &configs_url,
+            &headers,
+            mixed_port,
         )
         .await
-        {
-            Ok(()) => Ok(()),
-            Err(e) => Err(Error::Other(format!(
-                "mihomo ready but mixed-port {} not listening: {}",
-                mixed_port, e
-            ))),
-        }
     }
 }

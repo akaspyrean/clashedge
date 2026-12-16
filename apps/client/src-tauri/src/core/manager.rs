@@ -221,13 +221,7 @@ impl CoreManager {
 
         let mihomo_path = self.mihomo_path.clone();
         crate::core::integrity::verify_core_binary(&mihomo_path)?;
-        let mut cmd = tokio::process::Command::new(&mihomo_path);
-        cmd.arg("-v");
-        #[cfg(target_os = "windows")]
-        {
-            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        }
-        let output = cmd.output().await?;
+        let output = crate::core::spawn::probe_mihomo_version(&mihomo_path).await?;
         let stderr_str = String::from_utf8_lossy(&output.stderr);
         let stdout_str = String::from_utf8_lossy(&output.stdout);
         let first = if !stderr_str.is_empty() {

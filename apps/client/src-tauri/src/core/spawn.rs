@@ -23,13 +23,33 @@ use crate::config::model::Config;
 #[cfg(windows)]
 use crate::core::controller::controller_pipe_name;
 use crate::util::error::{Error, Result};
-use crate::util::job::assign_child_to_job;
+use crate::util::job::{assign_child_to_job, prepare_core_job};
 use crate::util::paths::sanitize_profile_name;
 use crate::util::process::{owns_pid, port_owner, terminate_owned};
-use clashedge_core::config::build_runtime_config_with_proxies as app_build_runtime_config_with_proxies;
 
 /// 单个 mihomo 日志文件的轮转阈值
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
+
+/// Go GC target for the managed desktop core: grow the heap by 50 % over the
+/// live heap instead of the default 100 %. Scales with the live set, so no
+/// subscription size can push the GC goal below it.
+///
+/// Measured with mihomo v1.19.33 and the real built-in rule chain: with the
+/// classical YAML providers (live heap ~46 MB) the high-water goal drops from
+/// ~112 MB to ~87 MB. Never applied to the mobile embedded core, which shares
+/// the app process.
+const CORE_GOGC: &str = "50";
+
+/// Soft Go memory limit used only while every MRS-capable built-in rule set is
+/// served from MRS (live heap ~29 MB instead of ~46 MB).
+///
+/// `GOMEMLIMIT` is a soft GC goal, not a hard allocation cap. With MRS active,
+/// 48 MiB keeps the core near 61 MB working set / 93 MB private bytes with
+/// ~0.4-0.6 s startup CPU (vs ~95-130 MB working set and ~0.3-2.5 s CPU
+/// without it or before MRS). It is deliberately NOT set for classical YAML
+/// rules: a 64 MiB limit there thrashes (20 s CPU vs 3 s) because the live
+/// heap alone is 46 MB. Never applied to the mobile embedded core.
+const CORE_GOMEMLIMIT_MRS: &str = "48MiB";
 
 fn short_hash(bytes: &[u8]) -> String {
     crate::util::hash::hex_encode(&Sha256::digest(bytes)[..8])
@@ -52,7 +72,20 @@ pub fn read_profile(data_dir: &Path, name: &str) -> Option<String> {
     std::fs::read_to_string(data_dir.join("profiles").join(format!("{}.yaml", safe))).ok()
 }
 
+pub struct RuntimeConfigPlan {
+    pub yaml: String,
+    pub hash: String,
+    /// Every MRS-capable built-in rule set resolves to an MRS provider.
+    pub all_mrs: bool,
+}
+
+#[cfg(test)]
 pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, String)> {
+    let plan = runtime_config_plan(data_dir, config)?;
+    Ok((plan.yaml, plan.hash))
+}
+
+pub fn runtime_config_plan(data_dir: &Path, config: &Config) -> Result<RuntimeConfigPlan> {
     let enabled = crate::config::profile_state::enabled_profiles(data_dir, &config.general.profile);
     let mut contents: Vec<(String, String)> = Vec::new();
     for name in &enabled {
@@ -61,9 +94,12 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
             None => warn!("Enabled subscription '{}' is missing; skipped", name),
         }
     }
-    let parsed = clashedge_core::subscription_payload::parse_payloads(
+    let mut parsed: Vec<Option<_>> = clashedge_core::subscription_payload::parse_payloads(
         contents.iter().map(|(_, content)| content.as_str()),
-    );
+    )
+    .into_iter()
+    .map(Some)
+    .collect();
     let quotas: Vec<Option<clashedge_core::quota::TrafficQuota>> = contents
         .iter()
         .map(|(_, content)| {
@@ -92,12 +128,20 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
     let mut inputs: Vec<(String, Vec<serde_norway::Value>)> = Vec::new();
     for index in order {
         let (name, _) = &contents[index];
-        match &parsed[index] {
-            Ok(normalized) => {
-                for warning in &normalized.warnings {
+        let Some(payload) = parsed[index].take() else {
+            continue;
+        };
+        match payload {
+            Ok(shared) => {
+                for warning in &shared.warnings {
                     debug!("Subscription '{}': {}", name, warning);
                 }
-                inputs.push((name.clone(), normalized.proxies.clone()));
+                // Identical subscription bodies share one Arc; only a body
+                // used twice needs a copy, a single source moves its nodes.
+                let proxies = std::sync::Arc::try_unwrap(shared)
+                    .map(|normalized| normalized.proxies)
+                    .unwrap_or_else(|shared| shared.proxies.clone());
+                inputs.push((name.clone(), proxies));
             }
             Err(error) => warn!(
                 "Enabled subscription '{}' could not be parsed and was skipped: {}",
@@ -105,7 +149,8 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
             ),
         }
     }
-    let pool = clashedge_core::node_pool::build_node_pool(&inputs);
+    drop(contents);
+    let pool = clashedge_core::node_pool::build_node_pool(inputs);
     if pool.merged > 0 {
         debug!(
             "Unified node pool: {} nodes ({} duplicate entries merged)",
@@ -116,53 +161,70 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
     let proxies = if pool.nodes.is_empty() {
         None
     } else {
-        Some(pool.proxies())
+        Some(pool.into_proxies())
     };
     // A host whose network has no IPv6 route cannot use IPv6 nameservers or
     // AAAA answers (routers often advertise IPv6 RA without working upstream).
     // Adapt the runtime copy only: the persisted user settings are untouched.
-    let mut effective_config = config.clone();
-    if clashedge_core::config::adapt_ipv6(
-        &mut effective_config,
-        clashedge_core::config::Ipv6Support {
-            available: crate::util::route_watch::ipv6_available(),
-        },
-    ) {
-        debug!("No IPv6 route on this host; IPv6 disabled in the runtime config");
-    }
+    // IPv6-capable hosts (the common case) reuse the config without cloning it.
+    let adapted_config = if crate::util::route_watch::ipv6_available() {
+        None
+    } else {
+        let mut cfg = config.clone();
+        if clashedge_core::config::adapt_ipv6(
+            &mut cfg,
+            clashedge_core::config::Ipv6Support { available: false },
+        ) {
+            debug!("No IPv6 route on this host; IPv6 disabled in the runtime config");
+            Some(cfg)
+        } else {
+            None
+        }
+    };
+    let effective_config = adapted_config.as_ref().unwrap_or(config);
     // Windows uses a named pipe for the controller; other platforms use the
     // loopback TCP `external-controller` from AppConfig and must not carry one.
     #[cfg(windows)]
     let pipe = controller_pipe_name(&effective_config.proxy.secret);
     #[cfg(not(windows))]
     let pipe = String::new();
-    let runtime = app_build_runtime_config_with_proxies(&effective_config, proxies, &pipe)
-        .map_err(|e| Error::Other(format!("build runtime config: {}", e)))?;
+    let rule_providers = crate::core::rule_sets::resolve(data_dir);
+    let runtime = clashedge_core::config::build_runtime_config_with_providers(
+        effective_config,
+        proxies,
+        &pipe,
+        &rule_providers.overrides,
+    )
+    .map_err(|e| Error::Other(format!("build runtime config: {}", e)))?;
     let yaml = serde_norway::to_string(&runtime)?;
     let hash = short_hash(yaml.as_bytes());
-    Ok((yaml, hash))
+    Ok(RuntimeConfigPlan {
+        yaml,
+        hash,
+        all_mrs: rule_providers.all_mrs,
+    })
 }
 
-pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf, String)> {
-    let (yaml, hash) = runtime_config_yaml(data_dir, config)?;
+pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf, String, bool)> {
+    let plan = runtime_config_plan(data_dir, config)?;
     let path = runtime_config_path(data_dir);
     if let Ok(existing) = std::fs::read_to_string(&path) {
         let existing_hash = short_hash(existing.as_bytes());
-        if existing_hash == hash {
+        if existing_hash == plan.hash {
             debug!(
                 "Runtime config unchanged (hash {}); skipping disk write",
-                hash
+                plan.hash
             );
-            return Ok((path, hash));
+            return Ok((path, plan.hash, plan.all_mrs));
         }
     }
-    crate::util::atomic::atomic_write(&path, yaml.as_bytes())?;
+    crate::util::atomic::atomic_write(&path, plan.yaml.as_bytes())?;
     info!(
         "Runtime config written to {} (hash {})",
         crate::util::paths::redact_path_for_log(&path),
-        hash
+        plan.hash
     );
-    Ok((path, hash))
+    Ok((path, plan.hash, plan.all_mrs))
 }
 
 // ---------------------------------------------------------------------------
@@ -421,7 +483,12 @@ pub struct Spawned {
     pub stdout_offset: u64,
 }
 
-pub fn spawn_mihomo(mihomo_path: &Path, data_dir: &Path, runtime_config: &Path) -> Result<Spawned> {
+pub fn spawn_mihomo(
+    mihomo_path: &Path,
+    data_dir: &Path,
+    runtime_config: &Path,
+    mrs_full: bool,
+) -> Result<Spawned> {
     crate::core::integrity::verify_core_binary(mihomo_path)?;
     let logs_dir = data_dir.join("logs");
     let _ = std::fs::create_dir_all(&logs_dir);
@@ -432,26 +499,78 @@ pub fn spawn_mihomo(mihomo_path: &Path, data_dir: &Path, runtime_config: &Path) 
     let mut cmd = Command::new(mihomo_path);
     cmd.arg("-d").arg(data_dir).arg("-f").arg(runtime_config);
     cmd.current_dir(data_dir);
+    // Child-only environment: the user's global environment is untouched.
+    cmd.env("GOGC", CORE_GOGC);
+    if mrs_full {
+        cmd.env("GOMEMLIMIT", CORE_GOMEMLIMIT_MRS);
+    }
     cmd.stdout(std::process::Stdio::from(stdout_file))
         .stderr(std::process::Stdio::from(stderr_file));
     #[cfg(target_os = "windows")]
     {
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    #[cfg(unix)]
+    {
+        // Own process group: signals (and cleanup) can target the core and
+        // anything it might have started without touching the app itself.
+        cmd.process_group(0);
+        #[cfg(target_os = "linux")]
+        {
+            // The kernel kills the core when ClashEdge dies without running
+            // exit handlers (crash, SIGKILL). Event driven, no watchdog.
+            // If the parent died between fork and prctl, the signal never
+            // fires, so verify the parent PID right after arming it.
+            let parent_pid = std::process::id() as libc::pid_t;
+            unsafe {
+                cmd.pre_exec(move || {
+                    if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    if libc::getppid() != parent_pid {
+                        libc::_exit(1);
+                    }
+                    Ok(())
+                });
+            }
+        }
+    }
+    // Create the job before the process exists so assignment happens as early
+    // as possible (a sandbox refusing the job still falls back gracefully).
+    prepare_core_job();
     let mut child = cmd.spawn().map_err(Error::from)?;
+    // Bind to the job before anything else: from here on an app crash kills
+    // the core without relying on the next launch's orphan reclaim.
+    assign_child_to_job(&mut child)?;
     if let Some(pid) = child.id() {
         record_session(data_dir, pid, mihomo_path);
     }
-    assign_child_to_job(&mut child).map_err(|e| {
-        let _ = child.start_kill();
-        Error::Other(format!(
-            "failed to bind mihomo to kill-on-close job object: {e}"
-        ))
-    })?;
     Ok(Spawned {
         child,
         stdout_offset,
     })
+}
+
+/// Run the short-lived `mihomo -v` probe under the same ownership as the
+/// managed core (Windows Job Object, Unix process group) so even transient
+/// Mihomo processes belong to ClashEdge and cannot outlive it.
+pub async fn probe_mihomo_version(mihomo_path: &Path) -> Result<std::process::Output> {
+    let mut cmd = Command::new(mihomo_path);
+    cmd.arg("-v");
+    cmd.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    #[cfg(unix)]
+    {
+        cmd.process_group(0);
+    }
+    prepare_core_job();
+    let mut child = cmd.spawn().map_err(Error::from)?;
+    assign_child_to_job(&mut child)?;
+    Ok(child.wait_with_output().await?)
 }
 
 pub fn read_log_since(data_dir: &Path, offset: u64) -> String {
@@ -604,6 +723,88 @@ mod tests {
             std::env::temp_dir().join(format!("clashedge-spawn-{}-{}", tag, std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn runtime_config_uses_mrs_providers_and_falls_back_per_set() {
+        let d = scratch("mrs-providers");
+        std::fs::create_dir_all(d.join("rules")).unwrap();
+        let mixed = "payload:\n  - \"DOMAIN-SUFFIX,example.com\"\n  - \"IP-CIDR,1.1.1.0/24\"\n";
+        for name in ["direct", "proxy", "ad"] {
+            std::fs::write(d.join("rules").join(format!("{name}.mrs")), b"mrs-bytes").unwrap();
+            std::fs::write(d.join("rules").join(format!("{name}.yaml")), mixed).unwrap();
+        }
+
+        let plan = runtime_config_plan(&d, &Config::default()).unwrap();
+        assert!(plan.all_mrs);
+        let value: serde_norway::Value = serde_norway::from_str(&plan.yaml).unwrap();
+        let providers = value
+            .get("rule-providers")
+            .and_then(|v| v.as_mapping())
+            .unwrap();
+        let direct = providers
+            .get("direct")
+            .and_then(|v| v.as_mapping())
+            .unwrap();
+        assert_eq!(
+            direct.get("behavior").and_then(|v| v.as_str()),
+            Some("domain")
+        );
+        assert_eq!(direct.get("format").and_then(|v| v.as_str()), Some("mrs"));
+        assert_eq!(
+            direct.get("path").and_then(|v| v.as_str()),
+            Some("./rules/direct.mrs")
+        );
+        let extra = providers
+            .get("direct-extra")
+            .and_then(|v| v.as_mapping())
+            .unwrap();
+        assert_eq!(
+            extra.get("path").and_then(|v| v.as_str()),
+            Some("./rules/direct-extra.yaml")
+        );
+        let rules: Vec<&str> = value
+            .get("rules")
+            .and_then(|v| v.as_sequence())
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        let pos = rules
+            .iter()
+            .position(|r| *r == "RULE-SET,direct,DIRECT")
+            .unwrap();
+        assert_eq!(rules[pos + 1], "RULE-SET,direct-extra,DIRECT");
+        assert!(rules.contains(&"RULE-SET,proxy-extra,扶梯出行"));
+
+        // Removing one MRS file drops complete coverage and keeps that set on
+        // the classical YAML provider without an extra provider.
+        std::fs::remove_file(d.join("rules").join("proxy.mrs")).unwrap();
+        let plan = runtime_config_plan(&d, &Config::default()).unwrap();
+        assert!(!plan.all_mrs);
+        let value: serde_norway::Value = serde_norway::from_str(&plan.yaml).unwrap();
+        let proxy = value
+            .get("rule-providers")
+            .and_then(|v| v.get("proxy"))
+            .and_then(|v| v.as_mapping())
+            .unwrap();
+        assert_eq!(
+            proxy.get("behavior").and_then(|v| v.as_str()),
+            Some("classical")
+        );
+        assert_eq!(
+            proxy.get("path").and_then(|v| v.as_str()),
+            Some("./rules/proxy.yaml")
+        );
+        let rules: Vec<&str> = value
+            .get("rules")
+            .and_then(|v| v.as_sequence())
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert!(!rules.iter().any(|r| r.starts_with("RULE-SET,proxy-extra,")));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

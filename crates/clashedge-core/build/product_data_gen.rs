@@ -124,6 +124,45 @@ pub fn generate_product_data(out_dir: &Path, product_json: &Path) -> io::Result<
     }
     out.push_str("];\n");
 
+    // Rule-set behavior: only `domain` sets can be shipped as Mihomo MRS.
+    let behaviors = doc
+        .get("rule_set_behaviors")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}: missing rule_set_behaviors object", product_json.display()),
+            )
+        })?;
+    out.push_str("pub const BUILTIN_RULE_SET_BEHAVIORS_SHARED: &[(&str, &str)] = &[");
+    for name in rule_sets {
+        let name = name.as_str().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}: rule_sets entries must be strings", product_json.display()),
+            )
+        })?;
+        let behavior = behaviors
+            .get(name)
+            .and_then(|v| v.as_str())
+            .filter(|b| *b == "domain" || *b == "classical")
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "{}: rule_set_behaviors.{name} must be 'domain' or 'classical'",
+                        product_json.display()
+                    ),
+                )
+            })?;
+        out.push_str(&format!(
+            "(\"{}\", \"{}\"), ",
+            escape_rust_string(name),
+            escape_rust_string(behavior)
+        ));
+    }
+    out.push_str("];\n");
+
     out.push_str("pub const RULES_CHAIN_TEMPLATES: &[&str] = &[");
     for tpl in chain {
         let tpl = tpl.as_str().ok_or_else(|| {

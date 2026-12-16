@@ -114,9 +114,12 @@ Windows shell 仅保留平台 I/O 薄封装：named pipe 名生成、原子落�
   （GLOBAL + 扶梯出行/人工智能/影音视听/人工优选/自动优选）与内置规则链，把订阅节点名
   强制注入叶子组；订阅自带的 proxy-groups/rules 一律不整组采用。
 
-内置规则集一律是本地 `type: file`（`Data/rules/*.yaml`）：刷新由 `geodata::rules` 的**签名清单
+内置规则集一律是本地 `type: file`：刷新由 `geodata::rules` 的**签名清单
 更新器**完成（minisign 验签 + 单调版本 + 路径/URL 白名单 + SHA256 + 内容校验 + 事务替换），
 不再让 mihomo 从 `main` 分支浮动拉取。GeoIP/GeoSite 写入 **Data 根目录**（mihomo 只读那里）。
+清单同时提供 `domain` 行为规则集的 MRS 文件时，运行时优先使用 `rules/<name>.mrs`；YAML 母版里的
+非域名规则（如 `IP-CIDR`）拆到 `rules/<name>-extra.yaml`（classical），紧随原规则同目标生效，匹配语义
+不变。任一文件缺失或校验失败则回退到 classical YAML。
 
 内置规则链（顺序固定）：
 `GEOSITE,private → RULE-SET,direct → RULE-SET,ad → GEOSITE,category-ads-all →
@@ -167,6 +170,14 @@ Other/Help/              # 附属文档
 本应用遗留的孤儿内核（映像路径校验 + 持句柄终止），再做端口预检。终止进程统一走
 `util::process::terminate_owned`（不使用 `taskkill`）。
 
+核心所有权：mihomo 只由 `core::spawn` 创建，同一时刻至多一个受管运行实例（含短命的 `-v` 版本探针）。
+Windows 上所有 Mihomo 进程被纳入应用级 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`，不设内存/CPU 上限），
+ClashEdge 异常退出时由内核回收；Unix 上核心运行在独立进程组，Linux 另设 `PR_SET_PDEATHSIG`，应用被强杀后核心
+随之退出。正常退出仍先恢复系统代理再停止核心。更新安装器、提权重启的新实例、桌面壳打开的文件夹窗口等
+外部/继任进程刻意不纳入核心 Job，以免应用退出时误杀。桌面核心默认 `GOGC=50`；当全部 `domain` 规则集均走 MRS 时再附加软限制
+`GOMEMLIMIT=48MiB`（此时活跃堆约 29 MB；classical YAML 下不设，避免低预算 GC 抖动）。移动端内嵌核心
+不注入这些参数。
+
 便携判定：`App/portable.dat` **或** `App/clash-edge-core.exe` 存在（改名/换盘符可自愈）。
 便携模式下 mihomo 固定解析 `<exe_dir>/App/clash-edge-core.exe`，无 %APPDATA% 静默回退。
 
@@ -188,10 +199,11 @@ push v* tag → Quality（fmt/clippy/test/audit/前端测试/build）
   `npm ci --ignore-scripts`），发布前用刚构建的客户端自带验签器（`--verify-signature`）验证签名。
 - 第三方资产（mihomo、wintun.dll、内置规则集、geodata）不进 Git：版本/URL/SHA256
   锁在 `scripts/assets.lock.json`，由 `crates/clashedge-tools` 的 `prepare-assets` 物化到 `build/assets/staging/`。
-  规则集与 geodata 由 `akaspyrean/external` 仓库发布（geodata 由其定时同步 Action
-  镜像 MetaCubeX/meta-rules-dat），构建期固定到具体 commit（commit-sha raw URL 永久不可变），
-  升级 = 改 lock 的 commit + 各文件 sha256 后提交，hash 由脚本逐字节校验，
-  绝不为未知二进制生成可信哈希。
+  规则集（含 MRS）、geodata 由 `akaspyrean/external` 的签名规则发布 tag
+  （`rules-vYYYY.MM.DD.N`）提供（geodata 由其定时同步 Action 镜像 MetaCubeX/meta-rules-dat），
+  lock 固定到具体 release tag 并记录每个文件的 SHA256，与签名清单同源；
+  新装包即含当前版本 YAML + MRS + geodata，首次启动无需再下载。升级 = 改 lock 的 tag
+  与各文件 sha256 后提交，hash 由脚本逐字节校验，绝不为未知二进制生成可信哈希。
 - **运行期**规则与 geodata 的自动更新统一走 external 的签名规则清单
   （`https://github.com/akaspyrean/external/releases/latest/download/rules-manifest.json`）：
   清单验签（minisign）后逐文件按 `rules-v{YYYY.MM.DD.N}` tag 下载 release 资产，

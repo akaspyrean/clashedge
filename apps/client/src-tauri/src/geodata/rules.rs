@@ -437,6 +437,26 @@ fn rel_to_filename(rel: &str) -> String {
     rel.replace('/', "__")
 }
 
+/// Runtime rule providers only load YAML masters and MRS files. A set's
+/// `.list` source is unused whenever the same set ships a YAML master or an
+/// MRS file, so skip downloading it; a set that only has `.list` is kept.
+fn runtime_rule_file_wanted(manifest: &RulesManifest, rel: &str) -> bool {
+    if !rel.ends_with(".list") {
+        return true;
+    }
+    let Some(name) = rel
+        .strip_prefix("rules/")
+        .and_then(|rest| rest.strip_suffix(".list"))
+        .filter(|name| !name.is_empty())
+    else {
+        return true;
+    };
+    let prefix = format!("rules/{name}.");
+    !manifest.files.keys().any(|other| {
+        other.starts_with(&prefix) && (other.ends_with(".yaml") || other.ends_with(".mrs"))
+    })
+}
+
 async fn plan_incremental_download(
     app: &tauri::AppHandle,
     data_dir: &Path,
@@ -454,7 +474,10 @@ async fn plan_incremental_download(
     let target_files: Vec<(&String, &FileMeta)> = manifest
         .files
         .iter()
-        .filter(|(rel, _)| rel.starts_with("rules/") || is_geodata(rel))
+        .filter(|(rel, _)| {
+            (rel.starts_with("rules/") && runtime_rule_file_wanted(manifest, rel))
+                || is_geodata(rel)
+        })
         .collect();
 
     for (rel, meta) in target_files {
@@ -926,6 +949,39 @@ mod tests {
         assert!(m.files.contains_key("rules/direct.mrs"));
         // sha256 "00"/"01" 长度不足 64 → 校验失败（预期）。
         assert!(validate_manifest(&m).is_err());
+    }
+
+    #[test]
+    fn list_sources_are_skipped_when_yaml_or_mrs_is_shipped() {
+        let meta = |digit: &str| FileMeta {
+            sha256: digit.repeat(64),
+            size: 1,
+        };
+        let mut files = HashMap::new();
+        for rel in [
+            "rules/direct.list",
+            "rules/direct.yaml",
+            "rules/direct.mrs",
+            "rules/legacy.list",
+            "GeoIP.dat",
+        ] {
+            files.insert(rel.to_string(), meta("0"));
+        }
+        let manifest = RulesManifest {
+            schema_version: 1,
+            version: "2026.12.16.1".to_string(),
+            generated_at: "2026-12-16T00:00:00Z".to_string(),
+            min_client_version: String::new(),
+            rule_sets: HashMap::new(),
+            files,
+        };
+        assert!(!runtime_rule_file_wanted(&manifest, "rules/direct.list"));
+        assert!(runtime_rule_file_wanted(&manifest, "rules/direct.yaml"));
+        assert!(runtime_rule_file_wanted(&manifest, "rules/direct.mrs"));
+        assert!(
+            runtime_rule_file_wanted(&manifest, "rules/legacy.list"),
+            "a list-only set must still be downloaded"
+        );
     }
 
     #[test]

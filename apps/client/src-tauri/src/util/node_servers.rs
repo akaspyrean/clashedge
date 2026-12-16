@@ -1,21 +1,25 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use serde_norway::Value;
 
-type Cached = (PathBuf, SystemTime, HashMap<String, String>);
+type Cached = (PathBuf, SystemTime, Arc<HashMap<String, String>>);
 
 static CACHE: Lazy<Mutex<Option<Cached>>> = Lazy::new(|| Mutex::new(None));
 
-pub fn load(path: &Path) -> HashMap<String, String> {
+/// Name → server for the current runtime config. The map is shared through
+/// an `Arc`: callers (tray refreshes, UI group reads) must not copy every
+/// node name on each call.
+pub fn load(path: &Path) -> Arc<HashMap<String, String>> {
     let Ok(meta) = std::fs::metadata(path) else {
-        return HashMap::new();
+        return Arc::new(HashMap::new());
     };
     let Ok(mtime) = meta.modified() else {
-        return HashMap::new();
+        return Arc::new(HashMap::new());
     };
 
     let mut guard = CACHE.lock();
@@ -26,9 +30,9 @@ pub fn load(path: &Path) -> HashMap<String, String> {
     }
 
     let Ok(text) = std::fs::read_to_string(path) else {
-        return HashMap::new();
+        return Arc::new(HashMap::new());
     };
-    let map = parse(&text);
+    let map = Arc::new(parse(&text));
     *guard = Some((path.to_path_buf(), mtime, map.clone()));
     map
 }

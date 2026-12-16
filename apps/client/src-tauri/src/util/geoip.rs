@@ -75,12 +75,16 @@ pub async fn country_code_for_server(
 ) -> Option<String> {
     let host = normalize_host(server)?;
 
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        return country_code_for_ip(db, ip);
-    }
-
+    // Cache IP literals too: most subscription servers are raw addresses and
+    // the tray/UI reads group regions repeatedly.
     if let Some(cached) = cached_country(&host) {
         return cached;
+    }
+
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        let code = country_code_for_ip(db, ip);
+        cache_country(host, code.clone());
+        return code;
     }
 
     let mut chosen = None;
