@@ -3,7 +3,7 @@
 //!
 //! 架构：
 //! - 后端：Rust (Tauri 2 + Tokio)
-//! - 前端：Vue 3 + TypeScript + Pinia + Element Plus
+//! - 前端：Vue 3 + TypeScript + Pinia + vue-i18n
 //! - 打包：dir target（便携包，无安装器）
 //! - Sidecar：clash-edge-core.exe（mihomo 内核）、wintun.dll
 //! - 便携模式：exe 同目录 App/ 存放程序文件，Data/ 存放用户数据
@@ -474,7 +474,6 @@ pub fn run() {
             crate::commands::proxy::test_proxy_latency,
             crate::commands::proxy::test_node_health,
             crate::commands::proxy::get_node_health,
-            crate::commands::proxy::get_node_probe_advice,
             crate::commands::proxy::get_proxy_groups,
             crate::commands::proxy::select_proxy_group,
             crate::commands::rules::get_rules,
@@ -496,9 +495,6 @@ pub fn run() {
             crate::commands::profiles::import_profile_from_url,
             crate::commands::profiles::update_profile_subscription,
             crate::commands::profiles::set_profile_user_agent,
-            crate::commands::profiles::export_profile,
-            crate::commands::tray::get_tray_menu_state,
-            crate::commands::tray::update_tray_menu,
             crate::commands::util::open_data_dir,
             crate::commands::util::open_logs_dir,
             crate::commands::util::get_app_version,
@@ -803,8 +799,8 @@ pub fn cli_main() {
 #[cfg(test)]
 mod architecture_guards {
     //! 架构约束守卫（docs/architecture.md）：command / tray 层不得直接
-    //! `config_manager.lock().set_config(..)` / `update_config_with(..)`——
-    //! 所有改状态的入口必须经 `AppController`（事务锁 + 降级守卫 + 回滚）。
+    //! `config_manager.lock().set_config(..)`——所有改状态的入口必须经
+    //! `AppController`（事务锁 + 降级守卫 + 回滚）。
     use std::path::Path;
 
     fn production_part(text: &str) -> &str {
@@ -824,7 +820,7 @@ mod architecture_guards {
                     if t.starts_with("//") {
                         continue;
                     }
-                    if line.contains(".set_config(") || line.contains(".update_config_with(") {
+                    if line.contains(".set_config(") {
                         offenders.push(format!("{}:{}: {}", path.display(), i + 1, t));
                     }
                 }

@@ -36,5 +36,5 @@ export const profilesApi = {
     invoke<void>("update_profile_subscription", { name }),
   setUserAgent: (name: string, userAgent?: string | null) =>
     invoke<void>("set_profile_user_agent", { name, userAgent }),
-  export: (name: string) => invoke<string>("export_profile", { name }),
+  export: (name: string) => invoke<string>("get_profile_content", { name }),
 };

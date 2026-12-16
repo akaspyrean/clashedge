@@ -1,4 +1,3 @@
-use clashedge_core::normalize::{append_prefixed, MAX_NODE_COUNT};
 use serde_norway::Value;
 use tauri::AppHandle;
 
@@ -16,133 +15,38 @@ pub async fn normalize_subscription(app: &AppHandle, body: &str) -> Result<Norma
         .map_err(|_| Error::Subscription("Subscription normalization timed out".to_string()))?
 }
 
-/// 应用内置分组名 / mihomo 保留策略名：节点不得与之同名，否则 mihomo 启动时
-/// 报重名或内置组引用错乱。
-/// 组名来自 shared/product.json（build.rs 生成），与 config::model 同源（D4-4）。
-pub const RESERVED_NODE_NAMES: &[&str] = &[
-    "DIRECT",
-    "REJECT",
-    "REJECT-DROP",
-    "PASS",
-    "COMPATIBLE",
-    "GLOBAL",
-    crate::config::model::product_data::GROUP_LADDER,
-    crate::config::model::product_data::GROUP_AI,
-    crate::config::model::product_data::GROUP_MEDIA,
-    crate::config::model::product_data::GROUP_MANUAL,
-    crate::config::model::product_data::GROUP_AUTO,
-    "美国优选",
-];
-
-fn finalize(proxies: Vec<Value>, warnings: Vec<String>) -> Result<NormalizedSubscription> {
-    clashedge_core::normalize::finalize(proxies, warnings, RESERVED_NODE_NAMES, MAX_NODE_COUNT)
-        .map_err(|e| Error::Subscription(e.to_string()))
-}
-
-fn try_uri_list(body: &str) -> Option<Result<NormalizedSubscription>> {
-    if !crate::util::uri_list::looks_like_uri_list(body) {
-        return None;
-    }
-    let parsed = crate::util::uri_list::parse(body);
-    if parsed.proxies.is_empty() {
-        return Some(Err(Error::Subscription(format!(
-            "订阅是分享链接列表，但没有可用节点：{}",
-            parsed.warnings.join("；")
-        ))));
-    }
-    Some(finalize(parsed.proxies, parsed.warnings))
-}
-
 async fn normalize_inner(app: &AppHandle, body: &str) -> Result<NormalizedSubscription> {
-    let value: Value = match serde_norway::from_str(body) {
-        Ok(v) => v,
-        Err(e) => {
-            if let Some(r) = try_uri_list(body) {
-                return r;
-            }
-            return Err(Error::Subscription(format!(
-                "Invalid subscription YAML: {}",
-                e
-            )));
-        }
-    };
-    let Some(map) = value.as_mapping() else {
-        if let Some(r) = try_uri_list(body) {
-            return r;
-        }
-        return Err(Error::Subscription(
-            "Subscription root must be a YAML mapping, or a Base64 / share-link (ss:// vmess:// vless:// trojan:// hysteria2:// tuic://) list"
-                .to_string(),
-        ));
-    };
-
-    let mut warnings: Vec<String> = Vec::new();
-    let mut proxies: Vec<Value> = Vec::new();
-
-    if let Some(seq) = map.get("proxies").and_then(|v| v.as_sequence()) {
-        proxies.extend(seq.iter().cloned());
-    }
-
-    if let Some(providers) = map.get("proxy-providers").and_then(|v| v.as_mapping()) {
-        validate_provider_count(providers.len())?;
-        let mut total_bytes: u64 = 0;
-        for (name_val, prov_val) in providers {
-            let name = name_val.as_str().unwrap_or("").to_string();
-            let Some(prov_map) = prov_val.as_mapping() else {
-                warnings.push(format!("provider '{}' is not a mapping; skipped", name));
-                continue;
-            };
-            let ptype = prov_map
-                .get("type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("compatible")
-                .to_ascii_lowercase();
-            match ptype.as_str() {
-                "http" | "compatible" => {
-                    match expand_http_provider(app, &name, prov_map, &mut total_bytes).await {
-                        Ok(nodes) => append_prefixed(&mut proxies, &name, nodes),
-                        Err(e) => warnings.push(format!(
-                            "http provider '{}' could not be expanded: {}",
-                            name, e
-                        )),
-                    }
-                }
-                "inline" => {
-                    let nodes = prov_map
-                        .get("proxies")
-                        .and_then(|v| v.as_sequence())
-                        .cloned()
-                        .unwrap_or_default();
-                    append_prefixed(&mut proxies, &name, nodes);
-                }
-                "file" => match expand_file_provider(app, &name, prov_map) {
-                    Ok(nodes) => append_prefixed(&mut proxies, &name, nodes),
-                    Err(e) => warnings.push(format!(
-                        "file provider '{}' could not be expanded: {}",
-                        name, e
+    let mut parts = clashedge_core::subscription_payload::split_payload(body)
+        .map_err(|error| Error::Subscription(error.to_string()))?;
+    let providers = std::mem::take(&mut parts.external_providers);
+    let mut total_bytes: u64 = 0;
+    let mut expanded: Vec<(String, Vec<Value>)> = Vec::new();
+    for provider in providers {
+        match provider.kind.as_str() {
+            "http" | "compatible" => {
+                match expand_http_provider(app, &provider.name, &provider.spec, &mut total_bytes)
+                    .await
+                {
+                    Ok(nodes) => expanded.push((provider.name, nodes)),
+                    Err(error) => parts.warnings.push(format!(
+                        "http provider '{}' could not be expanded: {}",
+                        provider.name, error
                     )),
-                },
-                other => warnings.push(format!(
-                    "provider '{}' has unsupported type '{}'; skipped",
-                    name, other
-                )),
+                }
             }
+            "file" => match expand_file_provider(app, &provider.name, &provider.spec) {
+                Ok(nodes) => expanded.push((provider.name, nodes)),
+                Err(error) => parts.warnings.push(format!(
+                    "file provider '{}' could not be expanded: {}",
+                    provider.name, error
+                )),
+            },
+            other => unreachable!("split_payload returned unexpected provider kind '{other}'"),
         }
     }
 
-    if proxies.is_empty() && map.contains_key("proxy-providers") && !warnings.is_empty() {
-        return Err(Error::Subscription(format!(
-            "订阅声明了 proxy-providers，但未能展开任何节点：{}",
-            warnings.join("；")
-        )));
-    }
-
-    finalize(proxies, warnings)
-}
-
-fn validate_provider_count(count: usize) -> Result<()> {
-    clashedge_core::normalize::validate_provider_count(count)
-        .map_err(|e| Error::Subscription(e.to_string()))
+    clashedge_core::subscription_payload::finish_payload(parts, expanded)
+        .map_err(|error| Error::Subscription(error.to_string()))
 }
 
 async fn expand_http_provider(
@@ -264,196 +168,16 @@ fn expand_file_provider(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clashedge_core::normalize::MAX_PROVIDER_COUNT;
-
-    #[test]
-    fn provider_fixture_inline_and_classification() {
-        let body = r#"
-proxies:
-  - name: Top1
-    type: ss
-    server: 1.1.1.1
-    port: 8388
-    cipher: aes-128-gcm
-    password: a
-proxy-providers:
-  inlineP:
-    type: inline
-    proxies:
-      - name: Inline1
-        type: ss
-        server: 2.2.2.2
-        port: 8388
-        cipher: aes-128-gcm
-        password: b
-  weird:
-    type: made-up
-    url: https://example.com/x.yaml
-  webP:
-    type: http
-    url: https://example.com/nodes.yaml
-"#;
-        let value: Value = serde_norway::from_str(body).unwrap();
-        let map = value.as_mapping().unwrap();
-
-        // 顶层 proxies 原样抽取
-        let top: Vec<Value> = map
-            .get("proxies")
-            .and_then(|v| v.as_sequence())
-            .cloned()
-            .unwrap_or_default();
-        assert_eq!(top.len(), 1);
-        assert_eq!(top[0].get("name").and_then(|v| v.as_str()), Some("Top1"));
-
-        // provider 数量：3 个（inlineP/weird/webP），合法
-        let providers = map
-            .get("proxy-providers")
-            .and_then(|v| v.as_mapping())
-            .unwrap();
-        assert!(validate_provider_count(providers.len()).is_ok());
-
-        // inline provider 内嵌节点可抽取，经 append_prefixed 加前缀
-        let inline_nodes = providers
-            .get(serde_norway::Value::String("inlineP".into()))
-            .and_then(|v| v.as_mapping())
-            .and_then(|m| m.get("proxies"))
-            .and_then(|v| v.as_sequence())
-            .cloned()
-            .unwrap_or_default();
-        assert_eq!(inline_nodes.len(), 1);
-        let mut out = Vec::new();
-        append_prefixed(&mut out, "inlineP", inline_nodes);
-        assert_eq!(
-            out[0].get("name").and_then(|v| v.as_str()),
-            Some("inlineP-Inline1")
-        );
-
-        // unsupported type 会被跳过、发出警告（不进入节点集）
-        let weird_type = providers
-            .get(serde_norway::Value::String("weird".into()))
-            .and_then(|v| v.as_mapping())
-            .and_then(|m| m.get("type"))
-            .and_then(|v| v.as_str())
-            .unwrap()
-            .to_ascii_lowercase();
-        assert_eq!(weird_type, "made-up");
-        assert!(
-            !matches!(
-                weird_type.as_str(),
-                "http" | "compatible" | "file" | "inline"
-            ),
-            "unsupported type should not be network/inline"
-        );
-    }
-
-    /// 订阅兼容性 fixtures：超过 32 个 provider 的恶意订阅被拒绝。
-    #[test]
-    fn provider_fixture_too_many_is_rejected() {
-        let mut body = String::from("proxy-providers:\n");
-        for i in 0..(MAX_PROVIDER_COUNT + 1) {
-            body.push_str(&format!(
-                "  p{}:\n    type: http\n    url: https://example.com/{}.yaml\n",
-                i, i
-            ));
-        }
-        let value: Value = serde_norway::from_str(&body).unwrap();
-        let providers = value
-            .as_mapping()
-            .unwrap()
-            .get("proxy-providers")
-            .unwrap()
-            .as_mapping()
-            .unwrap();
-        assert!(
-            validate_provider_count(providers.len()).is_err(),
-            "{} providers must be rejected (limit {})",
-            providers.len(),
-            MAX_PROVIDER_COUNT
-        );
-    }
-
-    /// 订阅兼容性 fixtures：数组根不是 mapping，也不是分享链接列表 → 仍被拒绝。
-    #[test]
-    fn non_mapping_root_is_rejected() {
-        let value: Value = serde_norway::from_str("- item1\n- item2\n").unwrap();
-        assert!(value.as_mapping().is_none(), "array root is not a mapping");
-        assert!(try_uri_list("- item1\n- item2\n").is_none());
-    }
-
-    /// B7：保留名节点被改名，重名保留首个，分享链接列表可直接归一化。
-    #[test]
-    fn finalize_renames_reserved_and_dedupes() {
-        let node = |n: &str| -> Value {
-            serde_norway::from_str(&format!(
-                "name: \"{}\"\ntype: ss\nserver: 1.1.1.1\nport: 8388\ncipher: aes-128-gcm\npassword: x\n",
-                n
-            ))
-            .unwrap()
-        };
-        let out = finalize(
-            vec![node("DIRECT"), node("人工优选"), node("ok"), node("ok")],
-            vec![],
-        )
-        .unwrap();
-        let names: Vec<&str> = out
-            .proxies
-            .iter()
-            .filter_map(|n| n.get("name").and_then(|v| v.as_str()))
-            .collect();
-        assert_eq!(names, vec!["DIRECT (node)", "人工优选 (node)", "ok"]);
-        assert_eq!(out.warnings.len(), 2);
-    }
-
-    #[test]
-    fn uri_list_body_normalizes_without_network() {
-        let r = try_uri_list("trojan://pw@a.example:443#A\ntrojan://pw@b.example:443#B\n")
-            .expect("recognized")
-            .expect("ok");
-        assert_eq!(r.proxies.len(), 2);
-        let bad = try_uri_list("ftp://x\nss://\n").map(|r| r.is_err());
-        assert_eq!(bad, Some(true));
-    }
 
     // ---- Golden files driven test (D4: shared fixtures) ----
 
-    /// 离线归一化：仅走不需要 AppHandle 的路径（顶层 proxies + inline provider + URI 列表）。
-    /// http / file / compatible provider 需要网络/AppHandle，离线测试跳过。
+    /// 离线归一化：直接走共享 core 的两阶段入口；外部 provider 需要网络/AppHandle，
+    /// 离线测试不展开。
     fn normalize_offline(body: &str) -> Result<NormalizedSubscription> {
-        if let Some(r) = try_uri_list(body) {
-            return r;
-        }
-        let value: Value = serde_norway::from_str(body)
-            .map_err(|e| Error::Subscription(format!("Invalid YAML: {}", e)))?;
-        let map = value.as_mapping().ok_or_else(|| {
-            Error::Subscription("Subscription root must be a YAML mapping".to_string())
-        })?;
-        let mut proxies: Vec<Value> = Vec::new();
-        if let Some(seq) = map.get("proxies").and_then(|v| v.as_sequence()) {
-            proxies.extend(seq.iter().cloned());
-        }
-        if let Some(providers) = map.get("proxy-providers").and_then(|v| v.as_mapping()) {
-            for (name_val, prov_val) in providers {
-                let name = name_val.as_str().unwrap_or("");
-                let Some(prov_map) = prov_val.as_mapping() else {
-                    continue;
-                };
-                let ptype = prov_map
-                    .get("type")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("compatible")
-                    .to_ascii_lowercase();
-                if ptype == "inline" {
-                    let nodes = prov_map
-                        .get("proxies")
-                        .and_then(|v| v.as_sequence())
-                        .cloned()
-                        .unwrap_or_default();
-                    append_prefixed(&mut proxies, name, nodes);
-                }
-                // http / compatible / file 需要网络/ AppHandle，离线跳过
-            }
-        }
-        finalize(proxies, Vec::new())
+        let parts = clashedge_core::subscription_payload::split_payload(body)
+            .map_err(|error| Error::Subscription(error.to_string()))?;
+        clashedge_core::subscription_payload::finish_payload(parts, Vec::new())
+            .map_err(|error| Error::Subscription(error.to_string()))
     }
 
     #[test]

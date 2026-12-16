@@ -106,10 +106,14 @@ fn package(
     fs::copy(&wintun, out.join("Data/wintun.dll"))?;
 
     let staged_rules = assets.join("rules");
-    if staged_rules.is_dir() {
-        copy_dir(&staged_rules, &out.join("App/DefaultData/rules"))?;
-        copy_dir(&staged_rules, &out.join("Data/rules"))?;
+    if !staged_rules.is_dir() {
+        bail!(
+            "Missing staged rules: {} - run prepare-assets first (the packaging template no longer carries rule copies)",
+            staged_rules.display()
+        );
     }
+    copy_dir(&staged_rules, &out.join("App/DefaultData/rules"))?;
+    copy_dir(&staged_rules, &out.join("Data/rules"))?;
     for name in ["GeoIP.dat", "GeoSite.dat", "Country.mmdb"] {
         let source = assets.join("geodata").join(name);
         fs::copy(&source, out.join("App/DefaultData").join(name))

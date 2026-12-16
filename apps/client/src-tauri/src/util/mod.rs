@@ -4,6 +4,7 @@ pub mod elevation;
 pub mod error;
 pub mod fetch;
 pub mod geoip;
+pub mod hash;
 pub mod job;
 pub mod logging;
 pub mod node_servers;
@@ -15,6 +16,5 @@ pub mod region;
 pub mod route_watch;
 pub mod temp;
 pub mod update_status;
-pub use clashedge_core::uri_list;
 
 pub use error::Error;

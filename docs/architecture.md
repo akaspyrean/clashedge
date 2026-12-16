@@ -24,18 +24,17 @@ ClashEdge ≠ Mihomo fork、≠ Sub-Store、≠ 规则编辑 IDE、≠ 云同步
 ```text
 scripts/assets.lock.json # 第三方资产（内核/驱动/规则集）的版本/URL/SHA256 锁定
 Cargo.toml              # Cargo workspace（default-members 仅 clashedge-core）
-.cargo/config.toml      # target-dir 保持历史打包路径；ts-rs 合同导出目录
+.cargo/config.toml      # target-dir 保持历史打包路径
 apps/
   client/               # 共享客户端：Tauri 2 Rust 后端（Windows / Android / iOS）
                         #   Vue 3 前端在 shared/ui/
 crates/
-  clashedge-core/            # 平台无关业务核：订阅解码 / 节点归一化 / 运行时配置合成 /
-                             #   语义归一 / 契约与平台能力 trait
-  clashedge-ffi/             # Android JNI 桥接（订阅解析 + 运行时配置）
-  clashedge-launcher/        # Windows 便携启动器与故障恢复
-  clashedge-tools/           # 发布与工程工具（资产准备 / 清单生成）
-  clashedge-bench/           # 确定性基准测试
-  tauri-plugin-vpn/          # Android / iOS VPN 桥接插件
+  clashedge-core/       # 平台无关业务核：订阅解码 / 节点归一化 / 校验 /
+                        #   配置模型 / 运行时配置合成（build_runtime_config）
+  clashedge-launcher/   # Windows 便携启动器与故障恢复
+  clashedge-tools/      # 发布与工程工具（资产准备 / 清单生成）
+  clashedge-bench/      # 确定性基准测试
+  tauri-plugin-vpn/     # Android / iOS VPN 桥接插件
 shared/product.json       # 产品单一来源：组名 / 内置规则集 / 规则链（构建期生成两端常量）
 packaging/windows/      # 便携包模板（DefaultData、Other/Help）
 scripts/
@@ -47,12 +46,12 @@ build/assets/           # prepare-assets 的缓存与 staging（gitignored）
 ## 分层与依赖规则
 
 ```text
-clashedge-core（契约 / 业务逻辑 / 能力 trait，无平台依赖）
+clashedge-core（纯业务逻辑：订阅 / 归一化 / 校验 / 配置合成，无平台依赖）
         ↑
 平台壳层 apps/client（Tauri + shared/ui；Android/iOS 复用同一工程）
 ```
 
-守卫测试强制 clashedge-core 不依赖 tauri/tokio/windows/jni/reqwest；
+core 不依赖 tauri/tokio/windows/jni/reqwest；路径依赖保证壳层只依赖一个共享业务核。
 平台壳层只做 I/O、权限与生命周期，禁止复制业务规则。
 
 ## 共享业务核（crates/clashedge-core）
@@ -65,26 +64,19 @@ clashedge-core（契约 / 业务逻辑 / 能力 trait，无平台依赖）
   `-user-agent` 头部的解析、净化与写回。
 
 边界规则：core 只做确定性纯逻辑，网络、文件、权限、生命周期留在壳层。这样同一份
-订阅在便携导出、Windows 导入与未来移动端之间字节兼容，安全净化规则也只修一处。
-Windows 直接依赖该核；Android 通过 clashedge-ffi 的 JNI 桥接复用订阅解析与运行时
-配置生成，移动端 VPN 由 Kotlin VpnService / iOS PacketTunnel 配合 Rust 插件驱动；
-真机验证仍待完成。
+订阅在便携导出、Windows 导入与移动端之间字节兼容，安全净化规则也只修一处。
+apps/client（桌面与移动端 Tauri 工程）通过 path 依赖消费该核；Android 的 VPN 接入由
+Kotlin VpnService、iOS 由 Network Extension 负责，真机验证仍未完成。
 
-## 统一业务应用层（crates/clashedge-core/src）
+## 运行时配置合成（clashedge-core::config）
 
-运行时配置合成、语义归一与平台能力 trait 已统一在 `clashedge-core`（单一业务核，
-禁止各平台复制）：
+运行时配置合成与语义归一位于共享业务核（单一实现，禁止各平台复制）：
 
-- `config::build_runtime_config`（`src/config/runtime_config.rs`）：AppConfig + 激活
-  Profile → 只含 mihomo 顶层合法键的运行时配置；订阅严格白名单（仅 `proxies`）、
-  内置组骨架注入、零节点兜底、人工兜底故障切换组；序列化 / 解析失败以
-  `contracts::error::ApplicationError` 上抛，不静默；
-- `config::merge_rules`（同上）：运行时语义校验与归一（proxy mode / find-process-mode /
-  tun.stack / geodata-mode / 激活 Profile 兜底）；
-- `capabilities`（`src/capabilities.rs`）：八个平台能力 trait（ConfigurationStore /
-  ProfileStore / MihomoRuntime / NetworkAccess / NetworkChangeMonitor /
-  ApplicationEventSink / NotificationService / PlatformPaths），不支持必须返回
-  `UnsupportedPlatform`，禁止伪造成功。
+- `config::build_runtime_config`：AppConfig + 激活 Profile → 只含 mihomo 顶层合法键的
+  运行时配置；订阅严格白名单（仅 `proxies`）、内置组骨架注入、零节点兜底、
+  人工兜底故障切换组；序列化 / 解析失败以结构化 `ApplicationError` 上抛，不静默；
+- `config::merge_rules`：运行时语义校验与归一（proxy mode / find-process-mode /
+  tun.stack / geodata-mode / 激活 Profile 兜底）。
 
 Windows shell 仅保留平台 I/O 薄封装：named pipe 名生成、原子落盘、SHA256 哈希、
 进程生命周期与注册表副作用。
@@ -97,7 +89,7 @@ Windows shell 仅保留平台 I/O 薄封装：named pipe 名生成、原子落�
 
 ## Windows 端
 
-前端 Vue 3（位于 `shared/ui/`）+ Pinia + Router + vue-i18n + Element Plus；后端 Rust + Tokio + Tauri 2。
+前端 Vue 3（位于 `shared/ui/`）+ Pinia + Router + vue-i18n；后端 Rust + Tokio + Tauri 2。
 依赖刻意克制：不重写 UI 组件库、不引入微前端、不加跨平台运行时。
 
 ### 核心不变量
@@ -155,8 +147,9 @@ src-tauri/src/
   tray/             # 托盘图标与菜单（随系统代理状态变色）
   update/           # 更新检查、清单验签、暂存（含已验签清单）、--verify-staged/--verify-signature CLI
   util/             # fetch/（受限 HTTP 客户端：guards=SSRF 防护（感知 TUN+fake-ip）、client=下载机制）、
-                    # paths（便携检测）、atomic、autostart、elevation、normalizer、
-                    # process（持句柄终止/端口占用者）、temp（RAII 临时文件）、uri_list（分享链接/Base64 订阅）
+                    # paths（便携检测）、atomic、autostart、elevation、hash、
+                    # normalizer（仅 provider I/O，解析在 core）、process（持句柄终止/端口占用者）、
+                    # temp（RAII 临时文件）
   i18n/             # 后端文案加载
 ```
 

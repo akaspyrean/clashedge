@@ -2,16 +2,14 @@
 
 use std::time::Instant;
 
-use clashedge_core::config::merge_rules;
+use clashedge_core::config::{build_runtime_config_with_proxies, merge_rules};
 use clashedge_core::contracts::configuration::ApplicationConfig;
-use clashedge_core::normalize::{finalize, MAX_NODE_COUNT};
 use clashedge_core::subscription::{
     extract_subscribe_url, extract_subscribe_user_agent, extract_subscription_etag,
     strip_subscribe_header,
 };
-use clashedge_core::uri_list::parse as parse_uri_list;
+use clashedge_core::subscription_payload::parse_payload;
 use serde::Serialize;
-use serde_json::Value;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Sample {
@@ -41,11 +39,11 @@ pub struct Benchmark {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PipelineStage {
-    pub uri_parse_us: u64,
     pub header_strip_us: u64,
     pub header_extract_us: u64,
-    pub normalize_us: u64,
+    pub payload_parse_us: u64,
     pub merge_rules_us: u64,
+    pub build_runtime_us: u64,
     pub serialize_us: u64,
     pub total_us: u64,
 }
@@ -113,13 +111,9 @@ where
     }
 }
 
-pub fn run_pipeline_once(input: &str, reserved_names: &[&str]) -> PipelineReport {
+pub fn run_pipeline_once(input: &str) -> PipelineReport {
     let input_bytes = input.len();
     let input_lines = input.lines().count();
-
-    let t0 = Instant::now();
-    let parsed = parse_uri_list(input);
-    let uri_parse_us = t0.elapsed().as_micros() as u64;
 
     let t0 = Instant::now();
     let stripped = strip_subscribe_header(input);
@@ -132,79 +126,58 @@ pub fn run_pipeline_once(input: &str, reserved_names: &[&str]) -> PipelineReport
     let header_extract_us = t0.elapsed().as_micros() as u64;
 
     let t0 = Instant::now();
-    let normalized = finalize(
-        parsed.proxies.clone(),
-        parsed.warnings.clone(),
-        reserved_names,
-        MAX_NODE_COUNT,
-    )
-    .expect("fixture 节点数应在上限内");
-    let normalize_us = t0.elapsed().as_micros() as u64;
+    let parsed = parse_payload(&stripped);
+    let payload_parse_us = t0.elapsed().as_micros() as u64;
+
+    let proxies = parsed
+        .as_ref()
+        .map(|normalized| normalized.proxies.clone())
+        .unwrap_or_default();
+    let final_nodes = proxies.len();
 
     let t0 = Instant::now();
     let app = merge_rules(ApplicationConfig::default());
     let merge_rules_us = t0.elapsed().as_micros() as u64;
 
     let t0 = Instant::now();
-    let mut runtime = serde_json::to_value(&app).unwrap_or(Value::Null);
-    if let Some(obj) = runtime.as_object_mut() {
-        obj.insert(
-            "proxies".to_string(),
-            serde_json::to_value(&normalized.proxies).unwrap_or(Value::Array(Vec::new())),
-        );
-    }
+    let runtime = build_runtime_config_with_proxies(&app, Some(proxies), "")
+        .unwrap_or(serde_norway::Value::Null);
+    let build_runtime_us = t0.elapsed().as_micros() as u64;
 
-    let output_bytes = serde_json::to_vec(&runtime).unwrap_or_default().len();
-
+    let t0 = Instant::now();
+    let output_bytes = serde_norway::to_string(&runtime)
+        .map(|text| text.len())
+        .unwrap_or(0);
     let serialize_us = t0.elapsed().as_micros() as u64;
 
     PipelineReport {
         input_bytes,
-
         input_lines,
-
-        parsed_nodes: parsed.proxies.len(),
-
-        final_nodes: normalized.proxies.len(),
-
+        parsed_nodes: final_nodes,
+        final_nodes,
         output_bytes,
-
         stages_us: PipelineStage {
-            uri_parse_us,
-
             header_strip_us,
-
             header_extract_us,
-
-            normalize_us,
-
+            payload_parse_us,
             merge_rules_us,
-
+            build_runtime_us,
             serialize_us,
-
-            total_us: uri_parse_us
-                + header_strip_us
+            total_us: header_strip_us
                 + header_extract_us
-                + normalize_us
+                + payload_parse_us
                 + merge_rules_us
+                + build_runtime_us
                 + serialize_us,
         },
     }
 }
 
-pub fn measure_pipeline(
-    input: &str,
-
-    reserved_names: &[&str],
-
-    warmup: usize,
-
-    runs: usize,
-) -> (Benchmark, PipelineReport) {
-    let single = run_pipeline_once(input, reserved_names);
+pub fn measure_pipeline(input: &str, warmup: usize, runs: usize) -> (Benchmark, PipelineReport) {
+    let single = run_pipeline_once(input);
 
     let bench = benchmark("subscription_pipeline", warmup, runs, || {
-        let _ = run_pipeline_once(input, reserved_names);
+        let _ = run_pipeline_once(input);
     });
 
     (bench, single)
@@ -244,7 +217,7 @@ mod tests {
     #[test]
 
     fn pipeline_dedupes_and_reports_counts() {
-        let (_b, report) = measure_pipeline(FIXTURE, &["GLOBAL", "DIRECT"], 1, 3);
+        let (_b, report) = measure_pipeline(FIXTURE, 1, 3);
 
         assert_eq!(report.parsed_nodes, 2);
 
@@ -258,15 +231,11 @@ mod tests {
     #[test]
 
     fn reserved_names_are_renamed_without_collision() {
-        let (_b, report) = measure_pipeline(
-            "ss://YWVzLTI1Ni1nY206cA==@1.1.1.1:8388#GLOBAL\n",
-            &["GLOBAL", "DIRECT"],
-            1,
-            1,
-        );
+        let (_b, report) =
+            measure_pipeline("ss://YWVzLTI1Ni1nY206cA==@1.1.1.1:8388#GLOBAL\n", 1, 1);
 
         assert_eq!(report.final_nodes, 1);
 
-        assert!(report.stages_us.normalize_us > 0);
+        assert!(report.stages_us.payload_parse_us > 0);
     }
 }

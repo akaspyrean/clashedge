@@ -49,17 +49,10 @@ pub(crate) fn validate_tun_permission(enable: bool) -> Result<()> {
     Ok(())
 }
 
-const PORT_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
-
 pub(crate) async fn port_alive(port: u16) -> bool {
-    matches!(
-        tokio::time::timeout(
-            PORT_PROBE_TIMEOUT,
-            tokio::net::TcpStream::connect(("127.0.0.1", port))
-        )
-        .await,
-        Ok(Ok(_))
-    )
+    crate::core::health::probe_tcp(("127.0.0.1", port), crate::core::health::PORT_PROBE_TIMEOUT)
+        .await
+        .is_ok()
 }
 
 pub(crate) fn sync_doh_endpoints(app: &AppHandle) {

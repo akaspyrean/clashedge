@@ -504,8 +504,13 @@ impl AutoRestartChecker {
         }
         let mixed_port = self.config.read().general.mixed_port;
         let proxy_addr = format!("127.0.0.1:{}", mixed_port);
-        match tokio::net::TcpStream::connect(&proxy_addr).await {
-            Ok(_) => Ok(()),
+        match crate::core::health::probe_tcp(
+            proxy_addr.as_str(),
+            crate::core::health::PORT_PROBE_TIMEOUT,
+        )
+        .await
+        {
+            Ok(()) => Ok(()),
             Err(e) => Err(Error::Other(format!(
                 "mihomo ready but mixed-port {} not listening: {}",
                 mixed_port, e

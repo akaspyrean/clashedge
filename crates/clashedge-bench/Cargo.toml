@@ -22,3 +22,4 @@ base64 = { workspace = true }
 clashedge-core = { path = "../clashedge-core", version = "0.1.0" }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+serde_norway.workspace = true

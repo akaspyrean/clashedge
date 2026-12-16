@@ -30,10 +30,6 @@ name = "make-update-manifest"
 path = "src/bin/make-update-manifest.rs"
 
 [[bin]]
-name = "make-rules-manifest"
-path = "src/bin/make-rules-manifest.rs"
-
-[[bin]]
 name = "release-helper"
 path = "src/bin/release-helper.rs"
 

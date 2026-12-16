@@ -274,18 +274,21 @@ pub fn validate_profile_strict(text: &str) -> Result<(), ValidationError> {
     Ok(())
 }
 
+/// Node names that would collide with mihomo built-ins or ClashEdge's own
+/// policy groups. The group names come from `shared/product.json` through the
+/// generated `product_data` module: never duplicate those literals here.
 pub const RESERVED_NODE_NAMES: &[&str] = &[
     "DIRECT",
     "REJECT",
     "REJECT-DROP",
     "PASS",
     "COMPATIBLE",
-    "GLOBAL",
-    "扶梯出行",
-    "人工智能",
-    "影音视听",
-    "人工优选",
-    "自动优选",
+    crate::contracts::configuration::product_data::GROUP_GLOBAL,
+    crate::contracts::configuration::product_data::GROUP_LADDER,
+    crate::contracts::configuration::product_data::GROUP_AI,
+    crate::contracts::configuration::product_data::GROUP_MEDIA,
+    crate::contracts::configuration::product_data::GROUP_MANUAL,
+    crate::contracts::configuration::product_data::GROUP_AUTO,
     "美国优选",
 ];
 

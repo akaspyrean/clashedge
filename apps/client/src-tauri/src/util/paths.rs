@@ -307,61 +307,12 @@ pub fn open_in_explorer<P: AsRef<Path>>(path: P) -> Result<()> {
     Ok(())
 }
 
-/// 校验并净化 Profile 名称：拒绝空、`.`/`..`、路径分隔符、盘符、
-/// Windows 非法字符、控制符与保留名。所有 profile 命令的
-/// `profiles/<name>.yaml` 路径构造都必须先过此校验（防路径穿越）。
+/// 校验并净化 Profile 名称：规则由共享业务核统一定义（跨 Windows / Android /
+/// iOS 与备份格式一致）。所有 profile 命令的 `profiles/<name>.yaml`
+/// 路径构造都必须先过此校验（防路径穿越）。
 pub fn sanitize_profile_name(name: &str) -> Result<String> {
-    use crate::util::error::Error;
-
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        return Err(Error::InvalidArgument(
-            "Profile name cannot be empty".to_string(),
-        ));
-    }
-    if trimmed == "." || trimmed == ".." {
-        return Err(Error::InvalidArgument("Invalid profile name".to_string()));
-    }
-    if trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains(':') {
-        return Err(Error::InvalidArgument(
-            "Profile name cannot contain path separators".to_string(),
-        ));
-    }
-    for c in ['<', '>', '"', '|', '?', '*'] {
-        if trimmed.contains(c) {
-            return Err(Error::InvalidArgument(format!(
-                "Profile name cannot contain '{}'",
-                c
-            )));
-        }
-    }
-    if trimmed.chars().any(|c| c.is_control()) {
-        return Err(Error::InvalidArgument(
-            "Profile name cannot contain control characters".to_string(),
-        ));
-    }
-    // Windows 会在创建文件时剥离尾点（"foo." 与 "foo" 指向同一文件），
-    // 拒绝这类名称避免与既有 Profile 碰撞/覆盖。
-    // （尾空格已被上方 trim 规范化，无碰撞面。）
-    if trimmed.ends_with('.') {
-        return Err(Error::InvalidArgument(
-            "Profile name cannot end with '.'".to_string(),
-        ));
-    }
-    // Windows 保留名（大小写不敏感；CON, PRN, AUX, NUL, COM1-9, LPT1-9）
-    let upper = trimmed.to_uppercase();
-    let base = upper.split('.').next().unwrap_or("");
-    const RESERVED: &[&str] = &[
-        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-    ];
-    if RESERVED.contains(&base) {
-        return Err(Error::InvalidArgument(format!(
-            "'{}' is a reserved Windows name",
-            trimmed
-        )));
-    }
-    Ok(trimmed.to_string())
+    clashedge_core::profile_name::sanitize_profile_name(name)
+        .map_err(|error| crate::util::error::Error::InvalidArgument(error.to_string()))
 }
 
 #[cfg(test)]

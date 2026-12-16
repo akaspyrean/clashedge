@@ -189,7 +189,7 @@ impl CoreManager {
     }
 
     pub fn runtime_config_path(&self) -> PathBuf {
-        self.data_dir.join("runtime-config.yaml")
+        crate::core::spawn::runtime_config_path(&self.data_dir)
     }
 
     /// 获取版本信息：运行中优先 REST `/version`（缓存），否则 `mihomo -v` 兜底
@@ -467,14 +467,6 @@ impl CoreManager {
 
     pub fn best_node_for_network(&self, network: &str, available: &[String]) -> Option<String> {
         self.node_health.best_node_for_network(network, available)
-    }
-
-    pub fn get_node_probe_advice(
-        &self,
-        node: String,
-        candidates: Vec<String>,
-    ) -> crate::core::node_health::ProbeAdvice {
-        self.node_health.advice(&node, &candidates)
     }
 
     pub async fn get_connections(&self) -> Result<serde_json::Value> {

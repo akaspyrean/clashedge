@@ -31,6 +31,10 @@ use clashedge_core::config::build_runtime_config_with_proxies as app_build_runti
 /// 单个 mihomo 日志文件的轮转阈值
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
+fn short_hash(bytes: &[u8]) -> String {
+    crate::util::hash::hex_encode(&Sha256::digest(bytes)[..8])
+}
+
 pub fn runtime_config_path(data_dir: &Path) -> PathBuf {
     data_dir.join("runtime-config.yaml")
 }
@@ -135,12 +139,7 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
     let runtime = app_build_runtime_config_with_proxies(&effective_config, proxies, &pipe)
         .map_err(|e| Error::Other(format!("build runtime config: {}", e)))?;
     let yaml = serde_norway::to_string(&runtime)?;
-    let digest = Sha256::digest(yaml.as_bytes());
-    let hash: String = digest
-        .iter()
-        .take(8)
-        .map(|b| format!("{:02x}", b))
-        .collect();
+    let hash = short_hash(yaml.as_bytes());
     Ok((yaml, hash))
 }
 
@@ -148,12 +147,7 @@ pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf
     let (yaml, hash) = runtime_config_yaml(data_dir, config)?;
     let path = runtime_config_path(data_dir);
     if let Ok(existing) = std::fs::read_to_string(&path) {
-        let existing_digest = Sha256::digest(existing.as_bytes());
-        let existing_hash: String = existing_digest
-            .iter()
-            .take(8)
-            .map(|b| format!("{:02x}", b))
-            .collect();
+        let existing_hash = short_hash(existing.as_bytes());
         if existing_hash == hash {
             debug!(
                 "Runtime config unchanged (hash {}); skipping disk write",

@@ -1,5 +1,5 @@
 fn main() {
-    tauri_plugin::Builder::new(&["start_vpn", "stop_vpn", "vpn_status"])
+    tauri_plugin::Builder::new(&[])
         .android_path("android")
         .ios_path("ios")
         .build();

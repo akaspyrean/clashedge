@@ -3,7 +3,7 @@
   // 安全说明：前端不直连任何外部 HTTP/WebSocket；订阅和 geodata 均由后端
   // reqwest 拉取，日志走 Tauri 事件通道，前端仅通过 invoke 调用后端命令。
   // CSP 的 connect-src 只保留 'self'；object/frame 禁止，style-src 因
-  // Element Plus 运行时样式保留 'unsafe-inline'。
+  // 运行时注入的样式保留 'unsafe-inline'。
   "productName": "ClashEdge",
   "identifier": "com.clashedge.portable",
   "build": {

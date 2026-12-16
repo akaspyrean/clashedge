@@ -6,7 +6,6 @@ pub const VERSION: u32 = 1;
 pub const MAX_BACKUP_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_PROFILES: usize = 200;
 pub const MAX_PROFILE_BYTES: usize = 10 * 1024 * 1024;
-pub const MAX_PROFILE_NAME_CHARS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackupProfile {
@@ -93,18 +92,6 @@ impl std::fmt::Display for BackupError {
 
 impl std::error::Error for BackupError {}
 
-pub fn is_safe_profile_name(name: &str) -> bool {
-    let trimmed = name.trim();
-    !trimmed.is_empty()
-        && trimmed == name
-        && trimmed == trimmed.trim_matches('.')
-        && !trimmed.starts_with('.')
-        && trimmed.chars().count() <= MAX_PROFILE_NAME_CHARS
-        && !trimmed.chars().any(|c| {
-            c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-        })
-}
-
 fn validate(backup: &Backup) -> Result<(), BackupError> {
     if backup.format != FORMAT {
         return Err(BackupError::WrongFormat(backup.format.clone()));
@@ -118,7 +105,7 @@ fn validate(backup: &Backup) -> Result<(), BackupError> {
     let mut names = std::collections::HashSet::new();
     let mut total = 0usize;
     for profile in &backup.profiles {
-        if !is_safe_profile_name(&profile.name) {
+        if crate::profile_name::validate_canonical_profile_name(&profile.name).is_err() {
             return Err(BackupError::InvalidProfileName(profile.name.clone()));
         }
         if !names.insert(profile.name.trim()) {
@@ -263,12 +250,20 @@ mod tests {
     }
 
     #[test]
-    fn profile_name_rules_allow_real_names_but_not_paths() {
+    fn profile_names_use_the_shared_cross_platform_rules() {
         for name in ["Sub A", "香港节点", "my-sub_1", "A (2)"] {
-            assert!(is_safe_profile_name(name), "{name}");
+            assert!(
+                crate::profile_name::validate_canonical_profile_name(name).is_ok(),
+                "{name}"
+            );
         }
-        for name in ["", " ", ".", "..", ".hidden", "a/b", "a\\b", "a:b", "x\n"] {
-            assert!(!is_safe_profile_name(name), "{name:?}");
+        for name in [
+            "", " ", ".", "..", ".hidden", "a/b", "a\\b", "a:b", "x\n", "CON", "foo.",
+        ] {
+            assert!(
+                crate::profile_name::validate_canonical_profile_name(name).is_err(),
+                "{name:?}"
+            );
         }
     }
 }

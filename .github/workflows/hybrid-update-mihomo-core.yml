@@ -2,7 +2,7 @@ name: Hybrid · Update Mihomo Core
 
 # One upstream-version resolution, two consumers:
 #   - desktop pin (assets.lock.json) staleness -> open an issue for review;
-#   - Android AAR pin (.github/workflows/hybrid-build-mihomo-aar.yml) -> pin + rebuild.
+#   - Android AAR pin (packaging/android/mihomo-wrapper/go.mod) -> pin + rebuild.
 # Both used to fetch "latest mihomo" independently; the duplicated resolution
 # now lives in a single `resolve` job. A commit that pins a new AAR uses
 # [skip ci] so it cannot retrigger this workflow in a loop.
@@ -44,7 +44,7 @@ jobs:
         run: |
           set -euo pipefail
           desktop=$(jq -r '.assets[] | select(.name=="mihomo") | .version' scripts/assets.lock.json)
-          android=$(sed -n 's/^ *default: "\(v[0-9][0-9.]*\)".*/\1/p' .github/workflows/hybrid-build-mihomo-aar.yml | head -1)
+          android="v$(sed -n 's|.*github.com/metacubex/mihomo v\(.*\)|\1|p' packaging/android/mihomo-wrapper/go.mod | head -1)"
           latest=$(gh api repos/MetaCubeX/mihomo/releases/latest --jq .tag_name | sed 's/^v//')
           if [ -z "$desktop" ] || [ -z "$android" ] || [ -z "$latest" ]; then
             echo "cannot resolve a pinned or latest version"; exit 1
@@ -57,7 +57,7 @@ jobs:
             behind=999
           fi
 
-          # Android AAR version is pinned with a leading v in the reusable workflow.
+          # go.mod stores the version without the leading v; $android is normalized to vX.Y.Z.
           if [ "v$latest" = "$android" ] && [ "${{ inputs.force }}" != "true" ]; then
             update_needed=false
             new_version=""
@@ -106,6 +106,9 @@ jobs:
         run: |
           set -euo pipefail
           sed -i "s|default: \"${{ needs.resolve.outputs.android_pinned }}\"|default: \"${{ needs.resolve.outputs.new_version }}\"|" .github/workflows/hybrid-build-mihomo-aar.yml
+          for file in packaging/android/mihomo-wrapper/go.mod packaging/ios/mihomo-wrapper/go.mod; do
+            sed -i "s|github.com/metacubex/mihomo ${{ needs.resolve.outputs.android_pinned }}|github.com/metacubex/mihomo ${{ needs.resolve.outputs.new_version }}|" "$file"
+          done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if git diff --quiet; then echo "nothing to commit"; exit 0; fi

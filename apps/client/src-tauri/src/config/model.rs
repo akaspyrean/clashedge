@@ -11,10 +11,7 @@ pub use configuration::model::{
 
 pub type Config = ApplicationConfig;
 
-#[allow(dead_code)]
-pub(crate) mod product_data {
-    include!(concat!(env!("OUT_DIR"), "/product_data.rs"));
-}
+pub(crate) use clashedge_core::contracts::configuration::product_data;
 
 pub fn generate_random_secret() -> String {
     use rand::Rng;

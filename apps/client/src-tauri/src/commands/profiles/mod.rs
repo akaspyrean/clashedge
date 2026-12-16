@@ -338,19 +338,6 @@ pub async fn import_profile(app: AppHandle, name: String, content: String) -> Re
     Ok(())
 }
 
-#[command]
-pub async fn export_profile(app: AppHandle, name: String) -> Result<String> {
-    let profiles_dir = get_profiles_dir(&app)?;
-    let file_path = profile_path(&profiles_dir, &name)?;
-
-    if !file_path.exists() {
-        return Err(Error::NotFound("Profile not found".to_string()));
-    }
-
-    let content = std::fs::read_to_string(file_path)?;
-    Ok(content)
-}
-
 fn find_profile_by_url(profiles_dir: &Path, url: &str) -> Option<String> {
     for entry in std::fs::read_dir(profiles_dir).ok()?.flatten() {
         let path = entry.path();

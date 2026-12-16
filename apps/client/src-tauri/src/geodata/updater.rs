@@ -270,16 +270,9 @@ fn stamp_path(app: &tauri::AppHandle) -> Option<PathBuf> {
         .map(|d| d.join(".geo-last-update"))
 }
 
-fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 fn stamp_updated(app: &tauri::AppHandle) {
     if let Some(p) = stamp_path(app) {
-        let _ = std::fs::write(p, now_secs().to_string());
+        let _ = std::fs::write(p, crate::util::update_status::now_secs().to_string());
     }
 }
 
@@ -294,7 +287,11 @@ pub async fn auto_update_if_due(app: &tauri::AppHandle) {
     let last = stamp_path(app)
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|s| s.trim().parse::<u64>().ok());
-    if !is_due(last, now_secs(), AUTO_UPDATE_INTERVAL) {
+    if !is_due(
+        last,
+        crate::util::update_status::now_secs(),
+        AUTO_UPDATE_INTERVAL,
+    ) {
         info!("Geo auto-update: not due yet");
         return;
     }

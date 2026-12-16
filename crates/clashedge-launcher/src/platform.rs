@@ -14,8 +14,8 @@ use std::os::windows::io::{FromRawHandle, RawHandle};
 use std::path::{Path, PathBuf};
 use std::ptr;
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
-    WAIT_ABANDONED, WAIT_OBJECT_0,
+    CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, WAIT_ABANDONED,
+    WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FlushFileBuffers, MoveFileExW, ReplaceFileW, FILE_ATTRIBUTE_NORMAL,
@@ -404,10 +404,4 @@ pub(crate) fn message_box(text: &str, caption: &str, warning: bool) {
             MB_ICONERROR
         };
     unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), caption.as_ptr(), flags) };
-}
-
-/// Last Win32 error as a readable string (used in test diagnostics).
-#[allow(dead_code)]
-pub(crate) fn last_error_message() -> String {
-    std::io::Error::from_raw_os_error(unsafe { GetLastError() } as i32).to_string()
 }

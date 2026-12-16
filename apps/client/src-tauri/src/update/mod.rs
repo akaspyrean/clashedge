@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use tracing::{info, warn};
 
 use crate::util::error::{Error, Result};
+use crate::util::hash::{hex_encode, sha256_file};
 
 pub const UPDATE_ENDPOINT: &str =
     "https://github.com/akaspyrean/clashedge/releases/latest/download/portable-manifest.json";
@@ -400,25 +401,6 @@ pub async fn download_and_stage(
     Ok(pending)
 }
 
-fn hex_encode(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{:02x}", b)).collect()
-}
-
-fn sha256_file(path: &std::path::Path) -> Result<String> {
-    use std::io::Read;
-    let mut f = std::fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 1024 * 1024];
-    loop {
-        let n = f.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hex_encode(&hasher.finalize()))
-}
-
 pub fn verify_staged_with<F>(dir: &std::path::Path, verify_sig: F) -> Result<()>
 where
     F: Fn(&[u8], &str) -> Result<()>,
@@ -595,11 +577,6 @@ mod tests {
         assert!(!safe_version_component("a/b\\c:d").contains(['/', '\\', ':']));
     }
 
-    #[test]
-    fn hex_encode_works() {
-        assert_eq!(hex_encode(&[0xde, 0xad]), "dead");
-    }
-
     const TEST_PUBKEY: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
     const TEST_SIG_PREHASHED: &str = "untrusted comment: signature from minisign secret key\nRUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=\ntrusted comment: timestamp:1556193335\tfile:test\ny/rUw2y8/hOUYjZU71eHp/Wo1KZ40fGy2VJEDl34XMJM+TX48Ss/17u3IvIfbVR1FkZZSNCisQbuQY+bHwhEBg==\n";
     const TEST_SIG_LEGACY: &str = "untrusted comment: signature from minisign secret key\nRWQf6LRCGA9i59SLOFxz6NxvASXDJeRtuZykwQepbDEGt87ig1BNpWaVWuNrm73YiIiJbq71Wi+dP9eKL8OC351vwIasSSbXxwA=\ntrusted comment: timestamp:1555779966\tfile:test\nQtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfNQUaOAA==\n";
@@ -663,5 +640,27 @@ mod tests {
         );
         let forged = "untrusted comment: forged\nRUQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\ntrusted comment: x\ny/rUw2y8/hOUYjZU71eHp/Wo1KZ40fGy2VJEDl34XMJM+TX48Ss/17u3IvIfbVR1FkZZSNCisQbuQY+bHwhEBg==\n".to_string();
         assert!(verify_manifest_signature(TEST_PUBKEY, TEST_MESSAGE, &forged).is_err());
+    }
+
+    /// app 写出、launcher 读取的 `pending.json` 与发布端清单共享同一组
+    /// 测试向量；任何一侧改字段名都会在这里被发现。
+    #[test]
+    fn shared_update_fixtures_match_the_wire_format() {
+        let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("..")
+            .join("tests")
+            .join("fixtures")
+            .join("update");
+        let manifest: UpdateManifest =
+            serde_json::from_str(&std::fs::read_to_string(fixtures.join("manifest.json")).unwrap())
+                .unwrap();
+        let pending: PendingUpdate =
+            serde_json::from_str(&std::fs::read_to_string(fixtures.join("pending.json")).unwrap())
+                .unwrap();
+        assert_eq!(manifest.version, "9.9.9");
+        assert_eq!(pending.version, manifest.version);
+        assert_eq!(pending.sha256, manifest.sha256);
     }
 }

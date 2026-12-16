@@ -21,9 +21,7 @@
 
 use crate::data::copy_missing;
 use crate::hash::{sha256_file, sha256_locked};
-use crate::platform::{
-    flush_directory, is_inner_app_running, move_file, open_read_locked, replace_file,
-};
+use crate::platform::{flush_directory, move_file, open_read_locked, replace_file};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
@@ -601,7 +599,23 @@ fn apply_launcher_self_update(root: &Path, app_root: &Path, txid: &str) -> Resul
     Ok(())
 }
 
-#[allow(dead_code)]
-pub(crate) fn inner_app_running(root: &Path) -> bool {
-    is_inner_app_running(&root.join("App").join("ClashEdge").join("ClashEdge.exe"))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_pending_fixture_matches_the_wire_format() {
+        let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("tests")
+            .join("fixtures")
+            .join("update");
+        let pending: Pending =
+            serde_json::from_str(&std::fs::read_to_string(fixtures.join("pending.json")).unwrap())
+                .unwrap();
+        assert_eq!(pending.version, "9.9.9");
+        assert_eq!(pending.sha256.len(), 64);
+        assert!(pending.zip_path.ends_with("ClashEdge-9.9.9.zip"));
+    }
 }

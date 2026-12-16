@@ -121,15 +121,6 @@ impl ConfigManager {
         Ok(true)
     }
 
-    pub fn update_config_with<F>(&mut self, f: F) -> Result<()>
-    where
-        F: FnOnce(&mut Config),
-    {
-        let mut config = self.get_config();
-        f(&mut config);
-        self.set_config(config)
-    }
-
     pub fn prepare_update(&self, value: serde_json::Value) -> Result<Config> {
         let mut config: Config = serde_json::from_value(value)?;
         crate::config::model::validate_external_controller(&config.proxy.external_controller)?;
@@ -154,25 +145,6 @@ impl ConfigManager {
             }
         }
         Ok(config)
-    }
-
-    pub fn update_config(&mut self, value: serde_json::Value) -> Result<()> {
-        let config = self.prepare_update(value)?;
-        self.set_config(config)
-    }
-
-    pub fn reset_config(&mut self) -> Result<()> {
-        self.set_config(Config::default())
-    }
-
-    pub fn export_config(&self) -> Result<String> {
-        let yaml = serde_norway::to_string(&*self.config.read())?;
-        Ok(yaml)
-    }
-
-    pub fn import_config(&mut self, yaml: String) -> Result<()> {
-        let config = self.prepare_import(yaml)?;
-        self.set_config(config)
     }
 
     pub fn config_path(&self) -> PathBuf {
@@ -485,10 +457,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// H1：reset_config 走 set_config 统一兜底——重置后的占位密钥必须被轮换
-    /// 为随机密钥（否则重置后控制器仍可被默认密钥接管）。
+    /// H1：重置走 set_config 统一兜底——占位密钥必须被轮换为随机密钥
+    /// （否则重置后控制器仍可被默认密钥接管）。
     #[test]
-    fn reset_config_rotates_placeholder_secret() {
+    fn reset_rotates_placeholder_secret() {
         let dir = std::env::temp_dir().join(format!(
             "clash-edge-reset-secret-{}-{}",
             std::process::id(),
@@ -498,26 +470,26 @@ mod tests {
         let mut mgr = ConfigManager::new();
         mgr.init(&dir).unwrap();
 
-        mgr.reset_config().unwrap();
+        mgr.set_config(Config::default()).unwrap();
         let cfg = mgr.get_config();
         assert_ne!(
             cfg.proxy.secret,
             crate::config::model::default_secret_placeholder(),
-            "reset_config must not leave placeholder secret"
+            "reset must not leave placeholder secret"
         );
         assert_eq!(
             cfg.proxy.secret.len(),
             32,
-            "reset_config secret should be random 32 hex"
+            "reset secret should be random 32 hex"
         );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// H1：import_config 导入缺 secret 的 YAML——缺失键回落到占位值，
+    /// H1：导入缺 secret 的 YAML——缺失键回落到占位值，
     /// 落盘前必须被兜底轮换为非占位随机密钥。
     #[test]
-    fn import_config_without_secret_rotates() {
+    fn import_without_secret_rotates() {
         let dir = std::env::temp_dir().join(format!(
             "clash-edge-import-secret-{}-{}",
             std::process::id(),
@@ -527,8 +499,10 @@ mod tests {
         let mut mgr = ConfigManager::new();
         mgr.init(&dir).unwrap();
 
-        mgr.import_config("mixed-port: 7890\nmode: rule\n".to_string())
+        let imported = mgr
+            .prepare_import("mixed-port: 7890\nmode: rule\n".to_string())
             .unwrap();
+        mgr.set_config(imported).unwrap();
         let cfg = mgr.get_config();
         assert_ne!(
             cfg.proxy.secret,
@@ -540,9 +514,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// H1：update_config 传入占位 / 空 secret——必须被兜底轮换为非占位随机密钥。
+    /// H1：保存占位 / 空 secret 时必须被兜底轮换为非占位随机密钥。
     #[test]
-    fn update_config_with_weak_secret_rotates() {
+    fn update_with_weak_secret_rotates() {
         let dir = std::env::temp_dir().join(format!(
             "clash-edge-update-secret-{}-{}",
             std::process::id(),
@@ -552,11 +526,13 @@ mod tests {
         let mut mgr = ConfigManager::new();
         mgr.init(&dir).unwrap();
 
-        mgr.update_config(serde_json::json!({
-            "mixed-port": 7890,
-            "secret": crate::config::model::default_secret_placeholder(),
-        }))
-        .unwrap();
+        let updated = mgr
+            .prepare_update(serde_json::json!({
+                "mixed-port": 7890,
+                "secret": crate::config::model::default_secret_placeholder(),
+            }))
+            .unwrap();
+        mgr.set_config(updated).unwrap();
         let cfg = mgr.get_config();
         assert_ne!(
             cfg.proxy.secret,
@@ -565,11 +541,13 @@ mod tests {
         );
         assert_eq!(cfg.proxy.secret.len(), 32);
 
-        mgr.update_config(serde_json::json!({
-            "mixed-port": 7890,
-            "secret": "",
-        }))
-        .unwrap();
+        let updated = mgr
+            .prepare_update(serde_json::json!({
+                "mixed-port": 7890,
+                "secret": "",
+            }))
+            .unwrap();
+        mgr.set_config(updated).unwrap();
         let cfg = mgr.get_config();
         assert_ne!(cfg.proxy.secret, "", "empty secret must be rotated");
         assert_eq!(cfg.proxy.secret.len(), 32);

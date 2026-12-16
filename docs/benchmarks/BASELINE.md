@@ -35,7 +35,7 @@ cargo run --release -p clashedge-bench --bin bench-baseline -- --skip-artifacts
 
 ### 订阅到配置管线
 
-`crates/clashedge-bench` 复用产品实际消费的 `clashedge-core` 与 `clashedge-application`：URI 列表解析、订阅头剥离/提取、节点归一化、规则合并和运行时配置序列化。每次运行输出阶段耗时、输入/输出字节数和节点计数。
+`crates/clashedge-bench` 复用产品实际消费的 `clashedge-core`：URI 列表解析、订阅头剥离/提取、节点归一化、规则合并和运行时配置序列化。每次运行输出阶段耗时、输入/输出字节数和节点计数。
 
 合成输入由入口每次重新生成：300 个确定性的 Shadowsocks 节点和一行应被跳过的无效输入，避免真实订阅凭据进入测试。`single_run.stages_us` 是同一进程内的阶段耗时；`process_level_ms` 每轮启动新进程，测量端到端壁钟时间，因此包含进程启动开销。两者不可混用。
 
