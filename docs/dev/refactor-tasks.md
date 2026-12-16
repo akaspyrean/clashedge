@@ -14,6 +14,7 @@
 - [x] Element Plus 未使用组件裁剪：JS 495.8→386.1 KB、CSS 171.7→117.3 KB、dist 978→818 KB（−16.4%）
 - [x] 继承 main 已有的 Android Rust 化：`NativeCore.kt` + `clashedge-ffi` JNI，Kotlin 侧已无独立解析器/配置生成器
 - [x] Rust crate 收敛：`clashedge-contracts` 与 `clashedge-application` 全部并入 `clashedge-core`（contracts/、capabilities.rs、config/），删除两个 crate 及 workspace 成员；调用方改为 `clashedge_core::contracts::*` / `clashedge_core::*`。core 测试 93 通过，质量门 19/19
+- [x] 2026-12 复核修正：`clashedge-ffi` 在 #208 删除 `NativeCore.kt` 后已无任何调用方，crate 与 CI 检查已删除；未消费的 IPC 契约模块、能力 trait 与 ts-rs 生成绑定也已删除。下方 R02.03 / R03.02 的“已接入”结论作废。
 - [x] 桌面三平台统一 Tauri 工程：`desktop-cross` CI 在 **macos-latest（2m8s）与 ubuntu-latest（1m37s）均通过** `cargo check -p clash-edge`（PR #188 run 49250872286），证明 `cfg(windows)` 门控有效；本机 Windows 质量门同时保持全绿
 - [~] 平台代码 cfg 收敛：`winreg`/`windows-sys` 依赖已移入 `[target.'cfg(windows)'.dependencies]`（Windows 行为不变，`cargo check -p clash-edge` 通过）。剩余：模块级门控——`autostart.rs`（0 处 cfg）、`main.rs`、`system_proxy.rs`、`tray/events.rs`、`elevation.rs`、`process.rs`、`route_watch.rs` 的 Windows API 调用需包在 `cfg(windows)` 内并提供非 Windows 显式 unsupported 回退（`job.rs` 已完成），需 macOS/Linux CI 验证
 - [ ] Android 纳入 Tauri 应用工程（需 Tauri mobile 工具链 + Android SDK）
@@ -232,7 +233,7 @@
 | R01.02 | Windows 启动与资源优化 | [x] | M5 性能对照 + 看门狗空闲零探测 |
 | R01.03 | Windows 事件驱动（替换轮询） | [~] | 空闲零探测已做；完全事件驱动未实现，继续跟踪 |
 | R01.04 | 长时间运行 1h/24h/72h | [!] | 需持续运行环境，见 WAITING_EXTERNAL |
-| R02.01/02 | 业务逻辑集中 + 统一契约 | [x] | contracts/application 并入 core；ts-rs 生成契约 |
+| R02.01/02 | 业务逻辑集中 + 统一契约 | [x] | contracts/application 并入 core；未消费的 IPC 契约与 ts-rs 生成已删除 |
 | R02.03 | FFI 接入 Android | [x] | `clashedge-ffi` JNI + Kotlin 重复实现删除 |
 | R03.01 | Android Mihomo 实接入 | [~] | AAR 打包并经 CI 校验；真机 VPN 流量 [!] |
 | R03.02 | Android 共享 Rust 核心 | [x] | `NativeCore.kt` 调用共享 core |

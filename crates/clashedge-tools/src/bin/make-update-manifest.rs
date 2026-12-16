@@ -46,3 +46,29 @@ fn main() -> Result<()> {
     );
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emitted_manifest_matches_the_shared_fixture() {
+        let manifest = Manifest {
+            version: "9.9.9".to_string(),
+            url: "https://github.com/akaspyrean/clashedge/releases/download/v9.9.9/ClashEdge-portable-win64.zip".to_string(),
+            sha256: "0".repeat(64),
+            notes: "shared fixture".to_string(),
+            released_at: 1_700_000_000,
+        };
+        let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("tests")
+            .join("fixtures")
+            .join("update");
+        let expected: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(fixtures.join("manifest.json")).unwrap())
+                .unwrap();
+        assert_eq!(serde_json::to_value(&manifest).unwrap(), expected);
+    }
+}

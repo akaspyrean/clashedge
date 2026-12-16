@@ -80,23 +80,6 @@ pub fn get_node_health(
 }
 
 #[command]
-pub fn get_node_probe_advice(
-    state: tauri::State<'_, crate::AppState>,
-    node: String,
-    candidates: Vec<String>,
-) -> crate::core::node_health::ProbeAdvice {
-    state
-        .core_manager
-        .get()
-        .as_ref()
-        .map(|core| core.get_node_probe_advice(node, candidates))
-        .unwrap_or(crate::core::node_health::ProbeAdvice {
-            recommended_interval_sec: 60,
-            suggested_better_node: None,
-        })
-}
-
-#[command]
 pub async fn get_proxy_groups(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<Vec<serde_json::Value>> {

@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use tracing::{info, warn};
 
-use crate::geodata::download::{download_to_file, fetch_small, sha256_of_file};
+use crate::geodata::download::{download_to_file, fetch_small};
 use crate::util::error::{Error, Result};
 
 pub const RULES_MANIFEST_URL: &str =
@@ -143,11 +143,6 @@ impl std::fmt::Display for RuleVersion {
     }
 }
 
-#[allow(dead_code)]
-pub fn is_version_acceptable(candidate: &RuleVersion, current: &RuleVersion) -> bool {
-    candidate.as_tuple() >= current.as_tuple()
-}
-
 #[derive(Debug, Clone, Deserialize)]
 pub struct FileMeta {
     pub sha256: String,
@@ -264,18 +259,6 @@ pub fn validate_target_path(path: &str) -> Result<PathBuf> {
         )));
     }
     Ok(PathBuf::from(path))
-}
-
-#[allow(dead_code)]
-pub fn validate_asset_url(url: &str) -> Result<()> {
-    if url.starts_with(ASSET_URL_PREFIX) && !url.contains("..") {
-        Ok(())
-    } else {
-        Err(Error::Other(format!(
-            "rules manifest: url '{}' 不在允许的 release download 前缀下",
-            crate::util::fetch::redact_url_for_log(url)
-        )))
-    }
 }
 
 fn validate_sha(sha: &str) -> Result<()> {
@@ -450,31 +433,6 @@ fn versioned_asset_path(data_dir: &Path, version: &RuleVersion, rel: &str) -> Pa
 /// - mrs_supported=true 且行为支持 mrs：优先 `rules/<name>.mrs`，其次 `rules/<name>.yaml`，再次 `.list`。
 /// - 否则：优先 `rules/<name>.yaml`，其次 `.list`。
 ///
-#[allow(dead_code)]
-pub fn preferred_asset_for<'a>(
-    name: &str,
-    rule_sets: &'a HashMap<String, RuleSetMeta>,
-    files: &'a HashMap<String, FileMeta>,
-) -> Option<(String, &'a FileMeta)> {
-    let meta = rule_sets.get(name)?;
-    let mrs_first = meta.mrs_supported && MRS_CAPABLE_BEHAVIORS.contains(&meta.behavior.as_str());
-    let candidates: Vec<String> = if mrs_first {
-        vec![
-            format!("rules/{}.mrs", name),
-            format!("rules/{}.yaml", name),
-            format!("rules/{}.list", name),
-        ]
-    } else {
-        vec![
-            format!("rules/{}.yaml", name),
-            format!("rules/{}.list", name),
-        ]
-    };
-    candidates
-        .iter()
-        .find_map(|c| files.get(c).map(|m| (c.clone(), m)))
-}
-
 fn rel_to_filename(rel: &str) -> String {
     rel.replace('/', "__")
 }
@@ -502,7 +460,7 @@ async fn plan_incremental_download(
     for (rel, meta) in target_files {
         let target = asset_target(data_dir, rel);
         let want = meta.sha256.to_ascii_lowercase();
-        if sha256_of_file(&target).as_deref() == Some(want.as_str()) {
+        if crate::util::hash::sha256_file(&target).ok().as_deref() == Some(want.as_str()) {
             info!("资产已最新，跳过: {}", rel);
             continue;
         }
@@ -642,51 +600,6 @@ pub fn switch_to_version(
     Ok(())
 }
 
-#[allow(dead_code)]
-pub fn cleanup_old_versions(data_dir: &Path) -> Result<()> {
-    let state = read_local_state(data_dir);
-    let keep: Vec<String> = [state.current.as_deref(), state.previous.as_deref()]
-        .into_iter()
-        .flatten()
-        .map(|s| s.to_string())
-        .collect();
-
-    let staging_root = data_dir.join(STAGING_ROOT);
-    if staging_root.is_dir() {
-        for entry in std::fs::read_dir(&staging_root).into_iter().flatten() {
-            let entry = entry.ok();
-            let path = entry.as_ref().map(|e| e.path());
-            if let Some(p) = path {
-                let keep_it = keep.iter().any(|k| p.ends_with(k));
-                if !keep_it {
-                    let _ = std::fs::remove_dir_all(&p);
-                }
-            }
-        }
-    }
-
-    if data_dir.is_dir() {
-        for entry in std::fs::read_dir(data_dir).into_iter().flatten() {
-            let entry = entry.ok();
-            let path = entry.as_ref().map(|e| e.path());
-            if let Some(p) = path {
-                if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                    if let Some(ver_str) = name.strip_prefix(VERSIONED_RULES_PREFIX) {
-                        if !keep.iter().any(|k| k == ver_str) {
-                            let dir_in_use =
-                                p.is_dir() && p.read_dir().map(|d| d.count()).unwrap_or(0) > 0;
-                            if !dir_in_use {
-                                let _ = std::fs::remove_dir_all(&p);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------
 // 内容结构校验
 // ---------------------------------------------------------------------------
@@ -823,7 +736,7 @@ pub async fn update_rules(app: &tauri::AppHandle) -> Result<RulesOutcome> {
             &RulesState {
                 current: Some(manifest.version.clone()),
                 previous: state_previous(&data_dir),
-                accepted_at: Some(now_secs()),
+                accepted_at: Some(crate::util::update_status::now_secs()),
             },
         );
         return Ok(RulesOutcome {
@@ -848,13 +761,6 @@ pub async fn update_rules(app: &tauri::AppHandle) -> Result<RulesOutcome> {
 
 fn state_previous(data_dir: &Path) -> Option<String> {
     read_local_state(data_dir).previous
-}
-
-fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
 }
 
 fn check_min_client_version(manifest: &RulesManifest) -> Result<()> {
@@ -908,23 +814,6 @@ mod tests {
         assert!(RuleVersion::parse("2026.11.30.0").is_err());
         assert!(RuleVersion::parse("2026.11.30.1 ").is_ok());
         assert!(RuleVersion::parse("2026.9.1.1").is_err()); // 月日必须零填充
-    }
-
-    #[test]
-    fn is_version_acceptable_anti_downgrade() {
-        let cur = RuleVersion::parse("2026.11.30.1").unwrap();
-        assert!(is_version_acceptable(
-            &RuleVersion::parse("2026.11.30.1").unwrap(),
-            &cur
-        ));
-        assert!(is_version_acceptable(
-            &RuleVersion::parse("2026.11.30.2").unwrap(),
-            &cur
-        ));
-        assert!(!is_version_acceptable(
-            &RuleVersion::parse("2026.11.29.5").unwrap(),
-            &cur
-        ));
     }
 
     #[test]
@@ -1040,59 +929,6 @@ mod tests {
     }
 
     #[test]
-    fn preferred_asset_respects_mrs_supported() {
-        let mut rule_sets = HashMap::new();
-        rule_sets.insert(
-            "direct".to_string(),
-            RuleSetMeta {
-                behavior: "domain".to_string(),
-                mrs_supported: true,
-                formats: vec!["list".to_string(), "yaml".to_string(), "mrs".to_string()],
-            },
-        );
-        rule_sets.insert(
-            "ai".to_string(),
-            RuleSetMeta {
-                behavior: "classical".to_string(),
-                mrs_supported: false,
-                formats: vec!["list".to_string(), "yaml".to_string()],
-            },
-        );
-        let mut files = HashMap::new();
-        files.insert(
-            "rules/direct.mrs".to_string(),
-            FileMeta {
-                sha256: "0".repeat(64),
-                size: 1,
-            },
-        );
-        files.insert(
-            "rules/direct.yaml".to_string(),
-            FileMeta {
-                sha256: "0".repeat(64),
-                size: 1,
-            },
-        );
-        files.insert(
-            "rules/ai.yaml".to_string(),
-            FileMeta {
-                sha256: "0".repeat(64),
-                size: 1,
-            },
-        );
-        let direct = preferred_asset_for("direct", &rule_sets, &files).unwrap();
-        assert_eq!(direct.0, "rules/direct.mrs");
-        assert_eq!(direct.1.sha256.len(), 64);
-        let ai = preferred_asset_for("ai", &rule_sets, &files).unwrap();
-        assert_eq!(ai.0, "rules/ai.yaml");
-        // mrs_supported=true 但 manifest 未提供 .mrs → 回退 .yaml。
-        let mut files2 = files.clone();
-        files2.remove("rules/direct.mrs");
-        let direct2 = preferred_asset_for("direct", &rule_sets, &files2).unwrap();
-        assert_eq!(direct2.0, "rules/direct.yaml");
-    }
-
-    #[test]
     fn asset_name_is_the_flat_release_name() {
         assert_eq!(asset_name("rules/ai.yaml"), "ai.yaml");
         assert_eq!(asset_name("GeoIP.dat"), "GeoIP.dat");
@@ -1144,25 +980,5 @@ mod tests {
         // Control: a unique asset name passes the same manifest.
         manifest.files.remove("geodata/GeoIP.dat");
         assert!(validate_manifest(&manifest).is_ok());
-    }
-
-    #[test]
-    fn cleanup_keeps_current_and_previous() {
-        let d =
-            std::env::temp_dir().join(format!("clashedge-rules-cleanup-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::create_dir_all(d.join("rules-staging").join("2026.11.30.1")).unwrap();
-        std::fs::create_dir_all(d.join("rules-2026.11.30.1")).unwrap();
-        std::fs::create_dir_all(d.join("rules-2026.11.29.1")).unwrap();
-        std::fs::write(
-            d.join("rules-state.json"),
-            r#"{"current":"2026.11.30.1","previous":"2026.11.29.1"}"#,
-        )
-        .unwrap();
-        cleanup_old_versions(&d).unwrap();
-        assert!(d.join("rules-2026.11.30.1").exists());
-        assert!(d.join("rules-2026.11.29.1").exists());
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

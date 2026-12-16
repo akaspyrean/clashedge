@@ -12,13 +12,8 @@ use crate::util::error::{Error, Result};
 pub(crate) fn controller_pipe_name(secret: &str) -> String {
     use sha2::{Digest, Sha256};
 
-    use std::fmt::Write as _;
-
     let digest = Sha256::digest(secret.as_bytes());
-    let mut suffix = String::with_capacity(32);
-    for byte in &digest[..16] {
-        let _ = write!(suffix, "{byte:02x}");
-    }
+    let suffix = crate::util::hash::hex_encode(&digest[..16]);
     format!(r"\\.\pipe\ClashEdge-Mihomo-Controller-{suffix}")
 }
 
@@ -543,11 +538,6 @@ impl ControllerClient {
             .send()
             .await?;
         Ok(tested.status().is_success())
-    }
-
-    #[allow(dead_code)]
-    pub(crate) async fn close_group_connections(&self, group: &str) -> Result<usize> {
-        self.close_connections_for_targets(&[group]).await
     }
 
     pub(crate) async fn close_connections_for_targets(&self, targets: &[&str]) -> Result<usize> {

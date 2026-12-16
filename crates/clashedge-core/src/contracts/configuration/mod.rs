@@ -10,12 +10,8 @@
 //! `crate::contracts::config::model::Config` path.
 //!
 //! NOTE: `ApplicationConfig` contains pass-through `serde_norway::Value`
-//! fields (`extra`, `rule_providers`, `proxy_groups`) so ts-rs cannot emit a
-//! faithful TypeScript binding for it. The IPC contract types exported to the
-//! frontend bridge live in the sibling modules (`state`, `command`, `event`,
-//! `error`, `capability`, `operation`); the config YAML schema keeps being
-//! pinned by the frontend `api/config.ts` interfaces until T06.2 completes
-//! the full config migration into the application layer.
+//! fields (`extra`, `rule_providers`, `proxy_groups`); the config YAML schema
+//! is pinned by the frontend `api/config.ts` interfaces.
 
 pub mod model;
 

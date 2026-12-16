@@ -5,25 +5,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
 use crate::util::error::{Error, Result};
-
-pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{:02x}", b)).collect()
-}
-
-pub fn sha256_of_file(path: &Path) -> Option<String> {
-    use std::io::Read;
-    let mut f = std::fs::File::open(path).ok()?;
-    let mut h = Sha256::new();
-    let mut buf = vec![0u8; 1024 * 1024];
-    loop {
-        let n = f.read(&mut buf).ok()?;
-        if n == 0 {
-            break;
-        }
-        h.update(&buf[..n]);
-    }
-    Some(hex(&h.finalize()))
-}
+use crate::util::hash::hex_encode;
 
 pub async fn fetch_small(app: &tauri::AppHandle, url: &str, max: u64) -> Result<Vec<u8>> {
     let mut resp = crate::util::fetch::get_direct_first(app, url).await?;
@@ -102,7 +84,7 @@ async fn download_inner(
     if total == 0 {
         return Err(Error::Other("downloaded file is empty".to_string()));
     }
-    Ok((total, hex(&hasher.finalize())))
+    Ok((total, hex_encode(&hasher.finalize())))
 }
 
 pub fn replace_all(pairs: &[(std::path::PathBuf, std::path::PathBuf)]) -> Result<()> {
@@ -203,14 +185,14 @@ mod tests {
     }
 
     #[test]
-    fn sha256_of_file_matches_known_vector() {
+    fn sha256_file_matches_known_vector() {
         let d = scratch("sha");
         std::fs::write(d.join("x"), b"abc").unwrap();
         assert_eq!(
-            sha256_of_file(&d.join("x")).unwrap(),
+            crate::util::hash::sha256_file(&d.join("x")).unwrap(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        assert!(sha256_of_file(&d.join("nope")).is_none());
+        assert!(crate::util::hash::sha256_file(&d.join("nope")).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -8,7 +8,6 @@ resolver = "2"
 members = [
   "apps/client/src-tauri",
   "crates/clashedge-core",
-  "crates/clashedge-ffi",
   "crates/clashedge-launcher",
   "crates/clashedge-tools",
   "crates/clashedge-bench",
@@ -33,13 +32,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_norway = "0.9"
 thiserror = "2.0"
-# TypeScript contract generation (T05.5): ts-rs derives .ts bindings from the
-# serde shapes of the IPC contract types at `cargo test -p clashedge-contracts`.
-# Output directory is pinned via TS_RS_EXPORT_DIR in .cargo/config.toml.
-ts-rs = { version = "12", features = ["serde-compat", "serde-json-impl"] }
-# Capability trait ergonomics (T05.4): object-safe async traits for the
-# platform capability interfaces consumed by the application layer.
-async-trait = "0.1"
 tokio = { version = "1.38", features = [
   "rt-multi-thread",
   "macros",

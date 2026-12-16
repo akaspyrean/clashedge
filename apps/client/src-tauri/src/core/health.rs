@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use crate::util::error::{Error, Result};
 
-const PORT_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+pub(crate) const PORT_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub(crate) async fn probe_tcp<A: tokio::net::ToSocketAddrs>(
     addr: A,
@@ -16,11 +16,9 @@ pub(crate) async fn probe_tcp<A: tokio::net::ToSocketAddrs>(
 }
 
 pub(crate) async fn probe_str_addr(addr: &str) -> Result<()> {
-    match tokio::time::timeout(PORT_PROBE_TIMEOUT, tokio::net::TcpStream::connect(addr)).await {
-        Ok(Ok(_)) => Ok(()),
-        Ok(Err(e)) => Err(Error::Other(format!("{} not listening: {}", addr, e))),
-        Err(_) => Err(Error::Other(format!("{} probe timed out", addr))),
-    }
+    probe_tcp(addr, PORT_PROBE_TIMEOUT)
+        .await
+        .map_err(|error| Error::Other(format!("{} not listening: {}", addr, error)))
 }
 
 pub(crate) fn normalize_dns_listen(listen: &str) -> String {

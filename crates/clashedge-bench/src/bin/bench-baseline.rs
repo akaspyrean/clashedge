@@ -85,15 +85,15 @@ fn run() -> Fallible<()> {
     subscription.push_str("garbage line that should be warned and skipped\n");
 
     let single_start = Instant::now();
-    let report = run_pipeline_once(&subscription, &[]);
+    let report = run_pipeline_once(&subscription);
     let single_ms = single_start.elapsed().as_secs_f64() * 1000.0;
     for _ in 0..warmup {
-        let _ = run_pipeline_once(&subscription, &[]);
+        let _ = run_pipeline_once(&subscription);
     }
     let mut samples: Vec<f64> = Vec::with_capacity(runs);
     for _ in 0..runs {
         let start = Instant::now();
-        let _ = run_pipeline_once(&subscription, &[]);
+        let _ = run_pipeline_once(&subscription);
         samples.push(start.elapsed().as_secs_f64() * 1000.0);
     }
     samples.sort_by(|a, b| a.partial_cmp(b).unwrap());

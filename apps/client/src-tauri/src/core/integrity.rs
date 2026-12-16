@@ -1,10 +1,7 @@
-use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
-use sha2::{Digest, Sha256};
-
 use crate::util::error::{Error, Result};
+use crate::util::hash::sha256_file;
 
 const ASSET_LOCK: &str = include_str!("../../../../../scripts/assets.lock.json");
 
@@ -55,28 +52,6 @@ fn bundled_core_metadata() -> Result<(String, String)> {
         ));
     }
     Ok((version.to_string(), hash.to_string()))
-}
-
-fn sha256_file(path: &Path) -> Result<String> {
-    let mut file = File::open(path)?;
-    let mut digest = Sha256::new();
-    let mut buffer = [0u8; 64 * 1024];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        digest.update(&buffer[..read]);
-    }
-    Ok(hex_encode(&digest.finalize()))
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

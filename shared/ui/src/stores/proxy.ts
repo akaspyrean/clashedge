@@ -16,21 +16,6 @@ export const useProxyStore = defineStore("proxy", {
     testingNodes: false,
   }),
   actions: {
-    suggestBetterNode(current: string, candidates: string[]): string | null {
-      const candidatesWithScore = candidates
-        .filter((c) => c !== current && this.nodeHealth[c])
-        .filter((c) => this.nodeHealth[c].availability >= 0.8)
-        .sort((a, b) => (this.nodeHealth[b].score ?? 0) - (this.nodeHealth[a].score ?? 0));
-      const currentHealth = this.nodeHealth[current];
-      if (!currentHealth) return null;
-      // 当前节点可用率低于 70% 才考虑切换
-      if (currentHealth.availability >= 0.7) return null;
-      const best = candidatesWithScore[0];
-      if (!best) return null;
-      const improvement = (this.nodeHealth[best].score - currentHealth.score) / Math.max(1, currentHealth.score);
-      if (improvement > 0.2) return best;
-      return null;
-    },
     getRecommendedInterval(node: string): number | null {
       return this.nodeHealth[node]?.recommended_probe_interval ?? null;
     },

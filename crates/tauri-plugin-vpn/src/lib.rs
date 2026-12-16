@@ -82,21 +82,6 @@ pub fn status<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<VpnStatus, Error>
     mobile_status(app)
 }
 
-#[tauri::command]
-async fn start_vpn<R: Runtime>(app: tauri::AppHandle<R>, config: String) -> Result<(), String> {
-    start(&app, config, String::new()).map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-async fn stop_vpn<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
-    stop(&app).map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-async fn vpn_status<R: Runtime>(app: tauri::AppHandle<R>) -> Result<VpnStatus, String> {
-    status(&app).map_err(|error| error.to_string())
-}
-
 #[cfg(mobile)]
 struct VpnHandle<R: Runtime>(PluginHandle<R>);
 
@@ -173,7 +158,6 @@ fn mobile_status<R: Runtime>(_app: &tauri::AppHandle<R>) -> Result<VpnStatus, Er
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("vpn")
-        .invoke_handler(tauri::generate_handler![start_vpn, stop_vpn, vpn_status])
         .setup(|app, api| {
             #[cfg(mobile)]
             {

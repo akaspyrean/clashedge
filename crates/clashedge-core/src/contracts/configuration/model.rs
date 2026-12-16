@@ -11,10 +11,8 @@
 // rotation checks — they need the shell error type / rand.
 //
 // NOTE on TypeScript: ApplicationConfig contains pass-through
-// serde_norway::Value fields (extra / rule_providers / proxy_groups), which
-// ts-rs cannot express. The IPC-level contract types (state / command / event /
-// error / capabilities) are the ts-rs exports; the config YAML schema stays
-// documented by the frontend `api/config.ts` interfaces until T06.2 unifies it.
+// serde_norway::Value fields (extra / rule_providers / proxy_groups), so the
+// config YAML schema is documented by the frontend `api/config.ts` interfaces.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

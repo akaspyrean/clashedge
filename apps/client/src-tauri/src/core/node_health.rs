@@ -76,12 +76,6 @@ pub struct NodeHealthSummary {
     pub recommended_probe_interval: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct ProbeAdvice {
-    pub recommended_interval_sec: u64,
-    pub suggested_better_node: Option<String>,
-}
-
 pub struct NodeHealthHistory {
     path: PathBuf,
     file: Mutex<HistoryFile>,
@@ -192,74 +186,6 @@ impl NodeHealthHistory {
         Ok(summary)
     }
 
-    pub fn suggest_better_node(&self, current: &str, candidates: &[String]) -> Option<String> {
-        let file = self
-            .file
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let current_summary = file
-            .nodes
-            .get(current)
-            .map(|sessions| summarize(current, sessions));
-
-        let current_score = current_summary.as_ref().map(|s| s.score).unwrap_or(0.0);
-        let current_availability = current_summary
-            .as_ref()
-            .map(|s| s.availability)
-            .unwrap_or(0.0);
-
-        // 当前节点健康度低于阈值时，才考虑切换
-        const SWITCH_THRESHOLD: f64 = 0.7; // 可用率 < 70% 考虑切换
-        if current_availability >= SWITCH_THRESHOLD {
-            return None;
-        }
-
-        // 寻找明显更优的候选：可用率 ≥ 80%，且分数比当前高 20% 以上
-        let mut best: Option<(String, f64)> = None;
-        for candidate in candidates {
-            if candidate == current {
-                continue;
-            }
-            let Some(sessions) = file.nodes.get(candidate) else {
-                continue;
-            };
-            let summary = summarize(candidate, sessions);
-            if summary.availability < 0.8 {
-                continue;
-            }
-            let improvement = (summary.score - current_score) / current_score.max(1.0);
-            if improvement > 0.2
-                && best
-                    .as_ref()
-                    .map(|(_, score)| summary.score > *score)
-                    .unwrap_or(true)
-            {
-                best = Some((candidate.clone(), summary.score));
-            }
-        }
-        best.map(|(name, _)| name)
-    }
-
-    pub fn recommended_probe_interval(&self, node: &str) -> u64 {
-        let file = self
-            .file
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let Some(sessions) = file.nodes.get(node) else {
-            return 60;
-        };
-        summarize(node, sessions)
-            .recommended_probe_interval
-            .unwrap_or(60)
-    }
-
-    pub fn advice(&self, node: &str, candidates: &[String]) -> ProbeAdvice {
-        ProbeAdvice {
-            recommended_interval_sec: self.recommended_probe_interval(node),
-            suggested_better_node: self.suggest_better_node(node, candidates),
-        }
-    }
-
     pub fn best_node_for_network(&self, network: &str, available: &[String]) -> Option<String> {
         if network.is_empty() || available.is_empty() {
             return None;
@@ -328,11 +254,7 @@ impl NodeHealthHistory {
 pub fn network_key(fingerprint: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(fingerprint.as_bytes());
-    digest
-        .iter()
-        .take(8)
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    crate::util::hash::hex_encode(&digest[..8])
 }
 
 fn summarize(node: &str, sessions: &VecDeque<ProbeSession>) -> NodeHealthSummary {
@@ -486,31 +408,11 @@ mod tests {
             history.record("good", None, points(Some(50))).unwrap();
             history.record("bad", None, points(None)).unwrap();
         }
-        assert_eq!(history.recommended_probe_interval("good"), 300);
-        assert_eq!(history.recommended_probe_interval("bad"), 30);
-        assert_eq!(history.recommended_probe_interval("unknown"), 60);
         // UI 契约：摘要本身必须携带调度建议，否则前端只能拿到永远为 undefined 的字段。
         let good = history.summaries(Some(&["good".to_string()]));
         assert_eq!(good[0].recommended_probe_interval, Some(300));
         let bad = history.summaries(Some(&["bad".to_string()]));
         assert_eq!(bad[0].recommended_probe_interval, Some(30));
-        std::fs::remove_dir_all(dir).ok();
-    }
-
-    #[test]
-    fn suggest_better_node_only_when_current_is_unhealthy() {
-        let dir = temp_data_dir();
-        let history = NodeHealthHistory::load(&dir);
-        for _ in 0..10 {
-            history.record("good", None, points(Some(50))).unwrap();
-            history.record("bad", None, points(None)).unwrap();
-        }
-        let candidates = vec!["good".to_string(), "bad".to_string()];
-        assert_eq!(
-            history.suggest_better_node("bad", &candidates).as_deref(),
-            Some("good")
-        );
-        assert_eq!(history.suggest_better_node("good", &candidates), None);
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -535,20 +437,6 @@ mod tests {
         let without_a = vec!["B".to_string(), "C".to_string()];
         assert_eq!(history.best_node_for_network(&wifi, &without_a), None);
         assert!(!wifi.contains("192.168"));
-        std::fs::remove_dir_all(dir).ok();
-    }
-
-    #[test]
-    fn advice_combines_both_signals() {
-        let dir = temp_data_dir();
-        let history = NodeHealthHistory::load(&dir);
-        for _ in 0..10 {
-            history.record("good", None, points(Some(50))).unwrap();
-            history.record("bad", None, points(None)).unwrap();
-        }
-        let advice = history.advice("bad", &["good".to_string()]);
-        assert_eq!(advice.recommended_interval_sec, 30);
-        assert_eq!(advice.suggested_better_node.as_deref(), Some("good"));
         std::fs::remove_dir_all(dir).ok();
     }
 }

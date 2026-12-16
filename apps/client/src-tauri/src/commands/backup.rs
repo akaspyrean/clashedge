@@ -8,10 +8,6 @@ use crate::config::model::{Config, SECRET_REDACTED};
 use crate::util::error::{Error, Result};
 use clashedge_core::backup::{Backup, BackupProfile, FORMAT, VERSION};
 
-fn now_secs() -> u64 {
-    crate::util::update_status::now_secs()
-}
-
 fn build_backup(
     data_dir: &Path,
     profiles_dir: &Path,
@@ -120,7 +116,7 @@ pub async fn export_backup(app: AppHandle, state: State<'_, crate::AppState>) ->
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .get_config();
-    let created_at = now_secs();
+    let created_at = crate::util::update_status::now_secs();
     let backup = build_backup(&data_dir, &profiles_dir, &config, created_at)?;
     let text = clashedge_core::backup::encode(&backup)
         .map_err(|error| Error::Other(format!("serialize backup: {error}")))?;
@@ -235,7 +231,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "clashedge-backup-{tag}-{}-{}",
             std::process::id(),
-            now_secs()
+            crate::util::update_status::now_secs()
         ));
         std::fs::create_dir_all(dir.join("profiles")).unwrap();
         dir

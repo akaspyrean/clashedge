@@ -1,5 +1,5 @@
 <!-- src/App.vue - 应用外壳：自绘标题栏 + 侧边栏导航 + 内容区
-     深色主题；Element Plus 语言包随配置语言响应式切换。
+     深色主题；界面文案随配置语言响应式切换。
      主窗口已设置 set_decorations(false)，故需自绘标题栏提供窗口控制。 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
