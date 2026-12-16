@@ -1,5 +1,4 @@
 pub mod app_controller;
-pub mod config;
 pub mod controller;
 pub mod health;
 pub mod integrity;

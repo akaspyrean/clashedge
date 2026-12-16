@@ -215,13 +215,13 @@ fn healthy_node_names(proxies: &Json) -> Vec<String> {
 }
 
 /// 路由组生效节点解析：`now` 可能指向子组（扶梯出行 → 自动优选 → 节点），
-/// 沿链最多追 [`crate::core::config::MAX_GROUP_HOPS`] 层到叶子节点；返回叶子的名字（不要求已测过）。
+/// 沿链最多追 [`clashedge_core::config::constants::MAX_GROUP_HOPS`] 层到叶子节点；返回叶子的名字（不要求已测过）。
 fn resolve_effective_now<'a>(
     map: &'a serde_json::Map<String, Json>,
     group: &str,
 ) -> Option<&'a str> {
     let mut cur: &str = group;
-    for _ in 0..crate::core::config::MAX_GROUP_HOPS {
+    for _ in 0..clashedge_core::config::constants::MAX_GROUP_HOPS {
         let v = map.get(cur)?;
         let now = v.get("now")?.as_str()?;
         match map.get(now) {
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn group_chain_resolution_uses_common_hop_limit() {
-        assert_eq!(crate::core::config::MAX_GROUP_HOPS, 4);
+        assert_eq!(clashedge_core::config::constants::MAX_GROUP_HOPS, 4);
         let mut map = serde_json::Map::new();
         map.insert(
             "A".to_string(),

@@ -513,14 +513,10 @@ jobs:
         working-directory: apps/client
         run: pnpm exec tauri ios init --ci
       - name: Apply design tokens to the iOS launch screen
-        run: python3 scripts/tokens/apply-native.py --platform ios --project-dir apps/client/src-tauri/gen/apple
-      - name: Prepare the Xcode project injector
-        run: |
-          python3 -m venv "$RUNNER_TEMP/ios-inject"
-          "$RUNNER_TEMP/ios-inject/bin/pip" install --disable-pip-version-check pyyaml
+        run: node scripts/tokens/apply-native.ts --platform ios --project-dir apps/client/src-tauri/gen/apple
       - name: Inject the PacketTunnel app extension
         run: |
-          "$RUNNER_TEMP/ios-inject/bin/python" scripts/ios/inject_packet_tunnel.py \
+          cargo run -p clashedge-tools --bin inject-packet-tunnel -- \
             --project-yml apps/client/src-tauri/gen/apple/project.yml \
             --xcframework apps/client/ios/Frameworks/MihomoCore.xcframework
           cd apps/client/src-tauri/gen/apple
