@@ -1,57 +1,15 @@
 use std::fs::File;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
 use crate::util::error::{Error, Result};
 
 const ASSET_LOCK: &str = include_str!("../../../../../scripts/assets.lock.json");
-const UPDATED_CORE_DIR: &str = "core-updates";
-const CORE_BINARY_NAME: &str = "mihomo-win64.exe";
-const CORE_MANIFEST_NAME: &str = "mihomo-core-manifest.json";
-const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
-const MAX_SIGNATURE_BYTES: u64 = 4 * 1024;
-pub const CORE_DOWNLOAD_URL_PREFIX: &str =
-    "https://github.com/akaspyrean/clashedge/releases/download/mihomo-core-v";
 
-pub fn updated_core_dir(data_dir: &Path, version: &str) -> Result<PathBuf> {
-    Ok(data_dir
-        .join(UPDATED_CORE_DIR)
-        .join(safe_version_component(version)?))
-}
-
-pub fn updated_core_binary_path(data_dir: &Path, version: &str) -> Result<PathBuf> {
-    Ok(updated_core_dir(data_dir, version)?.join(CORE_BINARY_NAME))
-}
-
-pub fn updated_core_candidates(data_dir: &Path) -> Vec<PathBuf> {
-    let root = data_dir.join(UPDATED_CORE_DIR);
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return Vec::new();
-    };
-    let mut candidates: Vec<(CoreVersion, PathBuf)> = entries
-        .filter_map(std::result::Result::ok)
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .filter_map(|entry| {
-            let version = entry.file_name().to_string_lossy().into_owned();
-            let parsed = parse_version(&version)?;
-            let binary = entry.path().join(CORE_BINARY_NAME);
-            binary.is_file().then_some((parsed, binary))
-        })
-        .collect();
-    candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.0));
-    candidates.into_iter().map(|(_, path)| path).collect()
-}
-
-pub fn verify_core_binary(path: &Path, data_dir: &Path) -> Result<()> {
-    let expected_hash = if is_updated_core(path, data_dir) {
-        signed_updated_core_hash(path.parent().ok_or_else(|| {
-            Error::Other("updated Mihomo binary has no parent directory".to_string())
-        })?)?
-    } else {
-        bundled_core_hash()?
-    };
+pub fn verify_core_binary(path: &Path) -> Result<()> {
+    let expected_hash = bundled_core_hash()?;
     let actual_hash = sha256_file(path)?;
     if !actual_hash.eq_ignore_ascii_case(&expected_hash) {
         return Err(Error::Other(format!(
@@ -62,67 +20,6 @@ pub fn verify_core_binary(path: &Path, data_dir: &Path) -> Result<()> {
         )));
     }
     Ok(())
-}
-
-fn is_updated_core(path: &Path, data_dir: &Path) -> bool {
-    let Ok(canonical_path) = std::fs::canonicalize(path) else {
-        return false;
-    };
-    let Ok(canonical_root) = std::fs::canonicalize(data_dir.join(UPDATED_CORE_DIR)) else {
-        return false;
-    };
-    canonical_path
-        .parent()
-        .is_some_and(|parent| parent.starts_with(&canonical_root))
-}
-
-fn signed_updated_core_hash(core_dir: &Path) -> Result<String> {
-    let manifest_path = core_dir.join(CORE_MANIFEST_NAME);
-    let signature_path = core_dir.join(format!("{}.minisig", CORE_MANIFEST_NAME));
-    let manifest_size = std::fs::metadata(&manifest_path)?.len();
-    let signature_size = std::fs::metadata(&signature_path)?.len();
-    if manifest_size > MAX_MANIFEST_BYTES || signature_size > MAX_SIGNATURE_BYTES {
-        return Err(Error::Other(
-            "mihomo update metadata exceeds size limits".to_string(),
-        ));
-    }
-
-    let manifest_bytes = std::fs::read(&manifest_path)?;
-    let signature = std::fs::read_to_string(&signature_path)?;
-    crate::update::verify_manifest_signature(
-        crate::update::UPDATE_PUBLIC_KEY,
-        &manifest_bytes,
-        &signature,
-    )?;
-
-    let manifest: crate::update::UpdateManifest = serde_json::from_slice(&manifest_bytes)
-        .map_err(|e| Error::Other(format!("invalid signed mihomo manifest: {}", e)))?;
-    let directory_version = core_dir
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default();
-    if manifest.version != directory_version
-        || manifest.sha256.len() != 64
-        || !manifest.sha256.chars().all(|c| c.is_ascii_hexdigit())
-        || !manifest.url.starts_with(CORE_DOWNLOAD_URL_PREFIX)
-    {
-        return Err(Error::Other(
-            "signed mihomo manifest has an invalid version, hash, or release URL".to_string(),
-        ));
-    }
-    Ok(manifest.sha256)
-}
-
-pub fn bundled_core_version() -> Result<String> {
-    let (version, _) = bundled_core_metadata()?;
-    Ok(version)
-}
-
-pub fn is_newer_version(candidate: &str, current: &str) -> bool {
-    match (parse_version(candidate), parse_version(current)) {
-        (Some(candidate), Some(current)) => candidate > current,
-        _ => false,
-    }
 }
 
 fn bundled_core_hash() -> Result<String> {
@@ -174,32 +71,12 @@ fn sha256_file(path: &Path) -> Result<String> {
     Ok(hex_encode(&digest.finalize()))
 }
 
-pub fn hex_encode(bytes: &[u8]) -> String {
+fn hex_encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
         out.push_str(&format!("{byte:02x}"));
     }
     out
-}
-
-fn safe_version_component(version: &str) -> Result<String> {
-    if version == "." || version == ".." || version.contains("..") {
-        return Err(Error::InvalidArgument(format!(
-            "invalid version component: {version}"
-        )));
-    }
-    let sanitized: String = version
-        .chars()
-        .take(32)
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    Ok(sanitized)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -216,55 +93,4 @@ fn parse_version(version: &str) -> Option<CoreVersion> {
         .next()
         .is_none()
         .then_some(CoreVersion(major, minor, patch))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn safe_version_component_rejects_dot_and_dotdot() {
-        assert!(safe_version_component(".").is_err());
-        assert!(safe_version_component("..").is_err());
-    }
-
-    #[test]
-    fn safe_version_component_rejects_dotdot_in_version() {
-        assert!(safe_version_component("1.0..2").is_err());
-        assert!(safe_version_component("a../b").is_err());
-    }
-
-    #[test]
-    fn safe_version_component_accepts_normal_semver() {
-        assert_eq!(safe_version_component("1.2.3").unwrap(), "1.2.3");
-    }
-
-    #[test]
-    fn updated_core_detection_resolves_canonical_paths() {
-        let base = std::env::temp_dir().join(format!(
-            "clash-edge-integrity-{}-{}",
-            std::process::id(),
-            "canonical"
-        ));
-        let data_dir = base.join("data");
-        let updates = data_dir.join(UPDATED_CORE_DIR);
-        let version_dir = updates.join("1.2.3");
-        let outside_dir = data_dir.join("outside");
-        std::fs::create_dir_all(&version_dir).unwrap();
-        std::fs::create_dir_all(&outside_dir).unwrap();
-        let inside = version_dir.join(CORE_BINARY_NAME);
-        std::fs::write(&inside, b"inside").unwrap();
-        assert!(is_updated_core(&inside, &data_dir));
-
-        #[cfg(windows)]
-        {
-            let linked = updates.join("linked");
-            if std::os::windows::fs::symlink_dir(&outside_dir, &linked).is_ok() {
-                let escaped = outside_dir.join(CORE_BINARY_NAME);
-                std::fs::write(&escaped, b"escaped").unwrap();
-                assert!(!is_updated_core(&escaped, &data_dir));
-            }
-        }
-        let _ = std::fs::remove_dir_all(&base);
-    }
 }

@@ -83,7 +83,7 @@
 - [x] 核实 Mihomo 集成与分发的许可证义务：`docs/legal/THIRD_PARTY_NOTICES.md` 已如实记录静态链接事实与 GPL-3.0 义务；合规结论需维护者/法务确认（WAITING_EXTERNAL）
 
 ## M7 构建、发布与更新自动化
-- [x] 合并上游检查与 Mihomo 自动更新职责：当前为 `hybrid-update-mihomo-core.yml`（版本解析一次，驱动桌面 pin 提醒与 Android AAR 重建）、`hybrid-build-mihomo-aar.yml`（可复用构建）、`hybrid-update-mihomo-core.yml`、`manual-publish-mihomo-core.yml`、`auto-validate-clashedge.yml`、`manual-release-clashedge.yml`
+- [x] 合并上游检查与 Mihomo 自动更新职责：当前为 `hybrid-update-mihomo-core.yml`（版本解析一次，驱动桌面 pin 提醒与 Android AAR 重建）、`hybrid-build-mihomo-aar.yml`（可复用构建）、`auto-validate-clashedge.yml`、`manual-release-clashedge.yml`（内核随应用发布同步更新，无独立内核发布通道）
 - [x] 全部 workflow YAML 语法校验通过
 - [x] 统一工具链、依赖锁定、构建参数、平台矩阵、缓存、产物命名、校验：release 工作流已统一 pnpm 10.34.9 / Node 22 / Rust 1.97.1，桌面 + Android 矩阵与产物校验齐全；签名/发布见下
 - [~] Mihomo 自动更新与兼容性验证、规则/第三方资源更新（自动更新工作流已就绪；兼容性由每次构建验证）

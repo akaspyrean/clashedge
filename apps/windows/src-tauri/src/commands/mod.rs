@@ -2,7 +2,6 @@ pub mod backup;
 pub mod config;
 pub mod connections;
 pub mod core;
-pub mod core_update;
 pub mod geodata;
 pub mod logs;
 pub mod profiles;

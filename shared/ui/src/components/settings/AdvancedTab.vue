@@ -167,7 +167,7 @@ onUnmounted(() => unlisten?.());
         />
       </div>
     </PrefRow>
-    <PrefRow :title="t('backup.title')" :hint="t('backup.hint')" wide>
+    <PrefRow :title="t('backup.title')" :hint="t('backup.hint')">
       <div class="backup-row">
         <CeButton :loading="backupBusy" @click="onExportBackup">{{ t("backup.export") }}</CeButton>
         <CeButton :loading="backupBusy" @click="onRestoreBackup">{{ t("backup.restore") }}</CeButton>
