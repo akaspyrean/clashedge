@@ -193,6 +193,11 @@ jobs:
             cargo clippy --manifest-path ../../../crates/clashedge-core/Cargo.toml --all-targets -- -D warnings
             cargo test --manifest-path ../../../crates/clashedge-core/Cargo.toml --all-targets
             cargo check --manifest-path ../../../crates/clashedge-core/Cargo.toml --target aarch64-linux-android )
+          # Release tooling is part of the gate: its CLI contract is what the
+          # release workflow below actually invokes.
+          cargo fmt --manifest-path crates/clashedge-tools/Cargo.toml --check
+          cargo clippy --manifest-path crates/clashedge-tools/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path crates/clashedge-tools/Cargo.toml --all-targets
           ( cd apps/client && pnpm test )
           ( cd apps/client && pnpm run tokens -- --check && pnpm run product -- --check )
           cargo run -p clashedge-tools --bin check-ui-colors -- --root .
@@ -879,7 +884,13 @@ jobs:
         env:
           WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
           WINDOWS_CODESIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
-        run: ./release/sign-portable.exe --zip "release/$ZIP_NAME"
+        run: |
+          extra=()
+          if [ -z "${WINDOWS_CODESIGN_PFX_BASE64:-}" ]; then
+            echo "No Authenticode certificate configured; keeping the portable ZIP unsigned."
+            extra+=(--allow-unsigned)
+          fi
+          ./release/sign-portable.exe --zip "release/$ZIP_NAME" "${extra[@]}"
 
       # The manifest must describe the FINAL (signed) ZIP, so it is generated here.
       # Published only when an update-signing key exists; a release without one
@@ -915,7 +926,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          node node_modules/@tauri-apps/cli/tauri.js signer sign ../../release/portable-manifest.json
+          node node_modules/@tauri-apps/cli/tauri.js signer sign \
+            --app-version "${{ needs.build.outputs.version }}" \
+            ../../release/portable-manifest.json
           if [ ! -f ../../release/portable-manifest.json.sig ]; then
             echo "signature file was not produced" >&2
             exit 1
