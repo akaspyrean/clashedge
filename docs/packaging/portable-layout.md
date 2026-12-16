@@ -1,7 +1,7 @@
 # 便携包目录结构与行为
 
 > 描述当前 Windows 便携版（Rust 启动器 + Tauri 应用）的实际布局与行为。
-> 相关实现：`crates/clashedge-launcher/`、`apps/windows/src-tauri/src/util/paths.rs`、
+> 相关实现：`crates/clashedge-launcher/`、`apps/client/src-tauri/src/util/paths.rs`、
 > `crates/clashedge-tools/src/bin/package-portable.rs`。
 
 ## 目录树
@@ -44,7 +44,7 @@ ClashEdge/
 
 ## 便携判定（内层应用）
 
-`apps/windows/src-tauri/src/util/paths.rs` 按优先级判断：
+`apps/client/src-tauri/src/util/paths.rs` 按优先级判断：
 
 1. 环境变量 `CLASH_EDGE_DATA_DIR`（启动器总是设置；提权重启也显式传递）；
 2. `App/portable.dat` 存在；
