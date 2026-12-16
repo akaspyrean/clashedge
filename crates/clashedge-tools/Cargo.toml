@@ -17,6 +17,10 @@ sha2 = "0.11"
 # Same verify-only parser as the shipped updater: unwrap-minisig must never
 # emit a signature the client cannot decode.
 minisign-verify = "0.3"
+# XcodeGen project.yml and entitlements plist handling for the iOS
+# PacketTunnel injector (both crates are already in the workspace lock graph).
+serde_norway = { workspace = true }
+plist = "1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
@@ -55,3 +59,7 @@ path = "src/bin/sign-portable.rs"
 [[bin]]
 name = "check-ui-colors"
 path = "src/bin/check-ui-colors.rs"
+
+[[bin]]
+name = "inject-packet-tunnel"
+path = "src/bin/inject-packet-tunnel.rs"

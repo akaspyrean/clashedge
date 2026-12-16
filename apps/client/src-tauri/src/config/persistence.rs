@@ -37,7 +37,7 @@ impl ConfigManager {
         match read_config(&self.config_path()) {
             Ok(loaded) => {
                 self.degraded.store(false, Ordering::SeqCst);
-                let mut validated = crate::core::config::merge_rules(loaded);
+                let mut validated = clashedge_core::config::merge_rules(loaded);
                 let rotated = self.ensure_secure_secret(&mut validated);
                 // C7: external-controller 必须是回环地址，防止导入/手动编辑把控制器指向远程
                 crate::config::model::validate_external_controller(
@@ -58,7 +58,7 @@ impl ConfigManager {
                     e
                 );
                 self.degraded.store(true, Ordering::SeqCst);
-                let mut validated = crate::core::config::merge_rules(Config::default());
+                let mut validated = clashedge_core::config::merge_rules(Config::default());
                 self.ensure_secure_secret(&mut validated);
                 *self.config.write() = validated;
             }

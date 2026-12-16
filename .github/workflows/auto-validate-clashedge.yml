@@ -291,16 +291,12 @@ jobs:
         run: pnpm exec tauri ios init --ci
       # Mobile launch visuals come from the same token source as the shared UI.
       - name: Apply design tokens to the iOS launch screen
-        run: python3 scripts/tokens/apply-native.py --platform ios --project-dir apps/client/src-tauri/gen/apple
+        run: node scripts/tokens/apply-native.ts --platform ios --project-dir apps/client/src-tauri/gen/apple
       # Add the PacketTunnel Network Extension (Mihomo host) to the generated
       # XcodeGen spec and regenerate the project before building.
-      - name: Prepare the Xcode project injector
-        run: |
-          python3 -m venv "$RUNNER_TEMP/ios-inject"
-          "$RUNNER_TEMP/ios-inject/bin/pip" install --disable-pip-version-check pyyaml
       - name: Inject the PacketTunnel app extension
         run: |
-          "$RUNNER_TEMP/ios-inject/bin/python" scripts/ios/inject_packet_tunnel.py \
+          cargo run -p clashedge-tools --bin inject-packet-tunnel -- \
             --project-yml apps/client/src-tauri/gen/apple/project.yml \
             --xcframework apps/client/ios/Frameworks/MihomoCore.xcframework
           cd apps/client/src-tauri/gen/apple
@@ -456,7 +452,7 @@ jobs:
         working-directory: apps/client
         run: pnpm exec tauri android init --ci
       - name: Apply design tokens to the Android launch theme
-        run: python3 scripts/tokens/apply-native.py --platform android --project-dir apps/client/src-tauri/gen/android
+        run: node scripts/tokens/apply-native.ts --platform android --project-dir apps/client/src-tauri/gen/android
 
       - name: Download the Mihomo AAR
         if: needs.mihomo-aar.result == 'success'

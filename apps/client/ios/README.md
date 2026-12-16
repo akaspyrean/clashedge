@@ -40,7 +40,7 @@ go mod tidy
 cd apps/client && pnpm exec tauri ios init
 
 # 5. 注入 PacketTunnel 目标并重新生成 Xcode 工程
-python3 scripts/ios/inject_packet_tunnel.py \
+cargo run -p clashedge-tools --bin inject-packet-tunnel -- \
   --project-yml src-tauri/gen/apple/project.yml \
   --xcframework apps/client/ios/Frameworks/MihomoCore.xcframework
 cd src-tauri/gen/apple && xcodegen generate --spec project.yml
