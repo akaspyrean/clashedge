@@ -16,6 +16,14 @@
     "ai",
     "ad"
   ],
+  "$mrs_comment": "Built-in rule sets that the signed external release also ships as Mihomo MRS (domain behavior). TSV: name=domain|classical; only domain sets can use MRS.",
+  "rule_set_behaviors": {
+    "direct": "domain",
+    "proxy": "domain",
+    "media": "classical",
+    "ai": "classical",
+    "ad": "domain"
+  },
   "rules_chain": [
     "GEOSITE,private,DIRECT",
     "RULE-SET,direct,DIRECT",

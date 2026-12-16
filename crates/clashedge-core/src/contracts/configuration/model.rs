@@ -486,6 +486,23 @@ pub struct AdvancedConfig {
 
 pub const BUILTIN_RULE_SETS: &[&str] = product_data::BUILTIN_RULE_SETS_SHARED;
 
+/// Behavior of each built-in rule set (`domain` or `classical`), from
+/// `shared/product.json`. Only `domain` sets have an MRS form.
+pub fn builtin_rule_set_behavior(name: &str) -> Option<&'static str> {
+    product_data::BUILTIN_RULE_SET_BEHAVIORS_SHARED
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, behavior)| *behavior)
+}
+
+/// Built-in rule sets that can use Mihomo's MRS provider format.
+pub fn mrs_rule_sets() -> impl Iterator<Item = &'static str> {
+    product_data::BUILTIN_RULE_SET_BEHAVIORS_SHARED
+        .iter()
+        .filter(|(_, behavior)| *behavior == "domain")
+        .map(|(name, _)| *name)
+}
+
 pub mod product_data {
     include!(concat!(env!("OUT_DIR"), "/product_data.rs"));
 }

@@ -80,10 +80,49 @@ fn parse_profile_proxies(
         .cloned())
 }
 
+/// Override for one built-in rule provider (e.g. a Mihomo MRS file).
+///
+/// `extra_path` points at a classical provider holding the rules the primary
+/// file cannot represent (a domain MRS file carries only domain patterns;
+/// IP-CIDR lines from the same YAML master go here) and is consulted right
+/// after the primary provider in the rule chain with the same target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleSetProvider {
+    pub behavior: String,
+    pub format: String,
+    pub path: String,
+    pub extra_path: Option<String>,
+}
+
+/// Build the runtime config with explicit rule-provider overrides keyed by
+/// built-in rule set name. Empty overrides produce the default file providers.
+pub fn build_runtime_config_with_providers(
+    app: &ApplicationConfig,
+    profile_proxies: Option<Vec<Value>>,
+    external_controller_pipe: &str,
+    providers: &std::collections::BTreeMap<String, RuleSetProvider>,
+) -> Result<Value, ApplicationError> {
+    build_runtime_config_inner(app, profile_proxies, external_controller_pipe, providers)
+}
+
 pub fn build_runtime_config_with_proxies(
     app: &ApplicationConfig,
     profile_proxies: Option<Vec<Value>>,
     external_controller_pipe: &str,
+) -> Result<Value, ApplicationError> {
+    build_runtime_config_inner(
+        app,
+        profile_proxies,
+        external_controller_pipe,
+        &std::collections::BTreeMap::new(),
+    )
+}
+
+fn build_runtime_config_inner(
+    app: &ApplicationConfig,
+    profile_proxies: Option<Vec<Value>>,
+    external_controller_pipe: &str,
+    rule_provider_overrides: &std::collections::BTreeMap<String, RuleSetProvider>,
 ) -> Result<Value, ApplicationError> {
     let mut map = Mapping::new();
     macro_rules! put {
@@ -393,16 +432,56 @@ pub fn build_runtime_config_with_proxies(
 
     // Duplicate rules are semantically dead (first match wins, so a later copy
     // can never fire) but Mihomo keeps every entry. Keep the first occurrence.
+    // An override with split-out rules (extra_path) adds its companion provider
+    // on the very next rule with the same target: same action, same priority.
     let mut seen_rules = std::collections::HashSet::new();
-    let rules: Vec<&String> = app
-        .rules
-        .iter()
-        .filter(|rule| seen_rules.insert(rule.as_str()))
-        .collect();
+    let mut rules: Vec<String> = Vec::with_capacity(app.rules.len());
+    for rule in &app.rules {
+        if !seen_rules.insert(rule.clone()) {
+            continue;
+        }
+        rules.push(rule.clone());
+        if let Some((set, target)) = rule
+            .strip_prefix("RULE-SET,")
+            .and_then(|rest| rest.split_once(','))
+        {
+            if rule_provider_overrides
+                .get(set)
+                .is_some_and(|provider| provider.extra_path.is_some())
+            {
+                let extra_rule = format!("RULE-SET,{set}-extra,{target}");
+                if seen_rules.insert(extra_rule.clone()) {
+                    rules.push(extra_rule);
+                }
+            }
+        }
+    }
     put!("rules", ser(&rules)?);
 
     if !map.contains_key("rule-providers") {
-        put!("rule-providers", ser(&default_rule_providers())?);
+        let mut providers = default_rule_providers();
+        for (name, provider) in rule_provider_overrides {
+            let mut entry = Mapping::new();
+            entry.insert(Value::from("type"), Value::from("file"));
+            entry.insert(
+                Value::from("behavior"),
+                Value::from(provider.behavior.as_str()),
+            );
+            if !provider.format.is_empty() {
+                entry.insert(Value::from("format"), Value::from(provider.format.as_str()));
+            }
+            entry.insert(Value::from("path"), Value::from(provider.path.as_str()));
+            providers.insert(name.clone(), Value::Mapping(entry));
+            if let Some(extra_path) = provider.extra_path.as_deref() {
+                let mut entry = Mapping::new();
+                entry.insert(Value::from("type"), Value::from("file"));
+                entry.insert(Value::from("behavior"), Value::from("classical"));
+                entry.insert(Value::from("format"), Value::from("yaml"));
+                entry.insert(Value::from("path"), Value::from(extra_path));
+                providers.insert(format!("{name}-extra"), Value::Mapping(entry));
+            }
+        }
+        put!("rule-providers", ser(&providers)?);
     }
 
     Ok(Value::Mapping(map))
@@ -787,6 +866,104 @@ mod tests {
             .filter_map(Value::as_str)
             .collect();
         assert_eq!(rules, vec!["DOMAIN,first.example,DIRECT", "MATCH,扶梯出行"]);
+    }
+
+    #[test]
+    fn provider_overrides_split_extra_rules_with_the_same_target() {
+        let app = test_app();
+        let mut providers = std::collections::BTreeMap::new();
+        providers.insert(
+            "direct".to_string(),
+            RuleSetProvider {
+                behavior: "domain".to_string(),
+                format: "mrs".to_string(),
+                path: "./rules/direct.mrs".to_string(),
+                extra_path: Some("./rules/direct-extra.yaml".to_string()),
+            },
+        );
+        providers.insert(
+            "ad".to_string(),
+            RuleSetProvider {
+                behavior: "domain".to_string(),
+                format: "mrs".to_string(),
+                path: "./rules/ad.mrs".to_string(),
+                extra_path: None,
+            },
+        );
+        let runtime =
+            build_runtime_config_with_providers(&app, None, "pipe:x", &providers).unwrap();
+        let map = runtime.as_mapping().unwrap();
+
+        let rule_providers = map.get("rule-providers").unwrap().as_mapping().unwrap();
+        let direct = rule_providers.get("direct").unwrap().as_mapping().unwrap();
+        assert_eq!(
+            direct.get("behavior").and_then(Value::as_str),
+            Some("domain")
+        );
+        assert_eq!(direct.get("format").and_then(Value::as_str), Some("mrs"));
+        assert_eq!(
+            direct.get("path").and_then(Value::as_str),
+            Some("./rules/direct.mrs")
+        );
+        let extra = rule_providers
+            .get("direct-extra")
+            .unwrap()
+            .as_mapping()
+            .unwrap();
+        assert_eq!(
+            extra.get("behavior").and_then(Value::as_str),
+            Some("classical")
+        );
+        assert_eq!(
+            extra.get("path").and_then(Value::as_str),
+            Some("./rules/direct-extra.yaml")
+        );
+        // No extra provider for a set without split-out rules.
+        assert!(rule_providers.get("ad-extra").is_none());
+        let ad = rule_providers.get("ad").unwrap().as_mapping().unwrap();
+        assert_eq!(ad.get("format").and_then(Value::as_str), Some("mrs"));
+        // Untouched built-in provider keeps the default YAML path.
+        let proxy = rule_providers.get("proxy").unwrap().as_mapping().unwrap();
+        assert_eq!(
+            proxy.get("behavior").and_then(Value::as_str),
+            Some("classical")
+        );
+        assert_eq!(
+            proxy.get("path").and_then(Value::as_str),
+            Some("./rules/proxy.yaml")
+        );
+
+        let rules: Vec<&str> = map
+            .get("rules")
+            .unwrap()
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let direct_pos = rules
+            .iter()
+            .position(|r| *r == "RULE-SET,direct,DIRECT")
+            .unwrap();
+        assert_eq!(rules[direct_pos + 1], "RULE-SET,direct-extra,DIRECT");
+        let ad_pos = rules
+            .iter()
+            .position(|r| *r == "RULE-SET,ad,REJECT")
+            .unwrap();
+        assert!(!rules[ad_pos + 1].starts_with("RULE-SET,ad-extra"));
+        assert!(rules.contains(&"RULE-SET,proxy,扶梯出行"));
+    }
+
+    #[test]
+    fn builtin_rule_set_behaviors_drive_mrs_capability() {
+        use crate::contracts::configuration::{builtin_rule_set_behavior, mrs_rule_sets};
+        assert_eq!(builtin_rule_set_behavior("ad"), Some("domain"));
+        assert_eq!(builtin_rule_set_behavior("ai"), Some("classical"));
+        let mrs: Vec<&str> = mrs_rule_sets().collect();
+        assert_eq!(mrs, vec!["direct", "proxy", "ad"]);
+        for name in crate::contracts::configuration::BUILTIN_RULE_SETS {
+            assert!(builtin_rule_set_behavior(name).is_some(), "{name}");
+        }
     }
 
     #[test]

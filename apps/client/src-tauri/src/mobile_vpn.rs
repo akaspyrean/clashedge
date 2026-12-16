@@ -1,5 +1,6 @@
 #![cfg(mobile)]
 
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
@@ -13,11 +14,26 @@ const START_TIMEOUT: Duration = Duration::from_secs(20);
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const STATUS_POLL: Duration = Duration::from_millis(300);
 
+static VPN_OP: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+
+/// Serialize mobile VPN lifecycle operations: rapid start/stop taps or a
+/// profile/config transaction can otherwise race the plugin and restart (or
+/// duplicate) the embedded core. The VpnService/PacketTunnel remains the sole
+/// owner of the core; this only serializes the Rust commands feeding it.
+fn lifecycle_lock() -> &'static tokio::sync::Mutex<()> {
+    VPN_OP.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
 fn vpn_status(app: &AppHandle) -> Result<tauri_plugin_vpn::VpnStatus> {
     tauri_plugin_vpn::status(app).map_err(|error| Error::Other(error.to_string()))
 }
 
 pub async fn start(app: &AppHandle) -> Result<()> {
+    let _guard = lifecycle_lock().lock().await;
+    start_locked(app).await
+}
+
+async fn start_locked(app: &AppHandle) -> Result<()> {
     if vpn_status(app)?.running {
         return Ok(());
     }
@@ -37,7 +53,7 @@ pub async fn start(app: &AppHandle) -> Result<()> {
     crate::core::spawn::ensure_geodata(&data_dir);
     ensure_shared_assets(app, &data_dir).await;
 
-    let (yaml, _) = crate::core::spawn::runtime_config_yaml(&data_dir, &config)?;
+    let yaml = crate::core::spawn::runtime_config_plan(&data_dir, &config)?.yaml;
 
     let (allowed_apps, disallowed_apps) = match config.per_app.route() {
         clashedge_core::contracts::configuration::AppRoute::Allow(packages) => {
@@ -125,6 +141,11 @@ fn geodata_missing(data_dir: &std::path::Path) -> bool {
 }
 
 pub async fn stop(app: &AppHandle) -> Result<()> {
+    let _guard = lifecycle_lock().lock().await;
+    stop_locked(app).await
+}
+
+async fn stop_locked(app: &AppHandle) -> Result<()> {
     tauri_plugin_vpn::stop(app).map_err(|error| Error::Other(error.to_string()))?;
     let deadline = tokio::time::Instant::now() + STOP_TIMEOUT;
     loop {
@@ -142,11 +163,12 @@ pub async fn stop(app: &AppHandle) -> Result<()> {
 /// Restart only when the VPN is currently serving (config changes must apply
 /// to a live tunnel, but a stopped product must stay stopped).
 pub async fn restart(app: &AppHandle) -> Result<()> {
+    let _guard = lifecycle_lock().lock().await;
     if !vpn_status(app)?.running {
         return Ok(());
     }
-    stop(app).await?;
-    start(app).await
+    stop_locked(app).await?;
+    start_locked(app).await
 }
 
 fn project_core_status(app: &AppHandle, running: bool) {

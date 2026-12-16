@@ -20,7 +20,8 @@ pub mod uri_list;
 pub mod validate;
 
 pub use config::{
-    build_runtime_config, build_runtime_config_with_proxies, builtin_rule_sets, merge_rules,
+    build_runtime_config, build_runtime_config_with_providers, build_runtime_config_with_proxies,
+    builtin_rule_sets, merge_rules, RuleSetProvider,
 };
 
 /// Current Unix time in milliseconds, clamped to `u64`.

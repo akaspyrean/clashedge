@@ -117,7 +117,7 @@ pub(super) async fn wait_mixed_port_ready(
 
 impl CoreManager {
     fn write_runtime_config(&self, config: &Config) -> Result<String> {
-        spawn::write_runtime_config(&self.data_dir, config).map(|(_, hash)| hash)
+        spawn::write_runtime_config(&self.data_dir, config).map(|(_, hash, _)| hash)
     }
 
     /// 进入可解释的 Error 状态并推送 `core-status-changed`。
@@ -232,12 +232,14 @@ impl CoreManager {
         spawn::ensure_rule_files(&data_dir);
         spawn::ensure_geodata(&data_dir);
         let config = self.config();
-        let (runtime_config, hash) = match spawn::write_runtime_config(&data_dir, &config) {
+        let (runtime_config, hash, mrs_full) = match spawn::write_runtime_config(&data_dir, &config)
+        {
             Ok(v) => v,
             Err(e) => return Err(self.transition_to_error_and_emit(e)),
         };
 
-        let spawned = match spawn::spawn_mihomo(&mihomo_path, &data_dir, &runtime_config) {
+        let spawned = match spawn::spawn_mihomo(&mihomo_path, &data_dir, &runtime_config, mrs_full)
+        {
             Ok(s) => s,
             Err(e) => return Err(self.transition_to_error_and_emit(e)),
         };

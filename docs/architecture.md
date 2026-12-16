@@ -114,9 +114,12 @@ Windows shell 仅保留平台 I/O 薄封装：named pipe 名生成、原子落�
   （GLOBAL + 扶梯出行/人工智能/影音视听/人工优选/自动优选）与内置规则链，把订阅节点名
   强制注入叶子组；订阅自带的 proxy-groups/rules 一律不整组采用。
 
-内置规则集一律是本地 `type: file`（`Data/rules/*.yaml`）：刷新由 `geodata::rules` 的**签名清单
+内置规则集一律是本地 `type: file`：刷新由 `geodata::rules` 的**签名清单
 更新器**完成（minisign 验签 + 单调版本 + 路径/URL 白名单 + SHA256 + 内容校验 + 事务替换），
 不再让 mihomo 从 `main` 分支浮动拉取。GeoIP/GeoSite 写入 **Data 根目录**（mihomo 只读那里）。
+清单同时提供 `domain` 行为规则集的 MRS 文件时，运行时优先使用 `rules/<name>.mrs`；YAML 母版里的
+非域名规则（如 `IP-CIDR`）拆到 `rules/<name>-extra.yaml`（classical），紧随原规则同目标生效，匹配语义
+不变。任一文件缺失或校验失败则回退到 classical YAML。
 
 内置规则链（顺序固定）：
 `GEOSITE,private → RULE-SET,direct → RULE-SET,ad → GEOSITE,category-ads-all →
@@ -170,8 +173,9 @@ Other/Help/              # 附属文档
 核心所有权：mihomo 只由 `CoreManager`（`core::spawn`）启动，同一时刻至多一个受管实例。Windows 上所有核心进程
 被纳入应用级 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`，不设内存/CPU 上限），ClashEdge 异常退出时由内核
 回收；Unix 上核心运行在独立进程组，Linux 另设 `PR_SET_PDEATHSIG`，应用被强杀后核心随之退出。正常退出仍先恢复
-系统代理再停止核心。桌面核心以 `GOGC=50` 启动（堆增长余量减半；不设固定 `GOMEMLIMIT`，避免小内存预算在
-大订阅下抖动），移动端内嵌核心不注入该参数。
+系统代理再停止核心。桌面核心默认 `GOGC=50`；当全部 `domain` 规则集均走 MRS 时再附加软限制
+`GOMEMLIMIT=48MiB`（此时活跃堆约 29 MB；classical YAML 下不设，避免低预算 GC 抖动）。移动端内嵌核心
+不注入这些参数。
 
 便携判定：`App/portable.dat` **或** `App/clash-edge-core.exe` 存在（改名/换盘符可自愈）。
 便携模式下 mihomo 固定解析 `<exe_dir>/App/clash-edge-core.exe`，无 %APPDATA% 静默回退。

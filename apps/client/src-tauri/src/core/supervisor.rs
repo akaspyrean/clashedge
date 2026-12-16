@@ -279,20 +279,21 @@ impl CoreManager {
                 if let Some(addr) = controller_override.read().clone() {
                     cfg.proxy.external_controller = addr;
                 }
-                let (runtime_config, hash) = match spawn::write_runtime_config(&data_dir, &cfg) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        error!("Failed to write runtime config for restart: {}", e);
-                        break;
-                    }
-                };
+                let (runtime_config, hash, mrs_full) =
+                    match spawn::write_runtime_config(&data_dir, &cfg) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            error!("Failed to write runtime config for restart: {}", e);
+                            break;
+                        }
+                    };
                 // 本次恢复尝试从现在起算稳定运行时间：若就绪探测失败，
                 // 下一次崩溃不能被误判为「稳定运行后的偶发崩溃」而清空熔断窗口。
                 *started_at
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner()) =
                     Some(std::time::Instant::now());
-                match spawn::spawn_mihomo(&mihomo_path, &data_dir, &runtime_config) {
+                match spawn::spawn_mihomo(&mihomo_path, &data_dir, &runtime_config, mrs_full) {
                     Ok(spawned) => {
                         let stdout_offset = spawned.stdout_offset;
                         let child = spawned.child;

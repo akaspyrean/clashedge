@@ -23,25 +23,33 @@ use crate::config::model::Config;
 #[cfg(windows)]
 use crate::core::controller::controller_pipe_name;
 use crate::util::error::{Error, Result};
-use crate::util::job::assign_child_to_job;
+use crate::util::job::{assign_child_to_job, prepare_core_job};
 use crate::util::paths::sanitize_profile_name;
 use crate::util::process::{owns_pid, port_owner, terminate_owned};
-use clashedge_core::config::build_runtime_config_with_proxies as app_build_runtime_config_with_proxies;
 
 /// 单个 mihomo 日志文件的轮转阈值
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
 /// Go GC target for the managed desktop core: grow the heap by 50 % over the
-/// live heap instead of the default 100 %.
+/// live heap instead of the default 100 %. Scales with the live set, so no
+/// subscription size can push the GC goal below it.
 ///
-/// Measured with mihomo v1.19.33 and the real built-in rule chain (live heap
-/// settles at ~46 MB): the GC goal drops from ~112 MB to ~87 MB with ~1 s of
-/// extra startup CPU. `GOMEMLIMIT` was rejected: a fixed 64 MiB limit thrashes
-/// (20 s CPU vs 3 s) because the live heap alone is 46 MB, while 128 MiB never
-/// binds. `GOGC` scales with the live heap, so no subscription size can push it
-/// below the live set. Never applied to the mobile embedded core, which lives
-/// in the app process.
+/// Measured with mihomo v1.19.33 and the real built-in rule chain: with the
+/// classical YAML providers (live heap ~46 MB) the high-water goal drops from
+/// ~112 MB to ~87 MB. Never applied to the mobile embedded core, which shares
+/// the app process.
 const CORE_GOGC: &str = "50";
+
+/// Soft Go memory limit used only while every MRS-capable built-in rule set is
+/// served from MRS (live heap ~29 MB instead of ~46 MB).
+///
+/// `GOMEMLIMIT` is a soft GC goal, not a hard allocation cap. With MRS active,
+/// 48 MiB keeps the core near 61 MB working set / 93 MB private bytes with
+/// ~0.4-0.6 s startup CPU (vs ~95-130 MB working set and ~0.3-2.5 s CPU
+/// without it or before MRS). It is deliberately NOT set for classical YAML
+/// rules: a 64 MiB limit there thrashes (20 s CPU vs 3 s) because the live
+/// heap alone is 46 MB. Never applied to the mobile embedded core.
+const CORE_GOMEMLIMIT_MRS: &str = "48MiB";
 
 fn short_hash(bytes: &[u8]) -> String {
     crate::util::hash::hex_encode(&Sha256::digest(bytes)[..8])
@@ -64,7 +72,20 @@ pub fn read_profile(data_dir: &Path, name: &str) -> Option<String> {
     std::fs::read_to_string(data_dir.join("profiles").join(format!("{}.yaml", safe))).ok()
 }
 
+pub struct RuntimeConfigPlan {
+    pub yaml: String,
+    pub hash: String,
+    /// Every MRS-capable built-in rule set resolves to an MRS provider.
+    pub all_mrs: bool,
+}
+
+#[cfg(test)]
 pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, String)> {
+    let plan = runtime_config_plan(data_dir, config)?;
+    Ok((plan.yaml, plan.hash))
+}
+
+pub fn runtime_config_plan(data_dir: &Path, config: &Config) -> Result<RuntimeConfigPlan> {
     let enabled = crate::config::profile_state::enabled_profiles(data_dir, &config.general.profile);
     let mut contents: Vec<(String, String)> = Vec::new();
     for name in &enabled {
@@ -167,33 +188,43 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
     let pipe = controller_pipe_name(&effective_config.proxy.secret);
     #[cfg(not(windows))]
     let pipe = String::new();
-    let runtime = app_build_runtime_config_with_proxies(effective_config, proxies, &pipe)
-        .map_err(|e| Error::Other(format!("build runtime config: {}", e)))?;
+    let rule_providers = crate::core::rule_sets::resolve(data_dir);
+    let runtime = clashedge_core::config::build_runtime_config_with_providers(
+        effective_config,
+        proxies,
+        &pipe,
+        &rule_providers.overrides,
+    )
+    .map_err(|e| Error::Other(format!("build runtime config: {}", e)))?;
     let yaml = serde_norway::to_string(&runtime)?;
     let hash = short_hash(yaml.as_bytes());
-    Ok((yaml, hash))
+    Ok(RuntimeConfigPlan {
+        yaml,
+        hash,
+        all_mrs: rule_providers.all_mrs,
+    })
 }
 
-pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf, String)> {
-    let (yaml, hash) = runtime_config_yaml(data_dir, config)?;
+pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf, String, bool)> {
+    let plan = runtime_config_plan(data_dir, config)?;
     let path = runtime_config_path(data_dir);
     if let Ok(existing) = std::fs::read_to_string(&path) {
         let existing_hash = short_hash(existing.as_bytes());
-        if existing_hash == hash {
+        if existing_hash == plan.hash {
             debug!(
                 "Runtime config unchanged (hash {}); skipping disk write",
-                hash
+                plan.hash
             );
-            return Ok((path, hash));
+            return Ok((path, plan.hash, plan.all_mrs));
         }
     }
-    crate::util::atomic::atomic_write(&path, yaml.as_bytes())?;
+    crate::util::atomic::atomic_write(&path, plan.yaml.as_bytes())?;
     info!(
         "Runtime config written to {} (hash {})",
         crate::util::paths::redact_path_for_log(&path),
-        hash
+        plan.hash
     );
-    Ok((path, hash))
+    Ok((path, plan.hash, plan.all_mrs))
 }
 
 // ---------------------------------------------------------------------------
@@ -452,7 +483,12 @@ pub struct Spawned {
     pub stdout_offset: u64,
 }
 
-pub fn spawn_mihomo(mihomo_path: &Path, data_dir: &Path, runtime_config: &Path) -> Result<Spawned> {
+pub fn spawn_mihomo(
+    mihomo_path: &Path,
+    data_dir: &Path,
+    runtime_config: &Path,
+    mrs_full: bool,
+) -> Result<Spawned> {
     crate::core::integrity::verify_core_binary(mihomo_path)?;
     let logs_dir = data_dir.join("logs");
     let _ = std::fs::create_dir_all(&logs_dir);
@@ -465,6 +501,9 @@ pub fn spawn_mihomo(mihomo_path: &Path, data_dir: &Path, runtime_config: &Path) 
     cmd.current_dir(data_dir);
     // Child-only environment: the user's global environment is untouched.
     cmd.env("GOGC", CORE_GOGC);
+    if mrs_full {
+        cmd.env("GOMEMLIMIT", CORE_GOMEMLIMIT_MRS);
+    }
     cmd.stdout(std::process::Stdio::from(stdout_file))
         .stderr(std::process::Stdio::from(stderr_file));
     #[cfg(target_os = "windows")]
@@ -480,16 +519,25 @@ pub fn spawn_mihomo(mihomo_path: &Path, data_dir: &Path, runtime_config: &Path) 
         {
             // The kernel kills the core when ClashEdge dies without running
             // exit handlers (crash, SIGKILL). Event driven, no watchdog.
+            // If the parent died between fork and prctl, the signal never
+            // fires, so verify the parent PID right after arming it.
+            let parent_pid = std::process::id() as libc::pid_t;
             unsafe {
-                cmd.pre_exec(|| {
+                cmd.pre_exec(move || {
                     if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
                         return Err(std::io::Error::last_os_error());
+                    }
+                    if libc::getppid() != parent_pid {
+                        libc::_exit(1);
                     }
                     Ok(())
                 });
             }
         }
     }
+    // Create the job before the process exists so assignment happens as early
+    // as possible (a sandbox refusing the job still falls back gracefully).
+    prepare_core_job();
     let mut child = cmd.spawn().map_err(Error::from)?;
     // Bind to the job before anything else: from here on an app crash kills
     // the core without relying on the next launch's orphan reclaim.
@@ -653,6 +701,88 @@ mod tests {
             std::env::temp_dir().join(format!("clashedge-spawn-{}-{}", tag, std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn runtime_config_uses_mrs_providers_and_falls_back_per_set() {
+        let d = scratch("mrs-providers");
+        std::fs::create_dir_all(d.join("rules")).unwrap();
+        let mixed = "payload:\n  - \"DOMAIN-SUFFIX,example.com\"\n  - \"IP-CIDR,1.1.1.0/24\"\n";
+        for name in ["direct", "proxy", "ad"] {
+            std::fs::write(d.join("rules").join(format!("{name}.mrs")), b"mrs-bytes").unwrap();
+            std::fs::write(d.join("rules").join(format!("{name}.yaml")), mixed).unwrap();
+        }
+
+        let plan = runtime_config_plan(&d, &Config::default()).unwrap();
+        assert!(plan.all_mrs);
+        let value: serde_norway::Value = serde_norway::from_str(&plan.yaml).unwrap();
+        let providers = value
+            .get("rule-providers")
+            .and_then(|v| v.as_mapping())
+            .unwrap();
+        let direct = providers
+            .get("direct")
+            .and_then(|v| v.as_mapping())
+            .unwrap();
+        assert_eq!(
+            direct.get("behavior").and_then(|v| v.as_str()),
+            Some("domain")
+        );
+        assert_eq!(direct.get("format").and_then(|v| v.as_str()), Some("mrs"));
+        assert_eq!(
+            direct.get("path").and_then(|v| v.as_str()),
+            Some("./rules/direct.mrs")
+        );
+        let extra = providers
+            .get("direct-extra")
+            .and_then(|v| v.as_mapping())
+            .unwrap();
+        assert_eq!(
+            extra.get("path").and_then(|v| v.as_str()),
+            Some("./rules/direct-extra.yaml")
+        );
+        let rules: Vec<&str> = value
+            .get("rules")
+            .and_then(|v| v.as_sequence())
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        let pos = rules
+            .iter()
+            .position(|r| *r == "RULE-SET,direct,DIRECT")
+            .unwrap();
+        assert_eq!(rules[pos + 1], "RULE-SET,direct-extra,DIRECT");
+        assert!(rules.contains(&"RULE-SET,proxy-extra,扶梯出行"));
+
+        // Removing one MRS file drops complete coverage and keeps that set on
+        // the classical YAML provider without an extra provider.
+        std::fs::remove_file(d.join("rules").join("proxy.mrs")).unwrap();
+        let plan = runtime_config_plan(&d, &Config::default()).unwrap();
+        assert!(!plan.all_mrs);
+        let value: serde_norway::Value = serde_norway::from_str(&plan.yaml).unwrap();
+        let proxy = value
+            .get("rule-providers")
+            .and_then(|v| v.get("proxy"))
+            .and_then(|v| v.as_mapping())
+            .unwrap();
+        assert_eq!(
+            proxy.get("behavior").and_then(|v| v.as_str()),
+            Some("classical")
+        );
+        assert_eq!(
+            proxy.get("path").and_then(|v| v.as_str()),
+            Some("./rules/proxy.yaml")
+        );
+        let rules: Vec<&str> = value
+            .get("rules")
+            .and_then(|v| v.as_sequence())
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert!(!rules.iter().any(|r| r.starts_with("RULE-SET,proxy-extra,")));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

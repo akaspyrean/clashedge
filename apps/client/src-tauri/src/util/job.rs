@@ -71,6 +71,15 @@ fn core_job() -> Option<&'static OwnedHandle> {
         .as_ref()
 }
 
+/// Create the application's core job ahead of a spawn so the child can be
+/// assigned immediately after creation. No-op on non-Windows platforms.
+pub fn prepare_core_job() {
+    #[cfg(windows)]
+    {
+        let _ = core_job();
+    }
+}
+
 /// Bind a freshly spawned core process to the application's core job.
 ///
 /// Returns `Ok(())` when the OS refuses the assignment: the job is an
