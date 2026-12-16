@@ -113,13 +113,10 @@ jobs:
           "
           fail=0
           for entry in $(git ls-tree --name-only HEAD); do
-            case "$allowed" in
-              *" $entry "*) ;;
-              *)
-                echo "::error::Unexpected entry at repository root: $entry (move it into a domain directory, or update the allowlist deliberately)"
-                fail=1
-                ;;
-            esac
+            if ! grep -qxF -- "$entry" <<< "$allowed"; then
+              echo "::error::Unexpected entry at repository root: $entry (move it into a domain directory, or update the allowlist deliberately)"
+              fail=1
+            fi
           done
           exit "$fail"
 
