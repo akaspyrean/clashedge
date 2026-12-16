@@ -245,59 +245,67 @@ fn build_proxy_group_items(
     Ok((items, id_map))
 }
 
-/// 托盘图标：系统代理开 → 绿（活跃态）；系统代理关 → 蓝（闲置态）。
-/// 运行时解码内置 32x32 PNG，按 RGBA 重绘成 `tauri::image::Image`，
-/// 不额外引入图标资源文件。托盘尺寸小，32x32 源图由 Windows 自行缩放。
+fn proxy_active(config: &Config) -> bool {
+    config.general.system_proxy || config.tun.enable
+}
+
+/// 托盘主体色：代理未启用 → 中性灰；启用后按代理模式区分
+/// （规则=绿、全局=琥珀、直连=蓝）。light/dark 对应任务栏明暗。
+fn tray_body_color(config: &Config, light_taskbar: bool) -> (u8, u8, u8, u8) {
+    use crate::design_tokens as token;
+    if !proxy_active(config) {
+        return if light_taskbar {
+            token::TRAY_IDLE_LIGHT
+        } else {
+            token::TRAY_IDLE_DARK
+        };
+    }
+    let (light, dark) = match config.general.proxy_mode.as_str() {
+        "global" => (token::TRAY_GLOBAL_LIGHT, token::TRAY_GLOBAL_DARK),
+        "direct" => (token::TRAY_DIRECT_LIGHT, token::TRAY_DIRECT_DARK),
+        _ => (token::TRAY_RULE_LIGHT, token::TRAY_RULE_DARK),
+    };
+    if light_taskbar {
+        light
+    } else {
+        dark
+    }
+}
+
+fn tray_glyph_color(light_taskbar: bool) -> (u8, u8, u8, u8) {
+    if light_taskbar {
+        crate::design_tokens::TRAY_GLYPH_LIGHT
+    } else {
+        crate::design_tokens::TRAY_GLYPH_DARK
+    }
+}
+
+/// 托盘图标：品牌标记按「代理状态 + 代理模式」着色。
 ///
-/// WCAG 1.4.3/1.4.11 对比度：单一纯色不可能同时对纯黑和纯白任务栏都 ≥4.5:1
-/// （对白 ≥4.5 需 L≤0.175，对黑 ≥4.5 需 L≥0.175，二者互斥），所以按系统主题
-/// 取两套配色——浅色任务栏用深色猫身+白眼，深色任务栏用浅色猫身+深眼：
-/// - 浅色任务栏（AppsUseLightTheme=1）：
-///   开=深绿 #0A5A2A (8.37:1)  关=深蓝 #174FA0 (7.89:1)  眼睛=白 #FFFFFF
-/// - 深色任务栏（AppsUseLightTheme=0）：
-///   开=浅绿 #96DFB0 (13.48:1) 关=浅蓝 #A8C8F5 (12.25:1) 眼睛=深 #242428
+/// 运行时解码内置 32x32 PNG 并按 RGBA 重绘，不额外引入托盘专用资源。
+/// - 主体（品牌蓝形状）：代理未启用（系统代理与 TUN 均关闭）为中性灰；
+///   启用后按模式着色（规则=绿、全局=琥珀、直连=蓝）。
+/// - 图形（源图中的近白像素）：浅色任务栏用白色，深色任务栏用深色。
 ///
-/// 眼睛-猫身对比度（小尺寸细节，按 AAA 文本级 ≥7:1 复核）：
-/// 浅色开 8.37:1 / 浅色关 7.89:1 / 深色开 9.93:1 / 深色关 9.02:1 —— 均 ≥7:1。
+/// WCAG 1.4.3/1.4.11：单一纯色不可能同时对纯黑和纯白任务栏都 ≥4.5:1，
+/// 所以 light/dark 各有一套配色（浅色任务栏用深色、深色任务栏用浅色）。
 ///
-/// 猫身-任务栏背景对比度（整图）：浅色开 8.37 / 浅色关 7.89 / 深色开 12.18 /
-/// 深色关 11.07 —— 均 ≥7:1。眼睛永远被猫身包围（眼睛区域只在猫身内部，
-/// 不触透明背景），故「眼睛-任务栏」不作为衡量项。
-///
-/// 源图（32x32.png）是参考包原图标：深蓝猫身 + 纯黑轮廓/耳朵 + 两个白色
-/// 眼睛点。眼睛点已在源图上扩大为约 4x4（用户要求「把白点扩大一点点」），
-/// 运行时不再做膨胀，直接按 sum≥380 识别白点着色，保持参考包原貌。
-///
-/// 阈值约束：
-/// - `sum>=380`：白眼睛是亮白像素（sum≈765），而深蓝猫身 sum≈159、纯黑的
-///   耳朵/轮廓像素 sum 更低——低于该阈值会把猫身或耳朵误判为眼睛；
-/// - 不做膨胀：源图眼睛点已扩大为约 4x4，再膨胀会把白点扩成大斑块，
-///   失去参考包原貌。
-/// - 当前：阈值 `sum>=380` 精准匹配白点眼睛，猫身与眼睛各自正确着色，无膨胀。
+/// 像素分类用「三通道均 ≥200」识别白色图形，不用 RGB 求和阈值：
+/// 品牌蓝 r+g+b=377，旧的求和阈值 380 会把主体误判为图形；抗锯齿边缘
+/// 保留原 alpha，由通道阈值自然过渡。
 pub fn build_tray_icon(
     config: &Config,
 ) -> crate::util::error::Result<tauri::image::Image<'static>> {
-    let bytes = include_bytes!("../../icons/cat-32x32.png");
+    let bytes = include_bytes!("../../icons/32x32.png");
     let img = image::load_from_memory(bytes)
         .map_err(|e| crate::util::error::Error::Other(format!("tray icon decode failed: {}", e)))?
         .to_rgba8();
     let (w, h) = img.dimensions();
 
     let light_taskbar = crate::util::autostart::is_light_taskbar();
-    let (body_r, body_g, body_b, _) = match (config.general.system_proxy, light_taskbar) {
-        (true, true) => crate::design_tokens::TRAY_ON_LIGHT,
-        (false, true) => crate::design_tokens::TRAY_OFF_LIGHT,
-        (true, false) => crate::design_tokens::TRAY_ON_DARK,
-        (false, false) => crate::design_tokens::TRAY_OFF_DARK,
-    };
-    let (eye_r, eye_g, eye_b, _) = if light_taskbar {
-        crate::design_tokens::TRAY_EYE_LIGHT
-    } else {
-        crate::design_tokens::TRAY_EYE_DARK
-    };
+    let (body_r, body_g, body_b, _) = tray_body_color(config, light_taskbar);
+    let (glyph_r, glyph_g, glyph_b, _) = tray_glyph_color(light_taskbar);
 
-    // 识别眼睛像素（亮白，sum>=380）并着色。源图白点已扩为 4x4，不做膨胀。
-    // 猫身是深蓝（sum≈159），轮廓/耳朵是纯黑（sum≈0），阈值 380 精准匹配白点。
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
@@ -306,9 +314,8 @@ pub fn build_tray_icon(
                 rgba.extend_from_slice(&[r, g, b, a]);
                 continue;
             }
-            let sum = (r as u32) + (g as u32) + (b as u32);
-            if sum >= 380 {
-                rgba.extend_from_slice(&[eye_r, eye_g, eye_b, a]);
+            if r >= 200 && g >= 200 && b >= 200 {
+                rgba.extend_from_slice(&[glyph_r, glyph_g, glyph_b, a]);
             } else {
                 rgba.extend_from_slice(&[body_r, body_g, body_b, a]);
             }
@@ -394,7 +401,69 @@ pub fn update_tray_menu(
 
 #[cfg(test)]
 mod tests {
-    use super::elide_middle;
+    use super::*;
+
+    #[test]
+    fn tray_palette_tracks_proxy_state_and_mode() {
+        let mut config = crate::config::model::Config::default();
+        config.general.system_proxy = false;
+        config.tun.enable = false;
+        let idle = tray_body_color(&config, true);
+        config.general.system_proxy = true;
+        config.general.proxy_mode = "rule".to_string();
+        let rule = tray_body_color(&config, true);
+        config.general.proxy_mode = "global".to_string();
+        let global = tray_body_color(&config, true);
+        config.general.proxy_mode = "direct".to_string();
+        let direct = tray_body_color(&config, true);
+        for (a, b) in [
+            (idle, rule),
+            (rule, global),
+            (global, direct),
+            (direct, idle),
+        ] {
+            assert_ne!(a, b, "each state needs its own colour");
+        }
+        // TUN counts as active even when the system proxy is off.
+        config.general.system_proxy = false;
+        config.tun.enable = true;
+        assert_eq!(tray_body_color(&config, true), direct);
+        // Light and dark taskbars use different palettes.
+        assert_ne!(
+            tray_body_color(&config, true),
+            tray_body_color(&config, false)
+        );
+    }
+
+    #[test]
+    fn tray_icon_recolours_every_opaque_pixel() {
+        let mut config = crate::config::model::Config::default();
+        config.general.system_proxy = true;
+        config.general.proxy_mode = "global".to_string();
+        let light = crate::util::autostart::is_light_taskbar();
+        let body = tray_body_color(&config, light);
+        let glyph = tray_glyph_color(light);
+        let image = build_tray_icon(&config).expect("tray icon");
+        let pixels: Vec<[u8; 4]> = image
+            .rgba()
+            .chunks(4)
+            .map(|p| [p[0], p[1], p[2], p[3]])
+            .collect();
+        let opaque: std::collections::HashSet<[u8; 3]> = pixels
+            .iter()
+            .filter(|p| p[3] > 0)
+            .map(|p| [p[0], p[1], p[2]])
+            .collect();
+        assert_eq!(
+            opaque,
+            std::collections::HashSet::from([
+                [body.0, body.1, body.2],
+                [glyph.0, glyph.1, glyph.2]
+            ]),
+            "opaque pixels must be exactly the body or glyph colour"
+        );
+        assert!(pixels.iter().any(|p| p[3] == 0), "transparency is kept");
+    }
 
     #[test]
     fn short_name_unchanged() {

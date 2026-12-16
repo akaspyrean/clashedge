@@ -710,7 +710,7 @@ pub(crate) fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri:
 
     #[cfg(target_os = "windows")]
     {
-        let bytes = include_bytes!("../icons/cat-256x256.png");
+        let bytes = include_bytes!("../icons/128x128@2x.png");
         match image::load_from_memory(bytes) {
             Ok(img) => {
                 let rgba = img.to_rgba8();
