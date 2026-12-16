@@ -53,8 +53,6 @@ ClashEdge/                      # 便携根目录 (用户解压位置)
 └── (用户自建)                  # 用户可自建文件夹
 ```
 
----
-
 ## 🔑 关键设计原则
 
 ### 三分离
@@ -75,8 +73,6 @@ ClashEdge/                      # 便携根目录 (用户解压位置)
 - **改名/换盘符/移动整个文件夹** 均可自愈，无硬编码路径
 - 便携模式下 mihomo 固定解析 `<exe_dir>/App/ClashEdge/clash-edge-core.exe`
 - **无 `%APPDATA%` 静默回退**：便携模式严格使用 `Data/`，绝不写用户配置文件夹
-
----
 
 ## 🚀 启动器行为 (`ClashEdge.exe`)
 
@@ -148,8 +144,6 @@ Data/update-staging/           # 暂存区 (由内层下载、验签后写入)
 
 > **设计理由**：避免 `Directory.Move(App, App.backup)` 因内层 exe 正在运行而失败，导致已验签更新包被静默丢弃。
 
----
-
 ## 📦 Data/ 目录详解
 
 ### config.yaml (用户配置)
@@ -216,8 +210,6 @@ profiles/
 - 核心启动成功后写入，停止确认后删除
 - **孤儿回收**：下次启动前读取 → 校验映像路径匹配 → 终止残留进程 → 删除文件
 
----
-
 ## 🔄 数据迁移与备份
 
 ### 完整迁移 (换电脑/换盘符/重装系统)
@@ -241,8 +233,6 @@ Data/rules/          # 可选，自动更新会恢复
 - `runtime-config.yaml`：每次启动重新生成，无需迁移
 - `Data/DefaultData/`：随程序更新，用户数据不受影响
 
----
-
 ## 🛡️ 权限与安全
 
 | 文件/目录 | 权限建议 | 说明 |
@@ -262,8 +252,6 @@ Data/rules/          # 可选，自动更新会恢复
 - `App/ClashEdge/wintun.dll` (Wintun 驱动)
 - `Data/` 目录 (频繁读写，排除扫描可提升性能)
 
----
-
 ## 🔧 故障排查
 
 | 现象 | 排查步骤 |
@@ -273,8 +261,6 @@ Data/rules/          # 可选，自动更新会恢复
 | 更新后无法启动 | 1. 查看 `Data/logs/launcher.log` 2. 检查 `App.backup.*` 是否存在 → 手动恢复 3. 删除 `Data/update-staging/` 重试 |
 | 配置丢失 | 1. 确认 `Data/config.yaml` 存在 2. 检查是否误删 `Data/` 3. 便携模式下无 `%APPDATA%` 回退 |
 | TUN 无法开启 | 1. 以管理员运行 2. 企业策略禁止驱动安装 3. `wintun.dll` 签名验证失败 |
-
----
 
 ## 📋 打包清单 (发布时)
 
@@ -301,7 +287,5 @@ ClashEdge-portable-win64.zip
 - `portable-manifest.json` / `portable-manifest.json.minisig` - 仅在配置了可信更新密钥时发布；无密钥时不提供自动更新，用户手动下载
 
 SHA256 仅用于完整性校验，不代表数字签名或发布者身份验证。
-
----
 
 > **核心原则**：**程序可替换、数据可迁移、更新可回滚、便携无依赖**。
