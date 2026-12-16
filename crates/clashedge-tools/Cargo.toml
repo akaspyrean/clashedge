@@ -14,7 +14,14 @@ regex = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.11"
+# Same verify-only parser as the shipped updater: unwrap-minisig must never
+# emit a signature the client cannot decode.
+minisign-verify = "0.3"
 zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+# Throwaway-key signing for the release signature contract test.
+minisign = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

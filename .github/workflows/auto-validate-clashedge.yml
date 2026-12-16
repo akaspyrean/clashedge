@@ -175,6 +175,15 @@ jobs:
           cargo clippy --manifest-path ../../../crates/clashedge-core/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path ../../../crates/clashedge-core/Cargo.toml --all-targets
 
+      # The release workflow's contract with our own Rust tooling: every
+      # subcommand/option it invokes must exist, and Tauri Base64 signatures
+      # must unwrap to Minisign text the shipped client verifier accepts.
+      - name: Release tool format / clippy / contract tests
+        run: |
+          cargo fmt --manifest-path crates/clashedge-tools/Cargo.toml --check
+          cargo clippy --manifest-path crates/clashedge-tools/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path crates/clashedge-tools/Cargo.toml --all-targets
+
       - name: Cross-check the shared core for Android
         working-directory: apps/client/src-tauri
         run: cargo check --manifest-path ../../../crates/clashedge-core/Cargo.toml --target aarch64-linux-android
