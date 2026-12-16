@@ -13,9 +13,20 @@ ClashEdge 只有一个公共 UI、一个 Rust 业务核心、一个版本来源�
 | Android | JDK 17、Android SDK/NDK、Rust Android target | `pnpm exec tauri android init --ci` → `pnpm exec tauri android build --apk --aab --split-per-abi --target aarch64 armv7` |
 | iOS | macOS + Xcode、Rust Apple targets、Go 1.26 | `pnpm exec tauri ios init --ci` → 注入 PacketTunnel → `pnpm exec tauri ios build --debug --target aarch64-sim --ci` |
 
-质量门（`auto-validate-clashedge.yml`）按路径感知运行：TypeScript 类型检查与测试、Rust fmt/clippy/test、
-生成文件一致性、颜色硬编码检查、五平台真实构建与 Mihomo AAR/XCFramework 构建。
-普通 UI 修改不重新编译 Mihomo；公共核心修改触发全部相关平台验证。
+## CI 验证
+
+`.github/workflows/auto-validate-clashedge.yml` 分四层执行，普通 PR 只运行变更影响范围内的必要检查：
+
+1. **变更影响分析**：`scripts/ci/classify-changes.ts` 基于 git diff（含重命名、删除）判定受影响的模块与平台；
+   未知路径、分析失败或改动 CI 自身时自动升级为全量验证。
+2. **质量检查**：TypeScript 类型检查与测试、Rust fmt/clippy/test、生成文件一致性、颜色硬编码检查、依赖审计。
+3. **平台验证**：仅验证实际受影响的平台（Windows shell、macOS/Linux 桌面编译、iOS、Android、
+   Mihomo AAR/XCFramework）。普通 PR 不生成 DMG/AppImage/DEB 等发行包；完整打包由打包配置变更、
+   定时全量任务与正式发行执行。
+4. **合并门禁**：`validate-merge` 是唯一必需检查。必要作业失败、取消、超时或缺失都会阻止合并；
+   只有变更分析明确判定不需要的作业才允许跳过。
+
+每周定时任务与手动触发执行五平台全量验证；正式发行仍走 `manual-release-clashedge.yml`。
 
 ## 发行流程
 
