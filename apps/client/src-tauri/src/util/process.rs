@@ -198,7 +198,6 @@ pub fn stable_hash(value: &str) -> u64 {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
-    #[cfg(target_os = "macos")]
     use std::process::Command;
 
     pub(super) fn image_path(pid: u32) -> Option<std::path::PathBuf> {
@@ -268,7 +267,7 @@ mod imp {
             return Ok(false);
         };
         if !same_path(&image, expected) {
-            return Err(crate::util::error::Error::Other(format!(
+            return Err(Error::Other(format!(
                 "refusing to terminate PID {pid}: image {} does not match {}",
                 image.display(),
                 expected.display()
