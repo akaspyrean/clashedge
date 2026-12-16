@@ -37,7 +37,7 @@ const RULE_PANEL_ORDER: string[] = ["proxy", "ai", "media", "auto", "manual"];
 
 const header: string = [
   "// AUTO-GENERATED - do not edit.",
-  "// Source: shared/product.json  ·  Generator: scripts/product/build.ts  ·  Run: npm run product (apps/windows)",
+  "// Source: shared/product.json  ·  Generator: scripts/product/build.ts  ·  Run: npm run product (apps/client)",
   "",
   "export type SemanticGroupId =",
   '  | "manual"',

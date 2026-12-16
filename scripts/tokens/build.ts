@@ -29,7 +29,7 @@ const tokens: Tokens = JSON.parse(
 const outputs = {
   css: resolve(root, "shared", "ui", "src", "styles", "tokens.css"),
   ts: resolve(root, "shared", "ui", "src", "styles", "tokens.generated.ts"),
-  rust: resolve(root, "apps", "windows", "src-tauri", "src", "design_tokens.rs"),
+  rust: resolve(root, "apps", "client", "src-tauri", "src", "design_tokens.rs"),
   android: resolve(
     root,
     "crates",

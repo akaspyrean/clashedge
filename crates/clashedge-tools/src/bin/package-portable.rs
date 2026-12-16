@@ -13,12 +13,12 @@ fn main() -> Result<()> {
     let release_exe = args
         .get("release-exe")
         .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("apps/windows/src-tauri/target/release/ClashEdge.exe"));
+        .unwrap_or_else(|| root.join("apps/client/src-tauri/target/release/ClashEdge.exe"));
     let launcher_exe = args
         .get("launcher-exe")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            root.join("apps/windows/src-tauri/target/release/clash-edge-launcher.exe")
+            root.join("apps/client/src-tauri/target/release/clash-edge-launcher.exe")
         });
     let assets = args
         .get("assets")

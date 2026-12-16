@@ -16,7 +16,7 @@
 /apps/android/ @akaspyrean
 
 # Windows Rust core
-/apps/windows/src-tauri/src/ @akaspyrean
+/apps/client/src-tauri/src/ @akaspyrean
 
 # Design system (tokens source of truth)
 /design/ @akaspyrean

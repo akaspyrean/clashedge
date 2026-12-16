@@ -47,8 +47,8 @@ jobs:
               - 'shared/ui/**'
               # A workflow edit must exercise the jobs it changes.
               - '.github/workflows/**'
-              - 'apps/windows/vite.config.ts'
-              - 'apps/windows/package.json'
+              - 'apps/client/vite.config.ts'
+              - 'apps/client/package.json'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
@@ -60,7 +60,7 @@ jobs:
               - 'crates/tauri-plugin-vpn/**'
               - 'crates/clashedge-launcher/**'
               - 'crates/clashedge-tools/**'
-              - 'apps/windows/src-tauri/**'
+              - 'apps/client/src-tauri/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
             android:
@@ -69,11 +69,11 @@ jobs:
               - 'crates/tauri-plugin-vpn/**'
               - '.github/workflows/hybrid-build-mihomo-aar.yml'
             ios:
-              - 'apps/ios/**'
+              - 'apps/client/ios/**'
               - 'packaging/ios/**'
               - 'scripts/ios/**'
             windows:
-              - 'apps/windows/**'
+              - 'apps/client/**'
               - 'packaging/**'
 
   # 根目录守卫：只允许「GitHub 标准社区文件 + 工具链入口文件」。
@@ -147,30 +147,30 @@ jobs:
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
-            apps/windows/src-tauri
+            apps/client/src-tauri
             crates/clashedge-core
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Typecheck shared UI
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm run typecheck
 
       - name: Rust format
-        working-directory: apps/windows/src-tauri
+        working-directory: apps/client/src-tauri
         run: cargo fmt --check
 
       - name: Rust clippy
-        working-directory: apps/windows/src-tauri
+        working-directory: apps/client/src-tauri
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Rust tests
-        working-directory: apps/windows/src-tauri
+        working-directory: apps/client/src-tauri
         run: cargo test --all-targets
 
       - name: Core and FFI format / clippy / tests
-        working-directory: apps/windows/src-tauri
+        working-directory: apps/client/src-tauri
         run: |
           for manifest in ../../../crates/clashedge-core/Cargo.toml ../../../crates/clashedge-ffi/Cargo.toml; do
             cargo fmt --manifest-path "$manifest" --check
@@ -179,7 +179,7 @@ jobs:
           done
 
       - name: Cross-check the shared core for Android
-        working-directory: apps/windows/src-tauri
+        working-directory: apps/client/src-tauri
         run: |
           cargo check --manifest-path ../../../crates/clashedge-core/Cargo.toml --target aarch64-linux-android
           cargo check --manifest-path ../../../crates/clashedge-ffi/Cargo.toml --target aarch64-linux-android
@@ -188,7 +188,7 @@ jobs:
         run: pnpm audit --audit-level critical
 
       - name: Generated files are up to date
-        working-directory: apps/windows
+        working-directory: apps/client
         run: |
           pnpm run tokens -- --check
           pnpm run product -- --check
@@ -197,7 +197,7 @@ jobs:
         run: cargo run -p clashedge-tools --bin check-ui-colors -- --root .
 
       - name: UI tests
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm test
 
   ios-core:
@@ -282,14 +282,14 @@ jobs:
           MIHOMO_SOURCE: ${{ github.workspace }}/mihomo-source
         run: |
           chmod +x packaging/ios/build-mihomo-xcframework.sh
-          packaging/ios/build-mihomo-xcframework.sh apps/ios/Frameworks
-          lipo -info "$(find apps/ios/Frameworks/MihomoCore.xcframework -name libmihomo.a | head -1)"
+          packaging/ios/build-mihomo-xcframework.sh apps/client/ios/Frameworks
+          lipo -info "$(find apps/client/ios/Frameworks/MihomoCore.xcframework -name libmihomo.a | head -1)"
       - name: Initialize the Tauri iOS project
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm exec tauri ios init --ci
       # Mobile launch visuals come from the same token source as the shared UI.
       - name: Apply design tokens to the iOS launch screen
-        run: python3 scripts/tokens/apply-native.py --platform ios --project-dir apps/windows/src-tauri/gen/apple
+        run: python3 scripts/tokens/apply-native.py --platform ios --project-dir apps/client/src-tauri/gen/apple
       # Add the PacketTunnel Network Extension (Mihomo host) to the generated
       # XcodeGen spec and regenerate the project before building.
       - name: Prepare the Xcode project injector
@@ -299,15 +299,15 @@ jobs:
       - name: Inject the PacketTunnel app extension
         run: |
           "$RUNNER_TEMP/ios-inject/bin/python" scripts/ios/inject_packet_tunnel.py \
-            --project-yml apps/windows/src-tauri/gen/apple/project.yml \
-            --xcframework apps/ios/Frameworks/MihomoCore.xcframework
-          cd apps/windows/src-tauri/gen/apple
+            --project-yml apps/client/src-tauri/gen/apple/project.yml \
+            --xcframework apps/client/ios/Frameworks/MihomoCore.xcframework
+          cd apps/client/src-tauri/gen/apple
           xcodegen generate --spec project.yml
       # Real Xcode build for the simulator: no signing identity is required,
       # and compiling the generated project proves the iOS target is buildable
       # instead of merely generatable.
       - name: Build the iOS app for the simulator (unsigned)
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm exec tauri ios build --debug --target aarch64-sim --ci
       # Prove the extension was really linked, not just added to the project:
       # the embedded appex must exist, export the Mihomo C ABI and link
@@ -315,7 +315,7 @@ jobs:
       - name: Verify the PacketTunnel extension linked the Mihomo core
         shell: bash
         run: |
-          APPEX=$(find apps/windows/src-tauri/gen/apple -name 'PacketTunnel.appex' -type d | head -1)
+          APPEX=$(find apps/client/src-tauri/gen/apple -name 'PacketTunnel.appex' -type d | head -1)
           if [ -z "$APPEX" ]; then
             echo "FATAL: PacketTunnel.appex was not produced" >&2
             exit 1
@@ -336,14 +336,14 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tauri-ios-project
-          path: apps/windows/src-tauri/gen/apple
+          path: apps/client/src-tauri/gen/apple
           if-no-files-found: ignore
       - name: Upload the Mihomo iOS XCFramework
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mihomo-ios-xcframework
-          path: apps/ios/Frameworks/MihomoCore.xcframework
+          path: apps/client/ios/Frameworks/MihomoCore.xcframework
           if-no-files-found: ignore
 
   # Desktop cross-platform build: the same Tauri app must link and bundle on
@@ -384,22 +384,22 @@ jobs:
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
-            apps/windows/src-tauri
+            apps/client/src-tauri
             crates/clashedge-core
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
       - name: Build the desktop bundles for ${{ matrix.os }}
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm exec tauri build --bundles ${{ matrix.bundles }}
       - name: Upload desktop bundles
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-bundles-${{ matrix.os }}
           path: |
-            apps/windows/src-tauri/target/release/bundle/dmg/*.dmg
-            apps/windows/src-tauri/target/release/bundle/macos/*.app
-            apps/windows/src-tauri/target/release/bundle/appimage/*.AppImage
-            apps/windows/src-tauri/target/release/bundle/deb/*.deb
+            apps/client/src-tauri/target/release/bundle/dmg/*.dmg
+            apps/client/src-tauri/target/release/bundle/macos/*.app
+            apps/client/src-tauri/target/release/bundle/appimage/*.AppImage
+            apps/client/src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
 
   # Tauri Android target: generates the Android project from the unified Tauri
@@ -451,10 +451,10 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
       - name: Initialize the Tauri Android project
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm exec tauri android init --ci
       - name: Apply design tokens to the Android launch theme
-        run: python3 scripts/tokens/apply-native.py --platform android --project-dir apps/windows/src-tauri/gen/android
+        run: python3 scripts/tokens/apply-native.py --platform android --project-dir apps/client/src-tauri/gen/android
 
       - name: Download the Mihomo AAR
         if: needs.mihomo-aar.result == 'success'
@@ -463,7 +463,7 @@ jobs:
           name: mihomo-core-aar
           path: crates/tauri-plugin-vpn/android/libs
       - name: Build the Tauri Android release APK and AAB (per ABI)
-        working-directory: apps/windows
+        working-directory: apps/client
         shell: bash
         # Only the two ABIs real phones use (same set as the historical app);
         # x86/x86_64 emulators would double the build time for no product value.
@@ -483,7 +483,7 @@ jobs:
         if: needs.mihomo-aar.result == 'success'
         shell: bash
         run: |
-          APK=$(find apps/windows/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
+          APK=$(find apps/client/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
           if [ -z "$APK" ]; then echo "APK not found"; exit 1; fi
           unzip -Z1 "$APK" | grep -Eq '^lib/[^/]+/libgojni\.so$' || { echo "FATAL: $APK does not contain libgojni.so"; exit 1; }
           echo "libgojni.so present in $(basename "$APK")"
@@ -502,14 +502,14 @@ jobs:
           # caches and intermediates (411 MB). The migration needs the generated
           # Kotlin/Java, manifests, resources and the APK.
           path: |
-            apps/windows/src-tauri/gen/android/app/src
-            apps/windows/src-tauri/gen/android/app/build.gradle.kts
-            apps/windows/src-tauri/gen/android/build.gradle.kts
-            apps/windows/src-tauri/gen/android/settings.gradle.kts
-            apps/windows/src-tauri/gen/android/gradle.properties
-            apps/windows/src-tauri/gen/android/gradle
-            apps/windows/src-tauri/gen/android/app/build/outputs/apk
-            apps/windows/src-tauri/gen/android/app/build/outputs/bundle
+            apps/client/src-tauri/gen/android/app/src
+            apps/client/src-tauri/gen/android/app/build.gradle.kts
+            apps/client/src-tauri/gen/android/build.gradle.kts
+            apps/client/src-tauri/gen/android/settings.gradle.kts
+            apps/client/src-tauri/gen/android/gradle.properties
+            apps/client/src-tauri/gen/android/gradle
+            apps/client/src-tauri/gen/android/app/build/outputs/apk
+            apps/client/src-tauri/gen/android/app/build/outputs/bundle
           if-no-files-found: ignore
 
   build:
@@ -537,7 +537,7 @@ jobs:
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
-            apps/windows/src-tauri
+            apps/client/src-tauri
             crates/clashedge-core
 
       # Cache cargo-audit / cargo-deny binaries (~/.cargo/bin) to avoid re-install.
@@ -560,16 +560,16 @@ jobs:
         run: cargo audit
 
       - name: Dependency policy (licenses / bans / sources)
-        run: cargo deny --manifest-path apps/windows/src-tauri/Cargo.toml check licenses bans sources
+        run: cargo deny --manifest-path apps/client/src-tauri/Cargo.toml check licenses bans sources
 
       - name: Frontend production build
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm run build
 
       - name: Launcher build and recovery tests
         run: |
           cargo build --release -p clashedge-launcher
-          ./apps/windows/src-tauri/target/release/clash-edge-launcher.exe --test-recovery
+          ./apps/client/src-tauri/target/release/clash-edge-launcher.exe --test-recovery
 
   # The Go wrapper (packaging/android/mihomo-wrapper) is the Android half of the
   # Mihomo core. It is only compiled by the reusable AAR workflow, which runs

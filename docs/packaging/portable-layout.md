@@ -67,7 +67,7 @@ ClashEdge/                      # 便携根目录 (用户解压位置)
 ### 便携判定逻辑 (启动器)
 
 ```rust
-// apps/windows/src-tauri/src/util/paths.rs
+// apps/client/src-tauri/src/util/paths.rs
 // 优先级 1：CLASH_EDGE_DATA_DIR 已设置（启动器透传）→ 便携
 // 优先级 2：exe 同目录存在 App/portable.dat 或 App/clash-edge-core.exe → 便携
 ```

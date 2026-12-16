@@ -15,7 +15,7 @@ importers:
 
   .: {}
 
-  apps/windows:
+  apps/client:
     devDependencies:
       '@tauri-apps/cli':
         specifier: ^2
