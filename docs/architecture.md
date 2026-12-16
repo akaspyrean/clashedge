@@ -170,10 +170,11 @@ Other/Help/              # 附属文档
 本应用遗留的孤儿内核（映像路径校验 + 持句柄终止），再做端口预检。终止进程统一走
 `util::process::terminate_owned`（不使用 `taskkill`）。
 
-核心所有权：mihomo 只由 `CoreManager`（`core::spawn`）启动，同一时刻至多一个受管实例。Windows 上所有核心进程
-被纳入应用级 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`，不设内存/CPU 上限），ClashEdge 异常退出时由内核
-回收；Unix 上核心运行在独立进程组，Linux 另设 `PR_SET_PDEATHSIG`，应用被强杀后核心随之退出。正常退出仍先恢复
-系统代理再停止核心。桌面核心默认 `GOGC=50`；当全部 `domain` 规则集均走 MRS 时再附加软限制
+核心所有权：mihomo 只由 `core::spawn` 创建，同一时刻至多一个受管运行实例（含短命的 `-v` 版本探针）。
+Windows 上所有 Mihomo 进程被纳入应用级 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`，不设内存/CPU 上限），
+ClashEdge 异常退出时由内核回收；Unix 上核心运行在独立进程组，Linux 另设 `PR_SET_PDEATHSIG`，应用被强杀后核心
+随之退出。正常退出仍先恢复系统代理再停止核心。更新安装器、提权重启的新实例、桌面壳打开的文件夹窗口等
+外部/继任进程刻意不纳入核心 Job，以免应用退出时误杀。桌面核心默认 `GOGC=50`；当全部 `domain` 规则集均走 MRS 时再附加软限制
 `GOMEMLIMIT=48MiB`（此时活跃堆约 29 MB；classical YAML 下不设，避免低预算 GC 抖动）。移动端内嵌核心
 不注入这些参数。
 

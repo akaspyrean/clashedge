@@ -31,11 +31,6 @@ pub fn is_elevated() -> bool {
 }
 
 #[cfg_attr(windows, allow(dead_code))]
-pub fn parse_uid(raw: &str) -> Option<u32> {
-    raw.trim().parse().ok()
-}
-
-#[cfg_attr(windows, allow(dead_code))]
 pub const CAP_NET_ADMIN_BIT: u32 = 12;
 
 #[cfg_attr(windows, allow(dead_code))]
@@ -47,15 +42,8 @@ pub fn has_cap_net_admin(cap_eff_hex: &str) -> bool {
 
 #[cfg(not(windows))]
 pub fn is_elevated() -> bool {
-    let root = std::process::Command::new("id")
-        .arg("-u")
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| parse_uid(&String::from_utf8_lossy(&out.stdout)))
-        .map(|uid| uid == 0)
-        .unwrap_or(false);
-    if root {
+    // Direct syscall instead of spawning `id -u`: no helper process per check.
+    if unsafe { libc::geteuid() } == 0 {
         return true;
     }
     #[cfg(target_os = "linux")]
@@ -397,13 +385,6 @@ mod tests {
 #[cfg(test)]
 mod unix_privilege_tests {
     use super::*;
-
-    #[test]
-    fn uid_parser() {
-        assert_eq!(parse_uid("0\n"), Some(0));
-        assert_eq!(parse_uid("1000"), Some(1000));
-        assert_eq!(parse_uid("not-a-uid"), None);
-    }
 
     #[test]
     fn capability_mask_detects_net_admin() {

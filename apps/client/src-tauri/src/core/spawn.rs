@@ -551,6 +551,28 @@ pub fn spawn_mihomo(
     })
 }
 
+/// Run the short-lived `mihomo -v` probe under the same ownership as the
+/// managed core (Windows Job Object, Unix process group) so even transient
+/// Mihomo processes belong to ClashEdge and cannot outlive it.
+pub async fn probe_mihomo_version(mihomo_path: &Path) -> Result<std::process::Output> {
+    let mut cmd = Command::new(mihomo_path);
+    cmd.arg("-v");
+    cmd.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    #[cfg(unix)]
+    {
+        cmd.process_group(0);
+    }
+    prepare_core_job();
+    let mut child = cmd.spawn().map_err(Error::from)?;
+    assign_child_to_job(&mut child)?;
+    Ok(child.wait_with_output().await?)
+}
+
 pub fn read_log_since(data_dir: &Path, offset: u64) -> String {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut f) = std::fs::File::open(stdout_log_path(data_dir)) else {
