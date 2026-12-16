@@ -4,13 +4,13 @@
   "assets": [
     {
       "name": "mihomo",
-      "version": "1.19.32",
+      "version": "1.19.33",
       "variant": "windows-amd64-compatible",
-      "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.32/mihomo-windows-amd64-compatible-v1.19.32.zip",
-      "sha256": "974a4d7ad69aed27aa2e8f91d61113573c14dadb14562c63e58effabf59816f0",
+      "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.33/mihomo-windows-amd64-compatible-v1.19.33.zip",
+      "sha256": "7aaf636a4f2172dcd8ec34ac4f52797b059195e5afd6409508c963e545f8864d",
       "extract": "mihomo-windows-amd64-compatible.exe",
       "out": "mihomo/clash-edge-core.exe",
-      "extracted_sha256": "04f8d7fc2b314771e1ecbf15951d59f0e1cb7914503c88cfb6972ff6a824e314"
+      "extracted_sha256": "926bfea2ce48a247d6a7ce4cf641980e416202d5e40fe4ee5c949089ace0e197"
     },
     {
       "name": "wintun",
