@@ -265,8 +265,6 @@
 | R11.01 | 对标技术吸收 | [~] | 贯穿进行，无独立终点 |
 | R12.01-04 | 量化/基线对比/验收报告/产品验收 | [x] | `docs/benchmarks/V2_COMPARISON.md`、`docs/dev/refactor-acceptance-report.md`；产品实机验收 [!] |
 
----
-
 ### 最终收敛轮次（2026-12-16，基线 `a0eee88`，分支 `feat/final-convergence`）
 
 > 状态口径同上；本轮只记录真实变更与本地实测，发行实跑/真机项不冒充通过。

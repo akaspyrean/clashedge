@@ -20,8 +20,6 @@
 
 > **快捷键**：`Ctrl+K` 聚焦当前页搜索框 (代理/订阅/日志/设置页)
 
----
-
 ## 🏠 首页 - 仪表盘
 
 ### 状态核心卡 (左上，占 2/3 宽度)
@@ -81,8 +79,6 @@
 | 节点数量 | 当前订阅有效节点数 |
 | 出口 IP | 有数据源时显示 (需后端支持) |
 
----
-
 ## 🌐 代理页 - 策略组与节点管理
 
 ### 顶部工具栏
@@ -127,8 +123,6 @@ repeat(auto-fill, minmax(200px, 1fr))
 | **Rule** | 显示 5 个组 (隐藏 GLOBAL) |
 | **Global** | 仅显示 GLOBAL 组 |
 | **Direct** | 显示空状态："直连模式下无需选择节点" |
-
----
 
 ## 📦 订阅页 - 订阅全生命周期管理
 
@@ -179,8 +173,6 @@ repeat(auto-fill, minmax(200px, 1fr))
 | **导出全部** | `.zip` | 所有订阅原始内容打包 |
 | **导出节点列表** | `.yaml` | 仅 `proxies` 数组，便于分享/备份 |
 
----
-
 ## 📋 规则页 - 只读查看
 
 > **仅读取 mihomo `/rules` 接口，不提供编辑入口**
@@ -205,8 +197,6 @@ repeat(auto-fill, minmax(200px, 1fr))
 **性能**：> 500 条启用虚拟滚动/分页。
 
 **空状态**：核心未运行时显示"核心未运行，启动核心后查看规则"。
-
----
 
 ## 🔗 连接页 - 实时流量监控
 
@@ -246,8 +236,6 @@ repeat(auto-fill, minmax(200px, 1fr))
 
 **操作**：「全部断开…」→ Danger 文字按钮 + `useConfirm` 确认
 
----
-
 ## 📝 日志页 - 核心日志查看
 
 ### 顶部工具栏
@@ -276,8 +264,6 @@ repeat(auto-fill, minmax(200px, 1fr))
 - mihomo 核心 stdout/stderr (通过 SSE 流式传输)
 - 应用自身日志 (通过 Tauri 日志插件)
 - 级别对应：mihomo `error/warning/info/debug` → 应用 `ERROR/WARN/INFO/DEBUG`
-
----
 
 ## ⚙️ 设置页 - 单页分组 + 搜索
 
@@ -317,8 +303,6 @@ repeat(auto-fill, minmax(200px, 1fr))
 | 多行文本 | `ElInput` (textarea) | Ctrl+Enter 保存 |
 | 代码编辑 | Monaco/textarea | 手动保存 |
 
----
-
 ## 🎨 主题与无障碍
 
 ### 主题切换
@@ -350,8 +334,6 @@ repeat(auto-fill, minmax(200px, 1fr))
 - 延迟标签读屏文案："延迟 86 毫秒，良好"
 - 危险操作确认对话框：`role="alertdialog"` + `aria-describedby`
 
----
-
 ## 💡 进阶操作技巧
 
 ### 多订阅快速切换
@@ -372,8 +354,6 @@ repeat(auto-fill, minmax(200px, 1fr))
 ### 便携模式多实例
 复制整个文件夹 → 修改副本 `Data/config.yaml` 中 `mixed_port`/`controller_port` 避免冲突 → 同时运行
 
----
-
 ## ⌨️ 全局快捷键速查表
 
 | 快捷键 | 作用域 | 功能 |
@@ -386,7 +366,5 @@ repeat(auto-fill, minmax(200px, 1fr))
 | `↑ ↓` | 列表/分段控件 | 导航选项 |
 | `← →` | 分段控件/标签页 | 切换段/标签 |
 | `Ctrl + Enter` | 多行输入框 | 保存/提交 |
-
----
 
 > **提示**：界面遵循"清晰、克制、可读"原则，状态不只靠颜色区分 (色点+形状+文字三重编码)。如发现交互不符合预期，请反馈 Issue。
