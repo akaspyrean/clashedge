@@ -1,10 +1,10 @@
 fn main() {
-    println!("cargo:rerun-if-changed=../../apps/client/src-tauri/icons/cat.ico");
+    println!("cargo:rerun-if-changed=../../apps/client/src-tauri/icons/icon.ico");
     #[cfg(windows)]
     {
         use std::path::PathBuf;
         let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-        let icon = manifest.join("../../apps/client/src-tauri/icons/cat.ico");
+        let icon = manifest.join("../../apps/client/src-tauri/icons/icon.ico");
         if !icon.is_file() {
             println!("cargo:warning=launcher icon missing: {}", icon.display());
             return;
