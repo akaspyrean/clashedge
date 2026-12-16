@@ -198,6 +198,7 @@ pub fn stable_hash(value: &str) -> u64 {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
+    #[cfg(target_os = "macos")]
     use std::process::Command;
 
     pub(super) fn image_path(pid: u32) -> Option<std::path::PathBuf> {
@@ -241,19 +242,25 @@ mod imp {
     }
 
     fn alive(pid: u32) -> bool {
-        Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .status()
-            .map(|status| status.success())
-            .unwrap_or(false)
+        if unsafe { libc::kill(pid as i32, 0) } == 0 {
+            return true;
+        }
+        // EPERM means the process exists but belongs to another user.
+        std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }
 
-    fn signal(pid: u32, signal: &str) -> bool {
-        Command::new("kill")
-            .args([signal, &pid.to_string()])
-            .status()
-            .map(|status| status.success())
-            .unwrap_or(false)
+    fn signal(pid: u32, sig: i32, group: bool) -> bool {
+        let target = if group { -(pid as i32) } else { pid as i32 };
+        unsafe { libc::kill(target, sig) == 0 }
+    }
+
+    /// Signal the whole process group only when the target leads one.
+    /// Mihomo is spawned with `process_group(0)` (pgid == pid); a leftover
+    /// core from an older build may not be a leader, and `kill(-pid)` would
+    /// then hit an unrelated group.
+    fn signal_tree(pid: u32, sig: i32) -> bool {
+        let is_leader = unsafe { libc::getpgid(pid as i32) == pid as i32 };
+        signal(pid, sig, is_leader)
     }
 
     pub(super) fn terminate_owned(pid: u32, expected: &Path, wait_ms: u32) -> Result<bool> {
@@ -267,7 +274,7 @@ mod imp {
                 expected.display()
             )));
         }
-        if !signal(pid, "-TERM") {
+        if !signal_tree(pid, libc::SIGTERM) {
             return Ok(false);
         }
         let deadline =
@@ -278,7 +285,7 @@ mod imp {
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        if signal(pid, "-KILL") {
+        if signal_tree(pid, libc::SIGKILL) {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         Ok(!alive(pid))

@@ -1,5 +1,7 @@
+use std::sync::Mutex;
 use std::time::Duration;
 
+use reqwest::header::HeaderMap;
 use tauri::Emitter;
 use tokio::process::Child;
 use tracing::{debug, error, info, warn};
@@ -7,10 +9,111 @@ use tracing::{debug, error, info, warn};
 use crate::config::model::Config;
 use crate::core::health::{normalize_dns_listen, probe_str_addr, probe_tcp};
 use crate::core::manager::{CoreManager, CoreStatus, READY_POLL_INTERVAL, READY_TIMEOUT};
+use crate::core::pipe_http::PipeHttpClient;
 use crate::core::spawn;
 use crate::util::error::{Error, Result};
 
 const MIXED_PORT_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Shared by the first start and the supervisor's auto-restart: poll the
+/// controller until it answers, failing fast if the child exits meanwhile.
+pub(super) async fn wait_controller_ready(
+    child: &Mutex<Option<Child>>,
+    api_client: &PipeHttpClient,
+    version_url: &reqwest::Url,
+    headers: &HeaderMap,
+    timeout: Duration,
+) -> Result<()> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let exited = child
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_mut()
+            .and_then(|c| c.try_wait().ok().flatten());
+        if let Some(st) = exited {
+            return Err(Error::Other(format!(
+                "mihomo exited during startup (code {:?})",
+                st.code()
+            )));
+        }
+
+        match api_client
+            .get(version_url.clone())
+            .headers(headers.clone())
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status().is_success() => return Ok(()),
+            Ok(_) | Err(_) => {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(Error::Other(
+                        "mihomo did not become ready in time (external controller unreachable)"
+                            .to_string(),
+                    ));
+                }
+                tokio::time::sleep(READY_POLL_INTERVAL).await;
+            }
+        }
+    }
+}
+
+async fn live_mixed_port(
+    api_client: &PipeHttpClient,
+    configs_url: &reqwest::Url,
+    headers: &HeaderMap,
+) -> Result<Option<u16>> {
+    let resp = api_client
+        .get(configs_url.clone())
+        .headers(headers.clone())
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(Error::Other(format!(
+            "GET /configs returned {}",
+            resp.status()
+        )));
+    }
+    let live: serde_json::Value = resp.json().await.map_err(|e| Error::Other(e.to_string()))?;
+    Ok(live
+        .get("mixed-port")
+        .and_then(|v| v.as_u64())
+        .and_then(|p| u16::try_from(p).ok()))
+}
+
+/// Shared by the first start and the supervisor's auto-restart: the live
+/// mixed-port must be the configured one and actually accept TCP.
+pub(super) async fn wait_mixed_port_ready(
+    api_client: &PipeHttpClient,
+    configs_url: &reqwest::Url,
+    headers: &HeaderMap,
+    expected: u16,
+) -> Result<()> {
+    let mut last: Option<Error> = None;
+    for _ in 0..8 {
+        match live_mixed_port(api_client, configs_url, headers).await {
+            Ok(Some(p)) if p == expected => {
+                match probe_tcp(("127.0.0.1", expected), MIXED_PORT_PROBE_TIMEOUT).await {
+                    Ok(()) => return Ok(()),
+                    Err(e) => last = Some(e),
+                }
+            }
+            Ok(other) => {
+                last = Some(Error::Other(format!(
+                    "live mixed-port is {:?}, expected {}",
+                    other, expected
+                )))
+            }
+            Err(e) => last = Some(e),
+        }
+        tokio::time::sleep(READY_POLL_INTERVAL).await;
+    }
+    Err(Error::Other(format!(
+        "端口 {} 未能监听：{}",
+        expected,
+        last.map(|e| e.to_string()).unwrap_or_default()
+    )))
+}
 
 impl CoreManager {
     fn write_runtime_config(&self, config: &Config) -> Result<String> {
@@ -199,95 +302,21 @@ impl CoreManager {
     async fn wait_ready(&self) -> Result<()> {
         let url = self.controller.api_url(&["version"], None)?;
         let headers = self.controller.api_headers()?;
-        let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
-
-        loop {
-            let exited = self
-                .child
-                .lock()
-                .unwrap()
-                .as_mut()
-                .and_then(|c| c.try_wait().ok().flatten());
-            if let Some(st) = exited {
-                return Err(Error::Other(format!(
-                    "mihomo exited during startup (code {:?})",
-                    st.code()
-                )));
-            }
-
-            match self
-                .controller
-                .api_client()
-                .get(url.clone())
-                .headers(headers.clone())
-                .send()
-                .await
-            {
-                Ok(resp) if resp.status().is_success() => {
-                    return Ok(());
-                }
-                Ok(_) | Err(_) => {
-                    if tokio::time::Instant::now() >= deadline {
-                        return Err(Error::Other(
-                            "mihomo did not become ready in time (external controller unreachable)"
-                                .to_string(),
-                        ));
-                    }
-                    tokio::time::sleep(READY_POLL_INTERVAL).await;
-                }
-            }
-        }
+        wait_controller_ready(
+            &self.child,
+            self.controller.api_client(),
+            &url,
+            &headers,
+            READY_TIMEOUT,
+        )
+        .await
     }
 
     async fn wait_mixed_port(&self) -> Result<()> {
         let expected = self.config.read().general.mixed_port;
-        let mut last: Option<Error> = None;
-        for _ in 0..8 {
-            let live = self.live_mixed_port().await;
-            match live {
-                Ok(Some(p)) if p == expected => {
-                    match probe_tcp(("127.0.0.1", expected), MIXED_PORT_PROBE_TIMEOUT).await {
-                        Ok(()) => return Ok(()),
-                        Err(e) => last = Some(e),
-                    }
-                }
-                Ok(other) => {
-                    last = Some(Error::Other(format!(
-                        "live mixed-port is {:?}, expected {}",
-                        other, expected
-                    )))
-                }
-                Err(e) => last = Some(e),
-            }
-            tokio::time::sleep(READY_POLL_INTERVAL).await;
-        }
-        Err(Error::Other(format!(
-            "端口 {} 未能监听：{}",
-            expected,
-            last.map(|e| e.to_string()).unwrap_or_default()
-        )))
-    }
-
-    async fn live_mixed_port(&self) -> Result<Option<u16>> {
         let url = self.controller.api_url(&["configs"], None)?;
-        let resp = self
-            .controller
-            .api_client()
-            .get(url)
-            .headers(self.controller.api_headers()?)
-            .send()
-            .await?;
-        if !resp.status().is_success() {
-            return Err(Error::Other(format!(
-                "GET /configs returned {}",
-                resp.status()
-            )));
-        }
-        let live: serde_json::Value = resp.json().await?;
-        Ok(live
-            .get("mixed-port")
-            .and_then(|v| v.as_u64())
-            .and_then(|p| u16::try_from(p).ok()))
+        let headers = self.controller.api_headers()?;
+        wait_mixed_port_ready(self.controller.api_client(), &url, &headers, expected).await
     }
 
     pub async fn stop(&self) -> Result<()> {
@@ -456,7 +485,9 @@ impl CoreManager {
         }
 
         let expected_port = self.config.read().general.mixed_port;
-        match self.live_mixed_port().await {
+        let configs_url = self.controller.api_url(&["configs"], None)?;
+        let headers = self.controller.api_headers()?;
+        match live_mixed_port(self.controller.api_client(), &configs_url, &headers).await {
             Ok(Some(p)) if p == expected_port => {}
             Ok(other) => {
                 return Err(Error::Other(format!(

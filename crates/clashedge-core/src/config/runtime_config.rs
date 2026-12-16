@@ -147,7 +147,9 @@ pub fn build_runtime_config_with_proxies(
 
     let mut dns_val = ser(&app.dns)?;
     if let Some(dns_map) = dns_val.as_mapping_mut() {
+        // App-only fields: consumed by the Rust fetch guard, unknown to Mihomo.
         dns_map.remove(Value::String("disable-doh".to_string()));
+        dns_map.remove(Value::String("doh-endpoints".to_string()));
         if app.dns.disable_doh {
             dns_map.insert(
                 Value::String("nameserver".to_string()),
@@ -190,6 +192,13 @@ pub fn build_runtime_config_with_proxies(
     put!("keep-alive-interval", Value::from(15));
     put!("keep-alive-idle", Value::from(60));
     put!("global-client-fingerprint", Value::from("chrome"));
+    // Pin the low-memory geodata paths explicitly: upstream defaults are
+    // `memconservative` + `succinct` today, and a default flip must not
+    // silently multiply the core's memory. ClashEdge owns geodata updates
+    // (signed manifest), so the core's own updater stays off.
+    put!("geodata-loader", Value::from("memconservative"));
+    put!("geosite-matcher", Value::from("succinct"));
+    put!("geo-auto-update", Value::from(false));
 
     let geodata_is_app_level = app
         .general
@@ -218,6 +227,8 @@ pub fn build_runtime_config_with_proxies(
             .iter()
             .filter_map(|p| p.get("name").and_then(|n| n.as_str()).map(str::to_string))
             .collect();
+        // (group injection below works on borrowed names; the node list is
+        // moved into the runtime map afterwards instead of being cloned)
         if !node_names.is_empty() {
             for group in groups.iter_mut() {
                 let Some(gmap) = group.as_mapping_mut() else {
@@ -255,7 +266,6 @@ pub fn build_runtime_config_with_proxies(
                 }
             }
         }
-        put!("proxies", Value::Sequence(proxies.clone()));
     }
 
     let mut drop_auto_group = false;
@@ -264,6 +274,11 @@ pub fn build_runtime_config_with_proxies(
             .iter()
             .any(|p| p.get("name").and_then(|n| n.as_str()).is_some())
     });
+    // Move (not clone) the unified node list into the runtime map: it was the
+    // largest single duplicated allocation in the config pipeline.
+    if let Some(proxies) = effective_proxies {
+        put!("proxies", Value::Sequence(proxies));
+    }
     for group in groups.iter_mut() {
         let Some(gmap) = group.as_mapping_mut() else {
             continue;
@@ -373,8 +388,18 @@ pub fn build_runtime_config_with_proxies(
             }
         }
     }
-    put!("proxy-groups", ser(&groups)?);
-    put!("rules", ser(&app.rules)?);
+    // Groups are already YAML values: move them instead of serialize+clone.
+    put!("proxy-groups", Value::Sequence(groups));
+
+    // Duplicate rules are semantically dead (first match wins, so a later copy
+    // can never fire) but Mihomo keeps every entry. Keep the first occurrence.
+    let mut seen_rules = std::collections::HashSet::new();
+    let rules: Vec<&String> = app
+        .rules
+        .iter()
+        .filter(|rule| seen_rules.insert(rule.as_str()))
+        .collect();
+    put!("rules", ser(&rules)?);
 
     if !map.contains_key("rule-providers") {
         put!("rule-providers", ser(&default_rule_providers())?);
@@ -576,7 +601,7 @@ mod tests {
         if let Some(map) = other.as_mapping_mut() {
             map.insert(Value::String("port".into()), Value::from(9999));
         }
-        let pool = crate::node_pool::build_node_pool(&[
+        let pool = crate::node_pool::build_node_pool([
             ("sub-a".to_string(), vec![ss_node("Shared"), other]),
             ("sub-b".to_string(), vec![ss_node("Shared")]),
         ]);
@@ -584,7 +609,7 @@ mod tests {
         assert_eq!(pool.merged, 1);
 
         let runtime =
-            build_runtime_config_with_proxies(&app, Some(pool.proxies()), "pipe:x").unwrap();
+            build_runtime_config_with_proxies(&app, Some(pool.into_proxies()), "pipe:x").unwrap();
         let map = runtime.as_mapping().unwrap();
         let names: Vec<&str> = map
             .get("proxies")
@@ -725,6 +750,10 @@ mod tests {
             dns.get("disable-doh").is_none(),
             "app-level key must not reach runtime"
         );
+        assert!(
+            dns.get("doh-endpoints").is_none(),
+            "app-level DoH endpoint list must not reach runtime"
+        );
     }
 
     #[test]
@@ -735,6 +764,47 @@ mod tests {
         let map = runtime.as_mapping().unwrap();
         assert_eq!(map.get("tcp-concurrent").unwrap().as_bool(), Some(false));
         assert_eq!(map.get("unified-delay").unwrap().as_bool(), Some(false));
+    }
+
+    #[test]
+    fn duplicate_rules_are_collapsed_keeping_the_first_occurrence() {
+        let mut app = test_app();
+        app.rules = vec![
+            "DOMAIN,first.example,DIRECT".to_string(),
+            "MATCH,扶梯出行".to_string(),
+            "DOMAIN,first.example,DIRECT".to_string(),
+            "MATCH,扶梯出行".to_string(),
+        ];
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let rules: Vec<&str> = runtime
+            .as_mapping()
+            .unwrap()
+            .get("rules")
+            .unwrap()
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(rules, vec!["DOMAIN,first.example,DIRECT", "MATCH,扶梯出行"]);
+    }
+
+    #[test]
+    fn low_memory_geodata_modes_are_pinned() {
+        let runtime = build_runtime_config(&test_app(), None, "pipe:x").unwrap();
+        let map = runtime.as_mapping().unwrap();
+        assert_eq!(
+            map.get("geodata-loader").and_then(Value::as_str),
+            Some("memconservative")
+        );
+        assert_eq!(
+            map.get("geosite-matcher").and_then(Value::as_str),
+            Some("succinct")
+        );
+        assert_eq!(
+            map.get("geo-auto-update").and_then(Value::as_bool),
+            Some(false)
+        );
     }
 
     #[test]

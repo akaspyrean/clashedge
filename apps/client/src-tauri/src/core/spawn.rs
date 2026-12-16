@@ -31,6 +31,18 @@ use clashedge_core::config::build_runtime_config_with_proxies as app_build_runti
 /// 单个 mihomo 日志文件的轮转阈值
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
+/// Go GC target for the managed desktop core: grow the heap by 50 % over the
+/// live heap instead of the default 100 %.
+///
+/// Measured with mihomo v1.19.33 and the real built-in rule chain (live heap
+/// settles at ~46 MB): the GC goal drops from ~112 MB to ~87 MB with ~1 s of
+/// extra startup CPU. `GOMEMLIMIT` was rejected: a fixed 64 MiB limit thrashes
+/// (20 s CPU vs 3 s) because the live heap alone is 46 MB, while 128 MiB never
+/// binds. `GOGC` scales with the live heap, so no subscription size can push it
+/// below the live set. Never applied to the mobile embedded core, which lives
+/// in the app process.
+const CORE_GOGC: &str = "50";
+
 fn short_hash(bytes: &[u8]) -> String {
     crate::util::hash::hex_encode(&Sha256::digest(bytes)[..8])
 }
@@ -61,9 +73,12 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
             None => warn!("Enabled subscription '{}' is missing; skipped", name),
         }
     }
-    let parsed = clashedge_core::subscription_payload::parse_payloads(
+    let mut parsed: Vec<Option<_>> = clashedge_core::subscription_payload::parse_payloads(
         contents.iter().map(|(_, content)| content.as_str()),
-    );
+    )
+    .into_iter()
+    .map(Some)
+    .collect();
     let quotas: Vec<Option<clashedge_core::quota::TrafficQuota>> = contents
         .iter()
         .map(|(_, content)| {
@@ -92,12 +107,20 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
     let mut inputs: Vec<(String, Vec<serde_norway::Value>)> = Vec::new();
     for index in order {
         let (name, _) = &contents[index];
-        match &parsed[index] {
-            Ok(normalized) => {
-                for warning in &normalized.warnings {
+        let Some(payload) = parsed[index].take() else {
+            continue;
+        };
+        match payload {
+            Ok(shared) => {
+                for warning in &shared.warnings {
                     debug!("Subscription '{}': {}", name, warning);
                 }
-                inputs.push((name.clone(), normalized.proxies.clone()));
+                // Identical subscription bodies share one Arc; only a body
+                // used twice needs a copy, a single source moves its nodes.
+                let proxies = std::sync::Arc::try_unwrap(shared)
+                    .map(|normalized| normalized.proxies)
+                    .unwrap_or_else(|shared| shared.proxies.clone());
+                inputs.push((name.clone(), proxies));
             }
             Err(error) => warn!(
                 "Enabled subscription '{}' could not be parsed and was skipped: {}",
@@ -105,7 +128,8 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
             ),
         }
     }
-    let pool = clashedge_core::node_pool::build_node_pool(&inputs);
+    drop(contents);
+    let pool = clashedge_core::node_pool::build_node_pool(inputs);
     if pool.merged > 0 {
         debug!(
             "Unified node pool: {} nodes ({} duplicate entries merged)",
@@ -116,27 +140,34 @@ pub fn runtime_config_yaml(data_dir: &Path, config: &Config) -> Result<(String, 
     let proxies = if pool.nodes.is_empty() {
         None
     } else {
-        Some(pool.proxies())
+        Some(pool.into_proxies())
     };
     // A host whose network has no IPv6 route cannot use IPv6 nameservers or
     // AAAA answers (routers often advertise IPv6 RA without working upstream).
     // Adapt the runtime copy only: the persisted user settings are untouched.
-    let mut effective_config = config.clone();
-    if clashedge_core::config::adapt_ipv6(
-        &mut effective_config,
-        clashedge_core::config::Ipv6Support {
-            available: crate::util::route_watch::ipv6_available(),
-        },
-    ) {
-        debug!("No IPv6 route on this host; IPv6 disabled in the runtime config");
-    }
+    // IPv6-capable hosts (the common case) reuse the config without cloning it.
+    let adapted_config = if crate::util::route_watch::ipv6_available() {
+        None
+    } else {
+        let mut cfg = config.clone();
+        if clashedge_core::config::adapt_ipv6(
+            &mut cfg,
+            clashedge_core::config::Ipv6Support { available: false },
+        ) {
+            debug!("No IPv6 route on this host; IPv6 disabled in the runtime config");
+            Some(cfg)
+        } else {
+            None
+        }
+    };
+    let effective_config = adapted_config.as_ref().unwrap_or(config);
     // Windows uses a named pipe for the controller; other platforms use the
     // loopback TCP `external-controller` from AppConfig and must not carry one.
     #[cfg(windows)]
     let pipe = controller_pipe_name(&effective_config.proxy.secret);
     #[cfg(not(windows))]
     let pipe = String::new();
-    let runtime = app_build_runtime_config_with_proxies(&effective_config, proxies, &pipe)
+    let runtime = app_build_runtime_config_with_proxies(effective_config, proxies, &pipe)
         .map_err(|e| Error::Other(format!("build runtime config: {}", e)))?;
     let yaml = serde_norway::to_string(&runtime)?;
     let hash = short_hash(yaml.as_bytes());
@@ -432,22 +463,40 @@ pub fn spawn_mihomo(mihomo_path: &Path, data_dir: &Path, runtime_config: &Path) 
     let mut cmd = Command::new(mihomo_path);
     cmd.arg("-d").arg(data_dir).arg("-f").arg(runtime_config);
     cmd.current_dir(data_dir);
+    // Child-only environment: the user's global environment is untouched.
+    cmd.env("GOGC", CORE_GOGC);
     cmd.stdout(std::process::Stdio::from(stdout_file))
         .stderr(std::process::Stdio::from(stderr_file));
     #[cfg(target_os = "windows")]
     {
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    #[cfg(unix)]
+    {
+        // Own process group: signals (and cleanup) can target the core and
+        // anything it might have started without touching the app itself.
+        cmd.process_group(0);
+        #[cfg(target_os = "linux")]
+        {
+            // The kernel kills the core when ClashEdge dies without running
+            // exit handlers (crash, SIGKILL). Event driven, no watchdog.
+            unsafe {
+                cmd.pre_exec(|| {
+                    if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
+        }
+    }
     let mut child = cmd.spawn().map_err(Error::from)?;
+    // Bind to the job before anything else: from here on an app crash kills
+    // the core without relying on the next launch's orphan reclaim.
+    assign_child_to_job(&mut child)?;
     if let Some(pid) = child.id() {
         record_session(data_dir, pid, mihomo_path);
     }
-    assign_child_to_job(&mut child).map_err(|e| {
-        let _ = child.start_kill();
-        Error::Other(format!(
-            "failed to bind mihomo to kill-on-close job object: {e}"
-        ))
-    })?;
     Ok(Spawned {
         child,
         stdout_offset,

@@ -98,6 +98,10 @@ maxminddb = "0.33.0"
 # Release profile lives in the workspace root Cargo.toml. A member-level
 # [profile.release] would be silently ignored by Cargo.
 
+[target.'cfg(unix)'.dependencies]
+# Process-group signalling and Linux PR_SET_PDEATHSIG for the managed core.
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 # Windows-only APIs: registry, WinINet, ACL, job objects, network table.
 winreg = "0.56"

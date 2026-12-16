@@ -113,26 +113,23 @@ pub struct NodePool {
 }
 
 impl NodePool {
-    pub fn names(&self) -> Vec<String> {
-        self.nodes.iter().map(|node| node.name.clone()).collect()
-    }
-
-    pub fn proxies(&self) -> Vec<Value> {
-        self.nodes.iter().map(|node| node.proxy.clone()).collect()
+    /// Consume the pool into the Mihomo proxy list (no second copy).
+    pub fn into_proxies(self) -> Vec<Value> {
+        self.nodes.into_iter().map(|node| node.proxy).collect()
     }
 }
 
-pub fn build_node_pool(inputs: &[(String, Vec<Value>)]) -> NodePool {
+pub fn build_node_pool(inputs: impl IntoIterator<Item = (String, Vec<Value>)>) -> NodePool {
     let mut pool = NodePool::default();
     let mut by_fingerprint: HashMap<String, usize> = HashMap::new();
     let mut used_names: HashSet<String> = HashSet::new();
 
     for (source, proxies) in inputs {
         for proxy in proxies {
-            let fingerprint = node_fingerprint(proxy);
+            let fingerprint = node_fingerprint(&proxy);
             if let Some(index) = by_fingerprint.get(&fingerprint).copied() {
                 let node = &mut pool.nodes[index];
-                if !node.sources.contains(source) {
+                if !node.sources.contains(&source) {
                     node.sources.push(source.clone());
                 }
                 pool.merged += 1;
@@ -194,7 +191,7 @@ mod tests {
             .iter()
             .map(|(source, nodes)| ((*source).to_string(), nodes.clone()))
             .collect();
-        build_node_pool(&owned)
+        build_node_pool(owned)
     }
 
     #[test]

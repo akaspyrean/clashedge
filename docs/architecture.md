@@ -167,6 +167,12 @@ Other/Help/              # 附属文档
 本应用遗留的孤儿内核（映像路径校验 + 持句柄终止），再做端口预检。终止进程统一走
 `util::process::terminate_owned`（不使用 `taskkill`）。
 
+核心所有权：mihomo 只由 `CoreManager`（`core::spawn`）启动，同一时刻至多一个受管实例。Windows 上所有核心进程
+被纳入应用级 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`，不设内存/CPU 上限），ClashEdge 异常退出时由内核
+回收；Unix 上核心运行在独立进程组，Linux 另设 `PR_SET_PDEATHSIG`，应用被强杀后核心随之退出。正常退出仍先恢复
+系统代理再停止核心。桌面核心以 `GOGC=50` 启动（堆增长余量减半；不设固定 `GOMEMLIMIT`，避免小内存预算在
+大订阅下抖动），移动端内嵌核心不注入该参数。
+
 便携判定：`App/portable.dat` **或** `App/clash-edge-core.exe` 存在（改名/换盘符可自愈）。
 便携模式下 mihomo 固定解析 `<exe_dir>/App/clash-edge-core.exe`，无 %APPDATA% 静默回退。
 

@@ -546,6 +546,7 @@ dependencies = [
  "clashedge-core",
  "image",
  "ipnet",
+ "libc",
  "log",
  "maxminddb",
  "minisign-verify",
