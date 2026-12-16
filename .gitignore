@@ -67,6 +67,5 @@ __pycache__/
 # ---- Build-time fetched third-party assets (prepare-assets → build/assets/) ----
 /build/
 
-# ---- T07 baseline worktrees and generated benchmark fixtures ----
-/tests/baseline/trees/
-/tests/baseline/fixtures/
+# ---- T07 baseline worktrees, fixtures and generated results ----
+/tests/baseline/
