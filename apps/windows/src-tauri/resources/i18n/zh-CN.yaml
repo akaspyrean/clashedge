@@ -436,13 +436,6 @@ about:
   restart_apply: "重启并安装"
   restart_apply_confirm: "应用将退出并由启动器安装新版本（系统代理会先恢复，数据不受影响）。继续？"
   staged_ready: "版本 {version} 已下载并通过校验"
-  core_update_title: "Mihomo 内核更新"
-  core_update_hint: "独立于应用版本检查；下载并校验后，重新打开 ClashEdge 以使用新内核。"
-  core_update_available: "发现 Mihomo {version}"
-  core_up_to_date: "当前内核已是最新版本"
-  core_update_staged: "内核 {version} 已下载并校验"
-  core_update_restart_hint: "退出并重新打开应用后生效"
-  core_update_failed: "内核更新失败：{error}"
   update_notice_title: "发现新版本"
   update_notice_body: "版本 {version} 可用，前往「设置 → 关于」更新。"
 

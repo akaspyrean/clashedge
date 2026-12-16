@@ -1,5 +1,3 @@
-pub mod core;
-
 use base64::{engine::general_purpose, Engine as _};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

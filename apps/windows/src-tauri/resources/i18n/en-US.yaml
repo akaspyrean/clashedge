@@ -436,13 +436,6 @@ about:
   restart_apply: "Restart and install"
   restart_apply_confirm: "ClashEdge will exit and the launcher will install the new version (the system proxy is restored first; your data is untouched). Continue?"
   staged_ready: "Version {version} is downloaded and verified"
-  core_update_title: "Mihomo Core Update"
-  core_update_hint: "Checks a channel independent from app releases; reopen ClashEdge after download and verification to use the new core."
-  core_update_available: "Mihomo {version} is available"
-  core_up_to_date: "The current core is up to date"
-  core_update_staged: "Mihomo {version} is downloaded and verified"
-  core_update_restart_hint: "Takes effect after closing and reopening the app"
-  core_update_failed: "Core update failed: {error}"
   update_notice_title: "Update available"
   update_notice_body: "Version {version} is available. Open Settings → About to update."
 

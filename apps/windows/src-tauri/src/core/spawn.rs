@@ -428,7 +428,7 @@ pub struct Spawned {
 }
 
 pub fn spawn_mihomo(mihomo_path: &Path, data_dir: &Path, runtime_config: &Path) -> Result<Spawned> {
-    crate::core::integrity::verify_core_binary(mihomo_path, data_dir)?;
+    crate::core::integrity::verify_core_binary(mihomo_path)?;
     let logs_dir = data_dir.join("logs");
     let _ = std::fs::create_dir_all(&logs_dir);
     let (stdout_file, stdout_offset) =
