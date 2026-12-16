@@ -26,11 +26,11 @@ assets.lock.json        # 第三方资产（内核/驱动/规则集）的版本/
 Cargo.toml              # Cargo workspace（default-members 仅 clashedge-core）
 .cargo/config.toml      # target-dir 保持历史打包路径；ts-rs 合同导出目录
 apps/
-  windows/              # 正式产品：Tauri 2（Rust 后端 + Vue 3 前端）
+  client/               # 共享客户端：Tauri 2（Rust 后端 + Vue 3 前端；Windows / Android / iOS）
 crates/
   clashedge-core/            # 平台无关业务核：订阅解码 / 节点归一化 / profile 头协议
   clashedge-contracts/       # 应用契约：配置模型 / 状态 / 命令 / 事件 / 结构化错误；
-                             #   ts-rs 生成 TS 绑定 → apps/windows/src/platform-bridge/generated
+                             #   ts-rs 生成 TS 绑定 → apps/client/src/platform-bridge/generated
   clashedge-application/     # 统一业务应用层：运行时配置合成（build_runtime_config）、
                              #   语义归一（merge_rules）、八个平台能力 trait
 shared/product.json       # 产品单一来源：组名 / 内置规则集 / 规则链（构建期生成两端常量）
@@ -48,7 +48,7 @@ clashedge-contracts（serde/ts-rs，无运行时依赖）
         ↑
 clashedge-application（业务逻辑 + 能力 trait，无平台依赖）
         ↑
-平台壳层 apps/windows（Tauri + 共享 Vue UI；Android/iOS 复用同一工程）
+平台壳层 apps/client（Tauri + 共享 Vue UI；Android/iOS 复用同一工程）
 ```
 
 守卫测试强制 contracts / application 不依赖 tauri/tokio/windows/jni/reqwest；

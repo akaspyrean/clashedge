@@ -155,7 +155,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
-      # Toolchain version comes from apps/windows/src-tauri/rust-toolchain.toml.
+      # Toolchain version comes from apps/client/src-tauri/rust-toolchain.toml.
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
         with:
           toolchain: 1.97.1
@@ -165,7 +165,7 @@ jobs:
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
-            apps/windows/src-tauri
+            apps/client/src-tauri
             crates/clashedge-core
 
       # Cache cargo-audit / cargo-deny binaries (~/.cargo/bin) to avoid re-install.
@@ -184,26 +184,26 @@ jobs:
         run: |
           set -euo pipefail
           pnpm install --frozen-lockfile
-          ( cd apps/windows && pnpm run typecheck )
-          ( cd apps/windows/src-tauri && cargo fmt --check )
-          ( cd apps/windows/src-tauri && cargo clippy --all-targets -- -D warnings )
-          ( cd apps/windows/src-tauri && cargo test --all-targets )
+          ( cd apps/client && pnpm run typecheck )
+          ( cd apps/client/src-tauri && cargo fmt --check )
+          ( cd apps/client/src-tauri && cargo clippy --all-targets -- -D warnings )
+          ( cd apps/client/src-tauri && cargo test --all-targets )
           for manifest in ../../../crates/clashedge-core/Cargo.toml ../../../crates/clashedge-ffi/Cargo.toml; do
-            ( cd apps/windows/src-tauri
+            ( cd apps/client/src-tauri
               cargo fmt --manifest-path "$manifest" --check
               cargo clippy --manifest-path "$manifest" --all-targets -- -D warnings
               cargo test --manifest-path "$manifest" --all-targets
               cargo check --manifest-path "$manifest" --target aarch64-linux-android )
           done
-          ( cd apps/windows && pnpm test )
-          ( cd apps/windows && pnpm run tokens -- --check && pnpm run product -- --check )
+          ( cd apps/client && pnpm test )
+          ( cd apps/client && pnpm run tokens -- --check && pnpm run product -- --check )
           cargo run -p clashedge-tools --bin check-ui-colors -- --root .
           pnpm audit --audit-level critical
           cargo audit
-          cargo deny --manifest-path apps/windows/src-tauri/Cargo.toml check licenses bans sources
-          ( cd apps/windows && pnpm run build )
+          cargo deny --manifest-path apps/client/src-tauri/Cargo.toml check licenses bans sources
+          ( cd apps/client && pnpm run build )
           cargo build --release -p clashedge-launcher
-          ./apps/windows/src-tauri/target/release/clash-edge-launcher.exe --test-recovery
+          ./apps/client/src-tauri/target/release/clash-edge-launcher.exe --test-recovery
 
   # Android quality gate: runs lint and unit tests on ubuntu-latest.
   # This ensures Android code quality before the unsigned build.
@@ -239,7 +239,7 @@ jobs:
         run: cargo build --release -p clashedge-tools --bin prepare-assets
 
       - name: Prepare third-party assets
-        run: ./apps/windows/src-tauri/target/release/prepare-assets.exe --root .
+        run: ./apps/client/src-tauri/target/release/prepare-assets.exe --root .
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -254,7 +254,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      dist: apps/windows/dist
+      dist: apps/client/dist
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -268,17 +268,17 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Install frontend dependencies
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm install --frozen-lockfile
 
       - name: Build frontend
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm run build:check
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frontend-dist
-          path: apps/windows/dist
+          path: apps/client/dist
           retention-days: 7
 
   # Tauri release build (depends on assets + frontend)
@@ -304,7 +304,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: frontend-dist
-          path: apps/windows/dist
+          path: apps/client/dist
 
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
         with:
@@ -313,8 +313,8 @@ jobs:
       # Rust cache enabled for release builds (isolated environment, safe to reuse)
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: apps/windows/src-tauri
-          key: release-${{ hashFiles('apps/windows/src-tauri/Cargo.lock') }}
+          workspaces: apps/client/src-tauri
+          key: release-${{ hashFiles('apps/client/src-tauri/Cargo.lock') }}
 
       # The public key is optional. When absent the client is built with an
       # empty key and rejects every update manifest: manual download only, no
@@ -338,11 +338,11 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Install frontend dependencies
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm install --frozen-lockfile
 
       - name: Tauri release build (--no-bundle)
-        working-directory: apps/windows
+        working-directory: apps/client
         env:
           CLASHEDGE_UPDATE_PUBKEY: ${{ secrets.CLASHEDGE_UPDATE_PUBKEY }}
           CLASHEDGE_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
@@ -357,7 +357,7 @@ jobs:
       # unsigned ZIP is signed in the `publish` job.
       - name: Assemble portable package + SHA256 (unsigned)
         shell: bash
-        run: ./apps/windows/src-tauri/target/release/package-portable.exe --root .
+        run: ./apps/client/src-tauri/target/release/package-portable.exe --root .
 
       # Fault-injection test for the launcher (recovery kill points, native
       # junction, JSON/quoting, DefaultData sync). Any failure aborts the release.
@@ -377,9 +377,9 @@ jobs:
           mkdir -p publish-in
           cp "release/$ZIP_NAME" publish-in/
           cp "release/$ZIP_NAME.sha256" publish-in/
-          cp "apps/windows/src-tauri/target/release/make-update-manifest.exe" publish-in/
-          cp "apps/windows/src-tauri/target/release/sign-portable.exe" publish-in/
-          cp "apps/windows/src-tauri/target/release/release-helper.exe" publish-in/
+          cp "apps/client/src-tauri/target/release/make-update-manifest.exe" publish-in/
+          cp "apps/client/src-tauri/target/release/sign-portable.exe" publish-in/
+          cp "apps/client/src-tauri/target/release/release-helper.exe" publish-in/
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -427,22 +427,22 @@ jobs:
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
-            apps/windows/src-tauri
+            apps/client/src-tauri
             crates/clashedge-core
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
       - name: Build the desktop bundles for ${{ matrix.os }}
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm exec tauri build --bundles ${{ matrix.bundles }}
       - name: Upload desktop bundles
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-bundles-${{ matrix.os }}
           path: |
-            apps/windows/src-tauri/target/release/bundle/dmg/*.dmg
-            apps/windows/src-tauri/target/release/bundle/macos/*.app
-            apps/windows/src-tauri/target/release/bundle/appimage/*.AppImage
-            apps/windows/src-tauri/target/release/bundle/deb/*.deb
+            apps/client/src-tauri/target/release/bundle/dmg/*.dmg
+            apps/client/src-tauri/target/release/bundle/macos/*.app
+            apps/client/src-tauri/target/release/bundle/appimage/*.AppImage
+            apps/client/src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
           retention-days: 7
 
@@ -505,12 +505,12 @@ jobs:
           MIHOMO_SOURCE: ${{ github.workspace }}/mihomo-source
         run: |
           chmod +x packaging/ios/build-mihomo-xcframework.sh
-          packaging/ios/build-mihomo-xcframework.sh apps/ios/Frameworks
+          packaging/ios/build-mihomo-xcframework.sh apps/client/ios/Frameworks
       - name: Initialize the Tauri iOS project
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm exec tauri ios init --ci
       - name: Apply design tokens to the iOS launch screen
-        run: python3 scripts/tokens/apply-native.py --platform ios --project-dir apps/windows/src-tauri/gen/apple
+        run: python3 scripts/tokens/apply-native.py --platform ios --project-dir apps/client/src-tauri/gen/apple
       - name: Prepare the Xcode project injector
         run: |
           python3 -m venv "$RUNNER_TEMP/ios-inject"
@@ -518,17 +518,17 @@ jobs:
       - name: Inject the PacketTunnel app extension
         run: |
           "$RUNNER_TEMP/ios-inject/bin/python" scripts/ios/inject_packet_tunnel.py \
-            --project-yml apps/windows/src-tauri/gen/apple/project.yml \
-            --xcframework apps/ios/Frameworks/MihomoCore.xcframework
-          cd apps/windows/src-tauri/gen/apple
+            --project-yml apps/client/src-tauri/gen/apple/project.yml \
+            --xcframework apps/client/ios/Frameworks/MihomoCore.xcframework
+          cd apps/client/src-tauri/gen/apple
           xcodegen generate --spec project.yml
       - name: Build the iOS app for the simulator (unsigned)
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm exec tauri ios build --debug --target aarch64-sim --ci
       - name: Verify the PacketTunnel extension linked the Mihomo core
         shell: bash
         run: |
-          APPEX=$(find apps/windows/src-tauri/gen/apple -name 'PacketTunnel.appex' -type d | head -1)
+          APPEX=$(find apps/client/src-tauri/gen/apple -name 'PacketTunnel.appex' -type d | head -1)
           if [ -z "$APPEX" ]; then echo "FATAL: PacketTunnel.appex was not produced" >&2; exit 1; fi
           nm -gU "$APPEX/PacketTunnel" | grep -q 'clashedge_mihomo_start' || { echo "FATAL: Mihomo C ABI missing" >&2; exit 1; }
           otool -L "$APPEX/PacketTunnel" | grep -q 'NetworkExtension.framework' || { echo "FATAL: NetworkExtension not linked" >&2; exit 1; }
@@ -542,13 +542,13 @@ jobs:
           ver="$VERSION"
           root="$PWD"
           mkdir -p ios-artifacts
-          APP=$(find apps/windows/src-tauri/gen/apple -type d -name '*.app' | head -1)
+          APP=$(find apps/client/src-tauri/gen/apple -type d -name '*.app' | head -1)
           if [ -n "$APP" ]; then
             (cd "$(dirname "$APP")" && zip -qr "$root/ios-artifacts/ClashEdge-ios-$ver-simulator.zip" "$(basename "$APP")")
           else
             echo "WARNING: no simulator .app found" >&2
           fi
-          (cd apps/windows/src-tauri/gen/apple && zip -qr "$root/ios-artifacts/ClashEdge-ios-$ver-project.zip" . -x 'build/*')
+          (cd apps/client/src-tauri/gen/apple && zip -qr "$root/ios-artifacts/ClashEdge-ios-$ver-project.zip" . -x 'build/*')
           ls -lh ios-artifacts
       - name: Upload unsigned iOS artifacts
         if: always()
@@ -596,7 +596,7 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
       - name: Initialize the Tauri Android project
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm exec tauri android init --ci
       - name: Download the Mihomo AAR
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -604,7 +604,7 @@ jobs:
           name: mihomo-core-aar
           path: crates/tauri-plugin-vpn/android/libs
       - name: Build the Tauri Android release APK/AAB
-        working-directory: apps/windows
+        working-directory: apps/client
         shell: bash
         # Maven Central / Gradle plugin portal can return HTTP 429 on shared
         # runner IPs; Gradle's own retry only covers connection errors, not
@@ -623,7 +623,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          APKS=$(find apps/windows/src-tauri/gen/android/app/build/outputs/apk -name '*.apk')
+          APKS=$(find apps/client/src-tauri/gen/android/app/build/outputs/apk -name '*.apk')
           if [ -z "$APKS" ]; then echo "APK not found"; exit 1; fi
           for APK in $APKS; do
             unzip -Z1 "$APK" | grep -Eq '^lib/[^/]+/libgojni\.so$' || { echo "FATAL: $APK does not contain libgojni.so"; exit 1; }
@@ -648,7 +648,7 @@ jobs:
               *) echo "unexpected APK: $base"; exit 1 ;;
             esac
             cp "$APK" "android-artifacts/ClashEdge-android-$VERSION-$abi-unsigned.apk"
-          done < <(find apps/windows/src-tauri/gen/android/app/build/outputs/apk -type f -name '*-unsigned.apk' 2>/dev/null)
+          done < <(find apps/client/src-tauri/gen/android/app/build/outputs/apk -type f -name '*-unsigned.apk' 2>/dev/null)
           while IFS= read -r AAB; do
             base=$(basename "$AAB")
             case "$base" in
@@ -657,7 +657,7 @@ jobs:
               *) echo "unexpected AAB: $base"; exit 1 ;;
             esac
             cp "$AAB" "android-artifacts/ClashEdge-android-$VERSION-$abi-unsigned.aab"
-          done < <(find apps/windows/src-tauri/gen/android/app/build/outputs/bundle -type f -name '*.aab' 2>/dev/null)
+          done < <(find apps/client/src-tauri/gen/android/app/build/outputs/bundle -type f -name '*.aab' 2>/dev/null)
           ls -l android-artifacts
 
       - name: Upload the Tauri Android artifacts
@@ -871,7 +871,7 @@ jobs:
       # --ignore-scripts: this job holds the signing key, so no dependency
       # lifecycle script may run here. The Tauri CLI signer needs none.
       - name: Install signer (no lifecycle scripts)
-        working-directory: apps/windows
+        working-directory: apps/client
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       # Authenticode-sign the binaries inside the ZIP built by the unprivileged job.
@@ -911,7 +911,7 @@ jobs:
       - name: Sign update manifest
         if: env.HAS_UPDATE_KEY == 'true'
         shell: bash
-        working-directory: apps/windows
+        working-directory: apps/client
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

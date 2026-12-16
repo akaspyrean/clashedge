@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Inject the ClashEdge PacketTunnel app extension into Tauri's XcodeGen spec.
 
-`tauri ios init` generates apps/windows/src-tauri/gen/apple/project.yml (the
+`tauri ios init` generates apps/client/src-tauri/gen/apple/project.yml (the
 project itself is gitignored). This script adds the Network Extension target
 that hosts the embedded Mihomo core, links the MihomoCore XCFramework, embeds
 the extension in the main app and wires the App Group entitlements.
@@ -12,7 +12,7 @@ WAITING_EXTERNAL.
 
 Usage:
   inject_packet_tunnel.py --project-yml gen/apple/project.yml \
-      --xcframework apps/ios/Frameworks/MihomoCore.xcframework
+      --xcframework apps/client/ios/Frameworks/MihomoCore.xcframework
 """
 
 from __future__ import annotations
@@ -143,13 +143,13 @@ def inject(args: argparse.Namespace) -> None:
     repo_root = Path(args.repo_root).resolve() if args.repo_root else project_yml
     if args.repo_root is None:
         for candidate in [project_dir, *project_dir.parents]:
-            if (candidate / "apps" / "ios" / "PacketTunnel").is_dir():
+            if (candidate / "apps" / "client" / "ios" / "PacketTunnel").is_dir():
                 repo_root = candidate
                 break
         else:
             fail("cannot locate the repository root; pass --repo-root")
 
-    ios_dir = repo_root / "apps" / "ios"
+    ios_dir = repo_root / "apps" / "client" / "ios"
     packet_dir = ios_dir / "PacketTunnel"
     shared_dir = ios_dir / "Shared"
     entitlements_dir = ios_dir / "Entitlements"

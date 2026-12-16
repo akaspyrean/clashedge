@@ -98,7 +98,7 @@
 1. **架构现状**：Rust workspace 已有 `clashedge-core`（订阅解析/归一化/校验/安全）、`clashedge-contracts`（IPC 契约）、`clashedge-application`（能力接口/配置合成），Windows shell 经 path 依赖消费三者——统一核心骨架已存在。
 2. **重复业务实现**：Android `SubscriptionParser.kt`(22KB)、`ProxyCoordinator.kt`(9.7KB)、`RuntimeConfigGenerator.kt`(10.6KB)、`ProfileRepository.kt`(7.6KB)、`ProxyModels.kt`、`AppConfigStore.kt`、`SubscriptionRepository.kt` 构成第二套业务核心，与 Rust core 重复。
 3. **重复 UI**：Android 完整 Jetpack Compose UI（`ui/*Screen.kt`、theme、ViewModel）与 shared/ui 重复。
-4. **Windows shell 仍重**：`apps/windows/src-tauri/src` 约 700KB Rust，core/commands/util/geodata/proxy/update 等模块仍含大量本可下沉的业务逻辑。
+4. **Windows shell 仍重**：`apps/client/src-tauri/src` 约 700KB Rust，core/commands/util/geodata/proxy/update 等模块仍含大量本可下沉的业务逻辑。
 5. **CI/CD 重复**：7 个 workflow，职责与 M7 目标（3 个）存在合并空间。
 6. **资源**：shared/ui 内置 JetBrains Mono 字体两枚（约 43KB）与 `element-plus.ts`，存在轻量化空间。
 7. **环境限制**：Windows 环境有 Rust 1.100.1、Node 26.13.0；无 Java/Android SDK/macOS/iOS/签名凭据。iOS/Android/macOS 真机验证为真实外部阻塞，不伪造结果。
@@ -204,7 +204,7 @@
 - Rust `ios_plugin_binding!(init_plugin_vpn)` + `register_ios_plugin`。
 - `build.rs` `.ios_path("ios")`、iOS 目标 `tauri/wry` 依赖。
 - `ios-tauri` 在 macos-latest 上真实编译并通过。
-- `apps/ios/PacketTunnel` 从 `providerConfiguration` 读取 config/home。
+- `apps/client/ios/PacketTunnel` 从 `providerConfiguration` 读取 config/home。
 
 剩余：
 1. [x] 注入 `gen/apple/project.yml`：`scripts/ios/inject_packet_tunnel.py`（结构性、幂等；本地 fixture 验证目标/依赖/entitlements 合并）。

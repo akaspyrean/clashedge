@@ -7,7 +7,7 @@ ClashEdge 只有一个公共 UI、一个 Rust 业务核心、一个版本来源�
 
 | 平台 | 必要条件 | 命令 |
 |---|---|---|
-| Windows | Rust（见 `apps/windows/src-tauri/rust-toolchain.toml`）、Node 22 + pnpm 10.34.9、Visual Studio 2022 17.8+（MSVC / Windows SDK） | `pnpm install --frozen-lockfile` → `pnpm --filter clash-edge build` → `cargo build --release -p clash-edge-launcher -p clashedge-tools` |
+| Windows | Rust（见 `apps/client/src-tauri/rust-toolchain.toml`）、Node 22 + pnpm 10.34.9、Visual Studio 2022 17.8+（MSVC / Windows SDK） | `pnpm install --frozen-lockfile` → `pnpm --filter clash-edge build` → `cargo build --release -p clash-edge-launcher -p clashedge-tools` |
 | macOS | Xcode、macOS SDK、Node 22 + pnpm | `pnpm exec tauri build --bundles app,dmg` |
 | Linux | WebKit2GTK 4.1、libappindicator、librsvg、patchelf、GTK3 | `pnpm exec tauri build --bundles deb,appimage` |
 | Android | JDK 17、Android SDK/NDK、Rust Android target | `pnpm exec tauri android init --ci` → `pnpm exec tauri android build --apk --aab --split-per-abi --target aarch64 armv7` |

@@ -458,7 +458,7 @@ proxy-providers:
 
     #[test]
     fn golden_fixtures_match() {
-        // 仓库根目录: CARGO_MANIFEST_DIR = apps/windows/src-tauri
+        // 仓库根目录: CARGO_MANIFEST_DIR = apps/client/src-tauri
         let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let fixtures_dir = manifest_dir
             .join("..")

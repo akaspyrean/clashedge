@@ -8,7 +8,7 @@ git clone https://github.com/akaspyrean/clashedge.git
 cd clashedge
 
 # Windows app (Tauri 2: Rust + Vue 3)
-cd apps/windows
+cd apps/client
 npm install
 cd src-tauri && cargo build
 ```
@@ -50,10 +50,10 @@ The same native checks run in CI (`.github/workflows/auto-validate-clashedge.yml
 
 ```bash
 pnpm install --frozen-lockfile
-( cd apps/windows && pnpm run typecheck && pnpm test )
-( cd apps/windows/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --all-targets )
+( cd apps/client && pnpm run typecheck && pnpm test )
+( cd apps/client/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --all-targets )
 cargo audit
-cargo deny --manifest-path apps/windows/src-tauri/Cargo.toml check licenses bans sources
+cargo deny --manifest-path apps/client/src-tauri/Cargo.toml check licenses bans sources
 ```
 ## Code style
 

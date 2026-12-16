@@ -6,7 +6,7 @@
 [workspace]
 resolver = "2"
 members = [
-  "apps/windows/src-tauri",
+  "apps/client/src-tauri",
   "crates/clashedge-core",
   "crates/clashedge-ffi",
   "crates/clashedge-launcher",

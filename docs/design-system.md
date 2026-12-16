@@ -4,8 +4,8 @@
 > **v1.0（Hybrid / Quiet Power）与 v2.0 已被本版本取代。**
 >
 > 单一事实来源：[`design/tokens.json`](../design/tokens.json)。
-> 在 `apps/windows` 下运行 `pnpm tokens` 生成 `shared/ui/src/styles/tokens.css`、
-> `shared/ui/src/styles/tokens.generated.ts` 与 `apps/windows/src-tauri/src/design_tokens.rs`，
+> 在 `apps/client` 下运行 `pnpm tokens` 生成 `shared/ui/src/styles/tokens.css`、
+> `shared/ui/src/styles/tokens.generated.ts` 与 `apps/client/src-tauri/src/design_tokens.rs`，
 > **不要手改生成文件**；`pnpm tokens -- --check` 在 CI 中校验。
 
 ## Token 架构（三层）

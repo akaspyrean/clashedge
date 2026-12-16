@@ -3,7 +3,7 @@
 状态：**源码与 CI 构建流水线已就绪；模拟器构建由 macOS CI 验证，签名/真机未验证**。
 
 本目录保存 iOS 端的最小原生适配源码。Tauri 2 的 Xcode 工程由
-`tauri ios init` 在 macOS 上生成（`apps/windows/src-tauri/gen/apple/`，不入库），
+`tauri ios init` 在 macOS 上生成（`apps/client/src-tauri/gen/apple/`，不入库），
 CI 随后把 `PacketTunnel` app-extension 注入生成的 XcodeGen 规格。
 
 ## 组成
@@ -34,15 +34,15 @@ go mod edit -replace github.com/metacubex/mihomo=/path/to/mihomo-source
 go mod tidy
 
 # 3. 构建 device + arm64 模拟器静态库并打包 XCFramework
-../../packaging/ios/build-mihomo-xcframework.sh ../../apps/ios/Frameworks
+../../packaging/ios/build-mihomo-xcframework.sh ../../apps/client/ios/Frameworks
 
 # 4. 生成 Tauri iOS 工程
-cd apps/windows && pnpm exec tauri ios init
+cd apps/client && pnpm exec tauri ios init
 
 # 5. 注入 PacketTunnel 目标并重新生成 Xcode 工程
 python3 scripts/ios/inject_packet_tunnel.py \
   --project-yml src-tauri/gen/apple/project.yml \
-  --xcframework apps/ios/Frameworks/MihomoCore.xcframework
+  --xcframework apps/client/ios/Frameworks/MihomoCore.xcframework
 cd src-tauri/gen/apple && xcodegen generate --spec project.yml
 
 # 6. 模拟器构建（无需签名）

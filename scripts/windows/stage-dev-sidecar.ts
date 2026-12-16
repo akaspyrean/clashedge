@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot: string = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const staging: string = join(repoRoot, "build", "assets", "staging");
-const sidecar: string = join(repoRoot, "apps", "windows", "src-tauri", "target", "debug", "sidecar");
+const sidecar: string = join(repoRoot, "apps", "client", "src-tauri", "target", "debug", "sidecar");
 
 const files: Array<[string, string]> = [
   [join(staging, "mihomo", "clash-edge-core.exe"), join(sidecar, "clash-edge-core.exe")],
