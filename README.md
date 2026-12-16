@@ -157,4 +157,4 @@ flowchart LR
 
 ## 许可
 
-[GPL-3.0](LICENSE)。第三方组件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。仅用于网络配置、代理管理与技术研究，请自行确认相关配置及网络服务符合所在地法律法规及服务条款。
+[GPL-3.0](LICENSE)。第三方组件见 [THIRD_PARTY_NOTICES.md](docs/legal/THIRD_PARTY_NOTICES.md)。仅用于网络配置、代理管理与技术研究，请自行确认相关配置及网络服务符合所在地法律法规及服务条款。

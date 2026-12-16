@@ -76,6 +76,50 @@ jobs:
               - 'apps/windows/**'
               - 'packaging/**'
 
+  # 根目录守卫：只允许「GitHub 标准社区文件 + 工具链入口文件」。
+  # 新文件先决定归属目录，而不是继续堆在仓库根目录。
+  root-hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Root directory allowlist
+        run: |
+          set -euo pipefail
+          allowed="
+          .cargo
+          .github
+          .gitattributes
+          .gitignore
+          .npmrc
+          Cargo.lock
+          Cargo.toml
+          CONTRIBUTING.md
+          LICENSE
+          README.md
+          SECURITY.md
+          apps
+          crates
+          design
+          docs
+          package.json
+          packaging
+          pnpm-lock.yaml
+          pnpm-workspace.yaml
+          scripts
+          shared
+          tests
+          "
+          fail=0
+          for entry in $(git ls-tree --name-only HEAD); do
+            if ! grep -qxF -- "$entry" <<< "$allowed"; then
+              echo "::error::Unexpected entry at repository root: $entry (move it into a domain directory, or update the allowlist deliberately)"
+              fail=1
+            fi
+          done
+          exit "$fail"
+
   lint-test:
     needs: changes
     if: needs.changes.outputs.ui == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.windows == 'true'

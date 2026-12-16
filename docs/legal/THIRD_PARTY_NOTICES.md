@@ -26,7 +26,7 @@ component.
 Mihomo is GPL-3.0 and ClashEdge uses it in **two different ways**:
 
 - **Windows**: the portable package contains the unmodified official mihomo
-  release binary (version and download URL pinned in `assets.lock.json` and
+  release binary (version and download URL pinned in `scripts/assets.lock.json` and
   recorded as `Other/Licenses/MIHOMO-SOURCE.txt`). It runs as a separate
   process and is not linked into ClashEdge.
 - **Android / iOS**: mihomo is compiled into the application (`libgojni.so`

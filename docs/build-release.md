@@ -1,7 +1,7 @@
 # 构建与发行
 
 ClashEdge 只有一个公共 UI、一个 Rust 业务核心、一个版本来源（git tag）和一个 Mihomo 版本来源。
-本页只说明实际可用的构建与发行入口；架构见 `ARCHITECTURE.md`，设计体系见 `design-system.md`。
+本页只说明实际可用的构建与发行入口；架构见 `architecture.md`，设计体系见 `design-system.md`。
 
 ## 本地构建
 

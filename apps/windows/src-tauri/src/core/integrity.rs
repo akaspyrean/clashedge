@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 
 use crate::util::error::{Error, Result};
 
-const ASSET_LOCK: &str = include_str!("../../../../../assets.lock.json");
+const ASSET_LOCK: &str = include_str!("../../../../../scripts/assets.lock.json");
 
 pub fn verify_core_binary(path: &Path) -> Result<()> {
     let expected_hash = bundled_core_hash()?;
