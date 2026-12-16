@@ -1,0 +1,17 @@
+# 统一换行：仓库内一律 LF，Windows 检出不再产生 LF→CRLF 警告与 diff 抖动。
+* text=auto eol=lf
+
+# 二进制资产禁止换行转换。
+*.png   binary
+*.ico   binary
+*.icns  binary
+*.woff2 binary
+*.exe   binary
+*.dll   binary
+*.aar   binary
+*.so    binary
+*.dylib binary
+*.zip   binary
+*.mmdb  binary
+*.dat   binary
+*.pfx   binary

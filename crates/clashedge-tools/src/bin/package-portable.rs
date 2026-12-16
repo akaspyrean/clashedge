@@ -220,11 +220,14 @@ fn write_licenses(root: &Path, out: &Path) -> Result<()> {
     let licenses = out.join("Other").join("Licenses");
     fs::create_dir_all(&licenses)?;
     fs::copy(
-        root.join("THIRD_PARTY_NOTICES.md"),
+        root.join("docs")
+            .join("legal")
+            .join("THIRD_PARTY_NOTICES.md"),
         licenses.join("THIRD_PARTY_NOTICES.md"),
     )?;
-    let lock: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(root.join("assets.lock.json"))?)?;
+    let lock: serde_json::Value = serde_json::from_str(&fs::read_to_string(
+        root.join("scripts").join("assets.lock.json"),
+    )?)?;
     let mihomo = lock["assets"]
         .as_array()
         .and_then(|assets| assets.iter().find(|asset| asset["name"] == "mihomo"))

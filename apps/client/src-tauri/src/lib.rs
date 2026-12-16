@@ -802,7 +802,7 @@ pub fn cli_main() {
 
 #[cfg(test)]
 mod architecture_guards {
-    //! 架构约束守卫（docs/ARCHITECTURE.md）：command / tray 层不得直接
+    //! 架构约束守卫（docs/architecture.md）：command / tray 层不得直接
     //! `config_manager.lock().set_config(..)` / `update_config_with(..)`——
     //! 所有改状态的入口必须经 `AppController`（事务锁 + 降级守卫 + 回滚）。
     use std::path::Path;

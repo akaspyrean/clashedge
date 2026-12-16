@@ -43,7 +43,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          desktop=$(jq -r '.assets[] | select(.name=="mihomo") | .version' assets.lock.json)
+          desktop=$(jq -r '.assets[] | select(.name=="mihomo") | .version' scripts/assets.lock.json)
           android=$(sed -n 's/^ *default: "\(v[0-9][0-9.]*\)".*/\1/p' .github/workflows/hybrid-build-mihomo-aar.yml | head -1)
           latest=$(gh api repos/MetaCubeX/mihomo/releases/latest --jq .tag_name | sed 's/^v//')
           if [ -z "$desktop" ] || [ -z "$android" ] || [ -z "$latest" ]; then
@@ -89,7 +89,7 @@ jobs:
           set -euo pipefail
           title="mihomo pin is behind upstream (${{ needs.resolve.outputs.desktop_pinned }} -> ${{ needs.resolve.outputs.latest }})"
           if [ -z "$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number')" ]; then
-            gh issue create --title "$title" --body "assets.lock.json pins mihomo ${{ needs.resolve.outputs.desktop_pinned }}; upstream is ${{ needs.resolve.outputs.latest }}. Review the upstream release notes for security fixes, then update url / sha256 / extracted_sha256 in assets.lock.json and run scripts/assets/prepare.ps1."
+            gh issue create --title "$title" --body "scripts/assets.lock.json pins mihomo ${{ needs.resolve.outputs.desktop_pinned }}; upstream is ${{ needs.resolve.outputs.latest }}. Review the upstream release notes for security fixes, then update url / sha256 / extracted_sha256 in scripts/assets.lock.json and run prepare-assets (cargo run -p clashedge-tools --bin prepare-assets -- --root .)."
           fi
 
   pin-android-aar:

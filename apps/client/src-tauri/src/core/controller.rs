@@ -448,10 +448,12 @@ impl ControllerClient {
     }
 
     pub(crate) async fn recover_after_network_change(&self) -> Result<()> {
+        // mihomo 只注册了 POST /cache/fakeip/flush；用 DELETE 会得到 405，
+        // 缓存实际不会被清理（换网后旧 fake-IP 映射继续生效）。
         let flush_url = self.api_url(&["cache", "fakeip", "flush"], None)?;
         let flush = self
             .api_client
-            .delete(flush_url)
+            .post(flush_url)
             .headers(self.api_headers()?)
             .send()
             .await?;

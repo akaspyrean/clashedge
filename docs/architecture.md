@@ -22,7 +22,7 @@ ClashEdge ≠ Mihomo fork、≠ Sub-Store、≠ 规则编辑 IDE、≠ 云同步
 ## 仓库结构
 
 ```text
-assets.lock.json        # 第三方资产（内核/驱动/规则集）的版本/URL/SHA256 锁定
+scripts/assets.lock.json # 第三方资产（内核/驱动/规则集）的版本/URL/SHA256 锁定
 Cargo.toml              # Cargo workspace（default-members 仅 clashedge-core）
 .cargo/config.toml      # target-dir 保持历史打包路径；ts-rs 合同导出目录
 apps/
@@ -189,7 +189,7 @@ push v* tag → Quality（fmt/clippy/test/audit/前端测试/build）
 - 发布流水线按权限拆分：`build`（只读令牌、无签名私钥，运行第三方构建代码）→ `publish`（写权限+私钥，
   `npm ci --ignore-scripts`），发布前用刚构建的客户端自带验签器（`--verify-signature`）验证签名。
 - 第三方资产（mihomo、wintun.dll、内置规则集、geodata）不进 Git：版本/URL/SHA256
-  锁在 `assets.lock.json`，由 `crates/clashedge-tools` 的 `prepare-assets` 物化到 `build/assets/staging/`。
+  锁在 `scripts/assets.lock.json`，由 `crates/clashedge-tools` 的 `prepare-assets` 物化到 `build/assets/staging/`。
   规则集与 geodata 由 `akaspyrean/external` 仓库发布（geodata 由其定时同步 Action
   镜像 MetaCubeX/meta-rules-dat），构建期固定到具体 commit（commit-sha raw URL 永久不可变），
   升级 = 改 lock 的 commit + 各文件 sha256 后提交，hash 由脚本逐字节校验，
@@ -216,7 +216,7 @@ push v* tag → Quality（fmt/clippy/test/audit/前端测试/build）
   回环 TCP 的端口预检/自动改选逻辑保留作为就绪与日志流探测。
 - 订阅 URL（含 token）仍明文保存在 `profiles/*.yaml` 头注释：DPAPI 加密会破坏"整体迁移到另一台机器"
   这一便携核心卖点，暂缓；需要时应提供"导出时脱敏"。
-- Windows ARM64：`assets.lock.json` 仅 amd64 内核与 wintun。
+- Windows ARM64：`scripts/assets.lock.json` 仅 amd64 内核与 wintun。
 - Android：与桌面共用 Tauri 工程和共享 Vue UI，Mihomo 内核以 AAR 打包进 APK；
   VPN 由 Kotlin VpnService + Rust 插件桥接驱动。真机 VPN / 代理流量验证仍待完成。
 - 新增修改状态的功能时，一律加 AppController 方法。**整个 `src/` 里只有 `app_controller.rs`、

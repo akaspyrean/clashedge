@@ -1,7 +1,7 @@
 # ClashEdge 深度重构验收报告
 
 基线：`b11f35e`（tag `baseline/m0-b11f35e`）；V2 本轮基线 `92e9c28`
-（tag `baseline/v2-92e9c28`）。持续清单见仓库根 `REFACTOR_TASKS.md`。
+（tag `baseline/v2-92e9c28`）。持续清单见 `docs/dev/refactor-tasks.md`。
 
 本报告只记录**可复现的真实结果**：命令、CI 运行或明确的外部阻塞。
 单元测试数量不代表功能完成度，模拟器/桌面构建也不代表真机可用。

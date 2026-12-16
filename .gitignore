@@ -64,7 +64,7 @@ __pycache__/
 *.sln
 *.sw?
 
-# ---- Build-time fetched third-party assets (scripts/assets/prepare.ps1) ----
+# ---- Build-time fetched third-party assets (prepare-assets → build/assets/) ----
 /build/
 
 # ---- T07 baseline worktrees and generated benchmark fixtures ----
