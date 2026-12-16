@@ -1,5 +1,5 @@
 {
-  "$comment": "Third-party assets fetched at build time by crates/clashedge-tools (prepare-assets). Hashes are pinned: changing an asset is a deliberate decision that must go through this file. Never point sha256 at an URL whose content you have not verified byte-for-byte. Rules are pinned to a specific commit of akaspyrean/external (raw URLs with a commit sha are immutable); bumping the commit is a deliberate refresh.",
+  "$comment": "Third-party assets fetched at build time by crates/clashedge-tools (prepare-assets). Hashes are pinned: changing an asset is a deliberate decision that must go through this file. Never point sha256 at a URL whose content you have not verified byte-for-byte. Rules and geodata are pinned to a specific akaspyrean/external release tag (rules-vYYYY.MM.DD.N); the lock stores the SHA256 of every file, so prepare-assets verifies the downloaded bytes before staging. The signed release manifest lists the same hashes, so a fresh install starts already current.",
   "version": 1,
   "assets": [
     {
@@ -24,58 +24,79 @@
     },
     {
       "name": "rule-direct",
-      "version": "external@cbee39d359c3e466f03cf485ecd112fd63a5872c",
-      "url": "https://raw.githubusercontent.com/akaspyrean/external/cbee39d359c3e466f03cf485ecd112fd63a5872c/rules/direct.yaml",
-      "sha256": "9bac72b2e9d672f05009b373104e23a62d3a46a3fdb2c04228c9a42800155fcd",
+      "version": "external@rules-v2026.12.16.1",
+      "url": "https://github.com/akaspyrean/external/releases/download/rules-v2026.12.16.1/direct.yaml",
+      "sha256": "16171661a8b90ab9798b8fbe9dcf1b07bdb4c1f2867d307e3f57926dffef7c36",
       "out": "rules/direct.yaml"
     },
     {
       "name": "rule-proxy",
-      "version": "external@cbee39d359c3e466f03cf485ecd112fd63a5872c",
-      "url": "https://raw.githubusercontent.com/akaspyrean/external/cbee39d359c3e466f03cf485ecd112fd63a5872c/rules/proxy.yaml",
-      "sha256": "e4837d6b173318b57860b2913aa434f0cb16146ceb1c70777b46ae9f0920375c",
+      "version": "external@rules-v2026.12.16.1",
+      "url": "https://github.com/akaspyrean/external/releases/download/rules-v2026.12.16.1/proxy.yaml",
+      "sha256": "e194e43f81bcd8a4870971f85aa4ee4a7c1555f4b1eb14e426ee5f7bbdcb9e45",
       "out": "rules/proxy.yaml"
     },
     {
       "name": "rule-media",
-      "version": "external@cbee39d359c3e466f03cf485ecd112fd63a5872c",
-      "url": "https://raw.githubusercontent.com/akaspyrean/external/cbee39d359c3e466f03cf485ecd112fd63a5872c/rules/media.yaml",
-      "sha256": "afd82e17a38221ada7ee1ad936d85d0584c2202e01d181ffbb74fccba6bdb86a",
+      "version": "external@rules-v2026.12.16.1",
+      "url": "https://github.com/akaspyrean/external/releases/download/rules-v2026.12.16.1/media.yaml",
+      "sha256": "4d548b56a150e104f52568fe0f60b9abfd2dc2146406573f9c33ff50770eb594",
       "out": "rules/media.yaml"
     },
     {
       "name": "rule-ai",
-      "version": "external@cbee39d359c3e466f03cf485ecd112fd63a5872c",
-      "url": "https://raw.githubusercontent.com/akaspyrean/external/cbee39d359c3e466f03cf485ecd112fd63a5872c/rules/ai.yaml",
-      "sha256": "329f3994f7331ed9ab452c1d874408e2854f81c659e6200887bd2ca42c400e15",
+      "version": "external@rules-v2026.12.16.1",
+      "url": "https://github.com/akaspyrean/external/releases/download/rules-v2026.12.16.1/ai.yaml",
+      "sha256": "8bdb701a2791eaec24ed4ce0f0e85955541c3442056fb06dbeb8ecde182f41b7",
       "out": "rules/ai.yaml"
     },
     {
       "name": "rule-ad",
-      "version": "external@cbee39d359c3e466f03cf485ecd112fd63a5872c",
-      "url": "https://raw.githubusercontent.com/akaspyrean/external/cbee39d359c3e466f03cf485ecd112fd63a5872c/rules/ad.yaml",
-      "sha256": "1e5b5b59f1441bd991f4c71a1c19b0a3f8d873acda4fa55144ff0475cead0172",
+      "version": "external@rules-v2026.12.16.1",
+      "url": "https://github.com/akaspyrean/external/releases/download/rules-v2026.12.16.1/ad.yaml",
+      "sha256": "b89d771c7a329a0192fb8e62c5575f2d5863d1122f9183b5b80e55ae6314e544",
       "out": "rules/ad.yaml"
     },
     {
+      "name": "rule-direct-mrs",
+      "version": "external@rules-v2026.12.16.1",
+      "url": "https://github.com/akaspyrean/external/releases/download/rules-v2026.12.16.1/direct.mrs",
+      "sha256": "12f48b8921ea233b7e18a48bcf38b20850db521ebecc362e8656289ce0853826",
+      "out": "rules/direct.mrs"
+    },
+    {
+      "name": "rule-proxy-mrs",
+      "version": "external@rules-v2026.12.16.1",
+      "url": "https://github.com/akaspyrean/external/releases/download/rules-v2026.12.16.1/proxy.mrs",
+      "sha256": "baacccd759a67c6854ac198fba58c7ff777b8a0538103762363bc322d6d72a0c",
+      "out": "rules/proxy.mrs"
+    },
+    {
+      "name": "rule-ad-mrs",
+      "version": "external@rules-v2026.12.16.1",
+      "url": "https://github.com/akaspyrean/external/releases/download/rules-v2026.12.16.1/ad.mrs",
+      "sha256": "977a1a71ee80a9f904d3f4edd608557ea7d2fcd65ce3786bb5b463ba5ce49e2e",
+      "out": "rules/ad.mrs"
+    },
+    {
       "name": "geodata-geoip",
-      "version": "external@13f3d8bf6652234797e5aabca656c5961da5430a",
-      "url": "https://raw.githubusercontent.com/akaspyrean/external/13f3d8bf6652234797e5aabca656c5961da5430a/geodata/GeoIP.dat",
-      "sha256": "0d5d2ba0c5a5c58027fd1347a6afd57c9470799b6bb3cbc274fd4657ed8de382",
+      "version": "external@rules-v2026.12.16.1",
+      "url": "https://github.com/akaspyrean/external/releases/download/rules-v2026.12.16.1/GeoIP.dat",
+      "sha256": "304ac8a1cbcc8166e4f5a4f32955e4d0fb77a1bd713583e371b30ee27f3659d8",
       "out": "geodata/GeoIP.dat"
     },
     {
       "name": "geodata-geosite",
-      "version": "external@13f3d8bf6652234797e5aabca656c5961da5430a",
-      "url": "https://raw.githubusercontent.com/akaspyrean/external/13f3d8bf6652234797e5aabca656c5961da5430a/geodata/GeoSite.dat",
-      "sha256": "818c7f5b434ce8d24aac8138fc4c304a3525f057a6893547ce2bccfb7cf2ae3e",
+      "version": "external@rules-v2026.12.16.1",
+      "url": "https://github.com/akaspyrean/external/releases/download/rules-v2026.12.16.1/GeoSite.dat",
+      "sha256": "acb166b2846dc86a89d85c5cf78ca96c001a411531cdf146244a5f5a15d3736f",
       "out": "geodata/GeoSite.dat"
     },
     {
       "name": "geodata-country",
-      "version": "external@13f3d8bf6652234797e5aabca656c5961da5430a",
-      "url": "https://raw.githubusercontent.com/akaspyrean/external/13f3d8bf6652234797e5aabca656c5961da5430a/geodata/Country.mmdb",
-      "sha256": "fe721d5e47d320b2a23db4eafddb796a22026ef01899bbe7007fc0274016e5f4",
+      "version": "external@rules-v2026.12.16.1",
+      "url": "https://github.com/akaspyrean/external/releases/download/rules-v2026.12.16.1/Country.mmdb",
+      "sha256": "bbedba6ef8584c484e35acdee4153ecf4bc9aa5e22b25d3982870ec1e780f681",
       "out": "geodata/Country.mmdb"
     }
   ]

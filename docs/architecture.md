@@ -199,10 +199,11 @@ push v* tag → Quality（fmt/clippy/test/audit/前端测试/build）
   `npm ci --ignore-scripts`），发布前用刚构建的客户端自带验签器（`--verify-signature`）验证签名。
 - 第三方资产（mihomo、wintun.dll、内置规则集、geodata）不进 Git：版本/URL/SHA256
   锁在 `scripts/assets.lock.json`，由 `crates/clashedge-tools` 的 `prepare-assets` 物化到 `build/assets/staging/`。
-  规则集与 geodata 由 `akaspyrean/external` 仓库发布（geodata 由其定时同步 Action
-  镜像 MetaCubeX/meta-rules-dat），构建期固定到具体 commit（commit-sha raw URL 永久不可变），
-  升级 = 改 lock 的 commit + 各文件 sha256 后提交，hash 由脚本逐字节校验，
-  绝不为未知二进制生成可信哈希。
+  规则集（含 MRS）、geodata 由 `akaspyrean/external` 的签名规则发布 tag
+  （`rules-vYYYY.MM.DD.N`）提供（geodata 由其定时同步 Action 镜像 MetaCubeX/meta-rules-dat），
+  lock 固定到具体 release tag 并记录每个文件的 SHA256，与签名清单同源；
+  新装包即含当前版本 YAML + MRS + geodata，首次启动无需再下载。升级 = 改 lock 的 tag
+  与各文件 sha256 后提交，hash 由脚本逐字节校验，绝不为未知二进制生成可信哈希。
 - **运行期**规则与 geodata 的自动更新统一走 external 的签名规则清单
   （`https://github.com/akaspyrean/external/releases/latest/download/rules-manifest.json`）：
   清单验签（minisign）后逐文件按 `rules-v{YYYY.MM.DD.N}` tag 下载 release 资产，
