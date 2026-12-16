@@ -111,6 +111,10 @@ impl PipeHttpClient {
         self.request("GET", url)
     }
 
+    pub(crate) fn post<U: IntoPipeUrl>(&self, url: U) -> PipeRequestBuilder {
+        self.request("POST", url)
+    }
+
     pub(crate) fn patch<U: IntoPipeUrl>(&self, url: U) -> PipeRequestBuilder {
         self.request("PATCH", url)
     }
