@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="apps/client/src-tauri/icons/cat-256x256.png" alt="ClashEdge" width="88" />
+<img src="apps/client/src-tauri/icons/cat-logo-512.png" alt="ClashEdge" width="88" />
 
 # ClashEdge
 
@@ -12,11 +12,11 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/akaspyrean/clashedge/auto-validate-clashedge.yml?branch=main&label=CI&style=flat-square&labelColor=15171B&color=2465F0)](https://github.com/akaspyrean/clashedge/actions/workflows/auto-validate-clashedge.yml)
 [![Release](https://img.shields.io/github/v/release/akaspyrean/clashedge?style=flat-square&label=Release&labelColor=15171B&color=2465F0&prefix=v)](https://github.com/akaspyrean/clashedge/releases)
 
-[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-2465F0?style=flat-square&labelColor=15171B)](#平台支持)
-[![macOS](https://img.shields.io/badge/macOS-2465F0?style=flat-square&labelColor=15171B)](#平台支持)
-[![Linux](https://img.shields.io/badge/Linux-2465F0?style=flat-square&labelColor=15171B)](#平台支持)
-[![Android](https://img.shields.io/badge/Android-Preview-F0A01E?style=flat-square&labelColor=15171B)](#平台支持)
-[![iOS](https://img.shields.io/badge/iOS-Preview-F0A01E?style=flat-square&labelColor=15171B)](#平台支持)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-2465F0?style=flat-square&labelColor=15171B)](#桌面端)
+[![macOS](https://img.shields.io/badge/macOS-2465F0?style=flat-square&labelColor=15171B)](#桌面端)
+[![Linux](https://img.shields.io/badge/Linux-2465F0?style=flat-square&labelColor=15171B)](#桌面端)
+[![Android](https://img.shields.io/badge/Android-Preview-F0A01E?style=flat-square&labelColor=15171B)](#移动端)
+[![iOS](https://img.shields.io/badge/iOS-Preview-F0A01E?style=flat-square&labelColor=15171B)](#移动端)
 
 [下载](https://github.com/akaspyrean/clashedge/releases) · [快速开始](#快速开始) · [文档](docs/index.md) · [常见问题](docs/faq.md) · [贡献指南](CONTRIBUTING.md)
 
@@ -44,11 +44,18 @@ ClashEdge 是构建在 [Mihomo](https://github.com/MetaCubeX/mihomo)（Clash 内
 
 ## 平台支持
 
+### 桌面端
+
 | 平台 | 发行状态 | 网络接入方式 | 发行产物 |
 | --- | --- | --- | --- |
 | Windows 10 / 11 | ✅ 已发行 | 系统代理、TUN（Wintun） | 便携目录 ZIP |
 | macOS | ✅ 已发行 | 系统代理 | dmg（Ad-hoc 签名） |
 | Linux | ✅ 已发行 | 系统代理 | AppImage / deb |
+
+### 移动端
+
+| 平台 | 发行状态 | 网络接入方式 | 发行产物 |
+| --- | --- | --- | --- |
 | Android | 🔶 预览 | VpnService（TUN） | apk / aab |
 | iOS | 🔶 预览 | Network Extension（PacketTunnel） | 模拟器 / 工程包（未签名） |
 
