@@ -211,7 +211,6 @@ pub fn measure_pipeline(
 }
 
 #[cfg(test)]
-
 mod tests {
 
     use super::*;
