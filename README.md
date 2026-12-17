@@ -54,7 +54,7 @@ ClashEdge 是构建在 [Mihomo](https://github.com/MetaCubeX/mihomo)（Clash 内
 | Android | 🔶 预览 | VpnService（TUN） | apk / aab |
 | iOS | 🔶 预览 | Network Extension（PacketTunnel） | 模拟器 / 工程包（未签名） |
 
-**架构说明**：桌面与移动端共用 Tauri 2 工程及 `shared/ui` 前端；业务规则集中在 `clashedge-core`，Android 通过 JNI 桥接复用。移动端 VPN 由 Kotlin `VpnService` 与 iOS `PacketTunnel` 配合 Rust 插件驱动。
+**架构说明**：桌面与移动端共用 Tauri 2 工程及 `shared/ui` 前端；业务规则集中在 `clashedge-core`，各平台以 cdylib/staticlib 直接链接。移动端 VPN 由 `tauri-plugin-vpn`（Kotlin `VpnService` / iOS `PacketTunnel` Network Extension）配合 Rust 插件驱动。
 
 > ⚠️ 移动端真机 VPN 与签名流程仍在验证中，详见 [构建与发布](docs/build-release.md) 与 [iOS 说明](apps/client/ios/README.md)。
 
@@ -154,7 +154,7 @@ flowchart TB
 | `apps/client/ios/` | iOS 原生扩展：PacketTunnel、Entitlements、Shared |
 | `shared/ui/` | Vue 3 前端，五个平台共用 |
 | `shared/product.json` | 策略组、内置规则集与规则链的唯一数据源 |
-| `crates/` | `core`、`ffi`、`launcher`、`tools`、`bench`、`tauri-plugin-vpn` |
+| `crates/` | `core`、`launcher`、`tools`、`bench`、`tauri-plugin-vpn` |
 | `packaging/` | Android AAR、iOS XCFramework、Windows 便携版模板 |
 | `scripts/` | 构建脚本，以及内核与驱动版本、SHA256 的锁定文件 `assets.lock.json` |
 | `design/` · `tests/` · `docs/` | 设计 Token、测试夹具、文档与审计报告 |
