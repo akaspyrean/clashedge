@@ -21,6 +21,11 @@ on:
     branches: [main]
   pull_request:
   merge_group:
+  # Weekly full regression and manual full runs: classify-changes reports
+  # `full` for these events, so every platform job runs.
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -37,11 +42,21 @@ jobs:
     timeout-minutes: 5
     outputs:
       ui: ${{ steps.classify.outputs.ui }}
-      core: ${{ steps.classify.outputs.core }}
-      android: ${{ steps.classify.outputs.android }}
-      vpn: ${{ steps.classify.outputs.vpn }}
-      ios: ${{ steps.classify.outputs.ios }}
+      rust: ${{ steps.classify.outputs.rust }}
       windows: ${{ steps.classify.outputs.windows }}
+      windows_native: ${{ steps.classify.outputs.windows_native }}
+      macos: ${{ steps.classify.outputs.macos }}
+      linux: ${{ steps.classify.outputs.linux }}
+      android: ${{ steps.classify.outputs.android }}
+      android_product: ${{ steps.classify.outputs.android_product }}
+      ios_core: ${{ steps.classify.outputs.ios_core }}
+      ios_build: ${{ steps.classify.outputs.ios_build }}
+      go: ${{ steps.classify.outputs.go }}
+      mihomo: ${{ steps.classify.outputs.mihomo }}
+      packaging: ${{ steps.classify.outputs.packaging }}
+      release_contract: ${{ steps.classify.outputs.release_contract }}
+      docs: ${{ steps.classify.outputs.docs }}
+      ci: ${{ steps.classify.outputs.ci }}
       classification: ${{ steps.classify.outputs.classification }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -52,19 +67,27 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - name: Classifier and merge-gate self-tests
-        run: node --test scripts/ci/classify-changes.test.ts scripts/ci/validate-gate.test.ts
+      - name: PR title follows English Conventional Commits
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/ci/check-pr-title.ts
+      - name: Classifier, gate and CI-contract self-tests
+        run: node --test scripts/ci/*.test.ts
       - name: Classify changes
         id: classify
         run: node scripts/ci/classify-changes.ts
 
-  # 根目录守卫：只允许「GitHub 标准社区文件 + 工具链入口文件」。
+  # 仓库基本检查：根目录守卫 + 第三方 action 必须固定到不可变提交 SHA。
   # 新文件先决定归属目录，而不是继续堆在仓库根目录。
-  root-hygiene:
+  repo-basics:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
 
       - name: Root directory allowlist
         run: |
@@ -89,6 +112,7 @@ jobs:
           packaging
           pnpm-lock.yaml
           pnpm-workspace.yaml
+          rust-toolchain.toml
           scripts
           shared
           tests
@@ -102,105 +126,130 @@ jobs:
           done
           exit "$fail"
 
-  lint-test:
+      - name: Third-party actions are pinned to commit SHAs
+        run: node scripts/ci/check-actions-pinned.ts
+
+  # Platform-independent frontend checks. Linux runner: nothing here needs
+  # Windows, and Windows runners are the scarce resource.
+  quality-ui:
     needs: changes
-    if: needs.changes.outputs.ui == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.windows == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
       - run: corepack enable
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
-
-      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
-        with:
-          toolchain: 1.97.1
-          components: rustfmt, clippy
-          targets: aarch64-linux-android
-
-      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: |
-            apps/client/src-tauri
-            crates/clashedge-core
-
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
-
       - name: Typecheck shared UI
         working-directory: apps/client
         run: pnpm run typecheck
-
-      - name: Rust format
-        working-directory: apps/client/src-tauri
-        run: cargo fmt --check
-
-      - name: Rust clippy
-        working-directory: apps/client/src-tauri
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: Rust tests
-        working-directory: apps/client/src-tauri
-        run: cargo test --all-targets
-
-      - name: Core format / clippy / tests
-        working-directory: apps/client/src-tauri
-        run: |
-          cargo fmt --manifest-path ../../../crates/clashedge-core/Cargo.toml --check
-          cargo clippy --manifest-path ../../../crates/clashedge-core/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path ../../../crates/clashedge-core/Cargo.toml --all-targets
-
-      # The release workflow's contract with our own Rust tooling: every
-      # subcommand/option it invokes must exist, and Tauri Base64 signatures
-      # must unwrap to Minisign text the shipped client verifier accepts.
-      - name: Release tool format / clippy / contract tests
-        run: |
-          cargo fmt --manifest-path crates/clashedge-tools/Cargo.toml --check
-          cargo clippy --manifest-path crates/clashedge-tools/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path crates/clashedge-tools/Cargo.toml --all-targets
-
-      - name: Cross-check the shared core for Android
-        working-directory: apps/client/src-tauri
-        run: cargo check --manifest-path ../../../crates/clashedge-core/Cargo.toml --target aarch64-linux-android
-
-      - name: Frontend dependency audit
-        run: pnpm audit --audit-level critical
-
+      - name: UI tests
+        working-directory: apps/client
+        run: pnpm test
+      - name: Frontend production build
+        working-directory: apps/client
+        run: pnpm run build
       - name: Generated files are up to date
         working-directory: apps/client
         run: |
           pnpm run tokens -- --check
           pnpm run product -- --check
 
-      - name: No colour literals in views / components
-        run: cargo run -p clashedge-tools --bin check-ui-colors -- --root .
-
-      - name: UI tests
-        working-directory: apps/client
-        run: pnpm test
-
-  ios-core:
+  # Platform-independent Rust checks, including the release tooling contract:
+  # every subcommand/option the release workflow invokes must exist, and Tauri
+  # Base64 signatures must unwrap to Minisign text the client verifier accepts.
+  # tauri-plugin-vpn is excluded here: it pulls GTK on Linux; desktop-cross and
+  # quality-windows compile it on their own platforms.
+  quality-rust:
     needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.ios == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      # src-tauri/rust-toolchain.toml pins the Windows MSVC host; rustup
-      # rejects that tuple on Linux.
-      RUSTUP_TOOLCHAIN: stable
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+      # rust-toolchain.toml pins the version and overrides the action's
+      # default `stable`, so cross targets must be added to the pinned one.
+      - run: rustup target add aarch64-linux-android
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          targets: aarch64-apple-ios
+          workspaces: |
+            apps/client/src-tauri
+            crates/clashedge-core
+          shared-key: linux-rust
+          # Only the default branch writes caches; PRs restore them read-only.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Rust format (whole workspace, once)
+        run: cargo fmt --all --check
+      - name: Rust clippy (platform-independent crates)
+        run: cargo clippy -p clashedge-core -p clashedge-tools -p clashedge-bench --all-targets -- -D warnings
+      - name: Rust tests (platform-independent crates)
+        run: cargo test -p clashedge-core -p clashedge-tools -p clashedge-bench --all-targets
+      - name: Cross-check the shared core for Android
+        run: cargo check -p clashedge-core --target aarch64-linux-android
+      - name: No colour literals in views / components
+        run: cargo run -p clashedge-tools --bin check-ui-colors -- --root .
+
+  # The only checks that need Windows: the MSVC-hosted shell (cfg(windows)
+  # code is invisible to the Linux/macOS jobs), the launcher and its recovery
+  # fault-injection test.
+  quality-windows:
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: corepack enable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            apps/client/src-tauri
+            crates/clashedge-core
+          shared-key: windows-rust
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Windows shell compile
+        run: cargo check -p clash-edge --all-targets
+      - name: Windows shell clippy
+        if: needs.changes.outputs.windows_native == 'true'
+        run: cargo clippy -p clash-edge --all-targets -- -D warnings
+      - name: Windows shell tests
+        if: needs.changes.outputs.windows_native == 'true'
+        run: cargo test -p clash-edge --all-targets
+      - name: Launcher build and recovery tests
+        if: needs.changes.outputs.windows_native == 'true'
+        run: |
+          cargo build --release -p clashedge-launcher
+          ./apps/client/src-tauri/target/release/clash-edge-launcher.exe --test-recovery
+
+  ios-core:
+    needs: changes
+    # The real macOS iOS build covers this cross-check when it runs.
+    if: needs.changes.outputs.ios_core == 'true' && needs.changes.outputs.ios_build != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+      # rust-toolchain.toml pins the version and overrides the action's
+      # default `stable`, so cross targets must be added to the pinned one.
+      - run: rustup target add aarch64-apple-ios
       - name: Check shared core for iOS
         run: cargo check -p clashedge-core --target aarch64-apple-ios
 
@@ -211,13 +260,9 @@ jobs:
   # compile and link for the simulator (no signing identity needed).
   ios-tauri:
     needs: changes
-    if: needs.changes.outputs.ios == 'true' || needs.changes.outputs.ui == 'true' || needs.changes.outputs.core == 'true'
+    if: needs.changes.outputs.ios_build == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
-    env:
-      # src-tauri/rust-toolchain.toml pins the Windows MSVC host; rustup rejects
-      # that tuple on macOS, so this job overrides it.
-      RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: corepack enable
@@ -227,8 +272,9 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
-        with:
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      # rust-toolchain.toml pins the version and overrides the action's
+      # default `stable`, so cross targets must be added to the pinned one.
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       # The Mihomo core is Go, shared with Android. Its source is pinned by the
       # Android wrapper's go.mod, so both platforms always build one version.
       - name: Resolve mihomo version
@@ -249,8 +295,8 @@ jobs:
           path: mihomo-source
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v5
         with:
-          # Must match the wrapper's go.mod directive.
-          go-version: "1.26"
+          # Single source of truth: the wrapper's go.mod directive.
+          go-version-file: packaging/ios/mihomo-wrapper/go.mod
           cache: true
           cache-dependency-path: packaging/ios/mihomo-wrapper/go.mod
       - name: Install frontend dependencies
@@ -327,27 +373,20 @@ jobs:
           path: apps/client/ios/Frameworks/MihomoCore.xcframework
           if-no-files-found: ignore
 
-  # Desktop cross-platform build: the same Tauri app must link and bundle on
-  # macOS and Linux, not only Windows. This is the only runner that can verify
-  # the cfg(windows) gating of the platform modules, and it produces the real
-  # installable artifacts (APP/DMG, AppImage/DEB) instead of a type-check only.
+  # Desktop cross-platform compile/link check: the same Tauri app must build on
+  # macOS and Linux, not only Windows. This is the only place the cfg(unix)
+  # platform modules are compiled (PR #258 merged with this job failing).
+  # Ordinary PRs never produce DMG/AppImage/DEB; full packaging runs from the
+  # weekly/manual full validation and the release workflow.
   desktop-cross:
     needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.windows == 'true' || needs.changes.outputs.ui == 'true'
+    if: needs.changes.outputs.macos == 'true' || needs.changes.outputs.linux == 'true'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            bundles: app,dmg
-          - os: ubuntu-latest
-            bundles: deb,appimage
+        os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    env:
-      # src-tauri/rust-toolchain.toml pins the Windows MSVC host; rustup rejects
-      # that tuple on macOS/Linux, so this job overrides it.
-      RUSTUP_TOOLCHAIN: stable
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Linux system dependencies (Tauri)
@@ -367,21 +406,13 @@ jobs:
           workspaces: |
             apps/client/src-tauri
             crates/clashedge-core
+          shared-key: ${{ runner.os }}-desktop-rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
-      - name: Build the desktop bundles for ${{ matrix.os }}
+      - name: Compile and link the desktop app (no bundle)
         working-directory: apps/client
-        run: pnpm exec tauri build --bundles ${{ matrix.bundles }}
-      - name: Upload desktop bundles
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-bundles-${{ matrix.os }}
-          path: |
-            apps/client/src-tauri/target/release/bundle/dmg/*.dmg
-            apps/client/src-tauri/target/release/bundle/macos/*.app
-            apps/client/src-tauri/target/release/bundle/appimage/*.AppImage
-            apps/client/src-tauri/target/release/bundle/deb/*.deb
-          if-no-files-found: error
+        run: pnpm exec tauri build --debug --no-bundle
 
   # Tauri Android target: generates the Android project from the unified Tauri
   # app and builds a debug APK. This is the path that will replace the legacy
@@ -391,7 +422,7 @@ jobs:
   # instead of only compiling against reflection stubs.
   mihomo-aar:
     needs: changes
-    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.vpn == 'true'
+    if: needs.changes.outputs.android_product == 'true'
     uses: ./.github/workflows/hybrid-build-mihomo-aar.yml
     permissions:
       contents: read
@@ -399,13 +430,9 @@ jobs:
   android-tauri:
     needs: [changes, mihomo-aar]
     # always(): a skipped AAR job (no wrapper change) must not skip the app build.
-    if: always() && (needs.changes.outputs.android == 'true' || needs.changes.outputs.ui == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.vpn == 'true')
+    if: always() && (needs.changes.outputs.android == 'true' || needs.changes.outputs.android_product == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      # src-tauri/rust-toolchain.toml pins the Windows MSVC host for reproducible
-      # Windows builds; rustup rejects that tuple on Linux, so this job overrides it.
-      RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: corepack enable
@@ -420,8 +447,9 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      # rust-toolchain.toml pins the version and overrides the action's
+      # default `stable`, so cross targets must be added to the pinned one.
+      - run: rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
       - name: Install Android SDK / NDK packages
         run: |
           set -e
@@ -493,64 +521,44 @@ jobs:
             apps/client/src-tauri/gen/android/app/build/outputs/bundle
           if-no-files-found: ignore
 
-  build:
-    needs: lint-test
-    runs-on: windows-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
+  # Security / license / source policy for Rust and the frontend. Linux runner:
+  # the audits do not need Windows, and this job no longer serializes behind
+  # the correctness checks.
+  dependency-policy:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+      # Only the two audit binaries are cached, in a dedicated directory: the
+      # old cache restored the whole ~/.cargo/bin over the rustup proxies.
+      - name: Cache dependency audit tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/cargo-tools
+          key: cargo-tools-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-tools-${{ runner.os }}-
+      - name: Install dependency audit tools
+        run: |
+          export PATH="$RUNNER_TEMP/cargo-tools/bin:$PATH"
+          cargo audit --version || cargo install --locked --root "$RUNNER_TEMP/cargo-tools" cargo-audit
+          cargo deny --version || cargo install --locked --root "$RUNNER_TEMP/cargo-tools" cargo-deny
+          echo "$RUNNER_TEMP/cargo-tools/bin" >> "$GITHUB_PATH"
+      - name: Dependency audit (Rust)
+        run: cargo audit
+      - name: Dependency policy (licenses / bans / sources)
+        run: cargo deny --manifest-path apps/client/src-tauri/Cargo.toml check licenses bans sources
       - run: corepack enable
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
-
-      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
-        with:
-          toolchain: 1.97.1
-          components: rustfmt, clippy
-
-      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: |
-            apps/client/src-tauri
-            crates/clashedge-core
-
-      # Cache cargo-audit / cargo-deny binaries (~/.cargo/bin) to avoid re-install.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: C:\Users\runneradmin\.cargo\bin
-          key: cargo-tools-${{ runner.os }}-${{ hashFiles('**/Cargo.toml') }}
-          restore-keys: |
-            cargo-tools-${{ runner.os }}-
-
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Install dependency audit tools
-        run: |
-          cargo audit --version || cargo install cargo-audit --locked
-          cargo deny --version || cargo install cargo-deny --locked
-
-      - name: Dependency audit (Rust)
-        run: cargo audit
-
-      - name: Dependency policy (licenses / bans / sources)
-        run: cargo deny --manifest-path apps/client/src-tauri/Cargo.toml check licenses bans sources
-
-      - name: Frontend production build
-        working-directory: apps/client
-        run: pnpm run build
-
-      - name: Launcher build and recovery tests
-        run: |
-          cargo build --release -p clashedge-launcher
-          ./apps/client/src-tauri/target/release/clash-edge-launcher.exe --test-recovery
+      - name: Frontend dependency audit
+        run: pnpm audit --audit-level critical
 
   # The Go wrapper (packaging/android/mihomo-wrapper) is the Android half of the
   # Mihomo core. It is only compiled by the reusable AAR workflow, which runs
@@ -562,7 +570,7 @@ jobs:
   mihomo-wrapper-build:
     name: Build mihomo wrapper (Go)
     needs: changes
-    if: needs.changes.outputs.android == 'true'
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -596,8 +604,8 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v5
         with:
-          # Must match the wrapper's go.mod directive (x/mobile requires 1.26).
-          go-version: "1.26"
+          # Single source of truth: the wrapper's go.mod directive.
+          go-version-file: clashedge/packaging/android/mihomo-wrapper/go.mod
           cache: true
           cache-dependency-path: clashedge/packaging/android/mihomo-wrapper/go.mod
 
@@ -607,6 +615,35 @@ jobs:
           go mod tidy
           go build ./...
 
+  # The CI contract itself: workflow syntax, action pinning and the
+  # classifier/gate tests. Runs whenever CI or its scripts change, and on full
+  # validation.
+  ci-contract:
+    needs: changes
+    if: needs.changes.outputs.ci == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v5
+        with:
+          go-version-file: packaging/android/mihomo-wrapper/go.mod
+          cache: true
+          cache-dependency-path: packaging/android/mihomo-wrapper/go.mod
+      # actionlint parses every workflow (YAML, expressions, needs/if graph)
+      # before a broken CI change can be pushed. Pinned to an immutable module
+      # version. shellcheck/pyflakes are disabled: the existing release scripts
+      # carry pre-existing style findings that are out of this change's scope.
+      - name: Lint workflows (actionlint)
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck= -pyflakes=
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: CI contract self-tests
+        run: node --test scripts/ci/*.test.ts
+      - name: Third-party actions are pinned to commit SHAs
+        run: node scripts/ci/check-actions-pinned.ts
+
   # Layer 4: the only required status check. It never trusts a `skipped`
   # conclusion by itself - scripts/ci/job-contract.ts defines which skips are
   # legitimate for the classified change. Missing / failed / cancelled jobs
@@ -614,7 +651,7 @@ jobs:
   # this prevents).
   validate-merge:
     name: validate-merge
-    needs: [changes, root-hygiene, lint-test, ios-core, ios-tauri, desktop-cross, mihomo-aar, android-tauri, mihomo-wrapper-build, build]
+    needs: [changes, repo-basics, quality-ui, quality-rust, quality-windows, dependency-policy, ci-contract, ios-core, ios-tauri, desktop-cross, mihomo-aar, mihomo-wrapper-build, android-tauri]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -43,7 +43,7 @@ export interface GateVerdict {
 }
 
 export function evaluateGate(input: GateInput): GateVerdict {
-  const required = expectedJobs(input.classification?.legacy ?? null);
+  const required = expectedJobs(input.classification?.impact ?? null, input.event);
   const rows: GateRow[] = [];
   const notes: string[] = [];
   const failures: string[] = [];

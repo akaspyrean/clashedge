@@ -75,8 +75,8 @@ jobs:
 
       - name: Install gomobile
         run: |
-          go install golang.org/x/mobile/cmd/gomobile@${X_MOBILE_VERSION}
-          go install golang.org/x/mobile/cmd/gobind@${X_MOBILE_VERSION}
+          go install "golang.org/x/mobile/cmd/gomobile@${X_MOBILE_VERSION}"
+          go install "golang.org/x/mobile/cmd/gobind@${X_MOBILE_VERSION}"
 
       - name: Build AAR from wrapper
         working-directory: clashedge/packaging/android/mihomo-wrapper
@@ -91,7 +91,7 @@ jobs:
           # the app's rule-provider files.
           # Only arm + arm64: real devices. x86/x86_64 are emulator-only and
           # would double the AAR size (and the APK via a universal build).
-          gomobile bind -v -target=android/arm,android/arm64 -androidapi ${ANDROID_API} \
+          gomobile bind -v -target=android/arm,android/arm64 -androidapi "${ANDROID_API}" \
             -tags cmfa \
             -o mihomo-core.aar \
             .

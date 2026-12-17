@@ -2,42 +2,42 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { evaluateGate } from "./validate-gate.ts";
 import { GATE_JOBS, expectedJobs } from "./job-contract.ts";
-import type { Classification, LegacyFlags } from "./classify-changes.ts";
+import type { Classification } from "./classify-changes.ts";
 
-const NO_LEGACY: LegacyFlags = { ui: false, core: false, android: false, vpn: false, ios: false, windows: false };
-
-function classification(legacy: Partial<LegacyFlags> = {}, full = false): Classification {
-  const merged: LegacyFlags = { ...NO_LEGACY, ...legacy };
-  const impact: Record<string, boolean> = {
+function classification(impact: Record<string, boolean> = {}, full = false): Classification {
+  const merged: Record<string, boolean> = {
     basic: true,
     docs: false,
-    ui: merged.ui,
-    rust: merged.core,
-    windows: merged.windows,
-    macos: merged.windows,
-    linux: merged.windows,
-    android: merged.android || merged.vpn,
-    android_product: merged.android || merged.vpn,
-    ios: merged.ios || merged.core,
-    ios_core: merged.core,
-    go: merged.android,
-    mihomo: merged.android,
+    ci: false,
+    ui: false,
+    rust: false,
+    windows: false,
+    windows_native: false,
+    macos: false,
+    linux: false,
+    android: false,
+    android_product: false,
+    ios_core: false,
+    ios_build: false,
+    go: false,
+    mihomo: false,
     packaging: false,
     release_contract: false,
+    ...impact,
   };
   if (full) {
-    for (const key of Object.keys(impact)) impact[key] = true;
+    for (const key of Object.keys(merged)) merged[key] = true;
   }
   return {
     schema: 1,
     event: "pull_request",
     base: "base",
     head: "head",
-    docs_only: Object.keys(legacy).length === 0 && !full,
+    docs_only: Object.keys(impact).length === 0 && !full,
     full,
     scopes: [],
-    impact,
-    legacy: merged,
+    impact: merged,
+    legacy: { ui: false, core: false, android: false, vpn: false, ios: false, windows: false },
     stats: { files: 0, unknown: 0 },
   };
 }
@@ -50,7 +50,11 @@ function results(overrides: Record<string, string> = {}): Record<string, { resul
 }
 
 test("all required jobs succeeding passes", () => {
-  const verdict = evaluateGate({ event: "pull_request", classification: classification({ core: true }), results: results() });
+  const verdict = evaluateGate({
+    event: "pull_request",
+    classification: classification({ rust: true }),
+    results: results(),
+  });
   assert.equal(verdict.ok, true);
 });
 
@@ -59,8 +63,8 @@ test("regression #260: a cancelled platform job blocks the merge", () => {
   // was cancelled, and the PR still merged.
   const verdict = evaluateGate({
     event: "pull_request",
-    classification: classification({ ui: true, core: true, windows: true }),
-    results: results({ "desktop-cross": "cancelled", "mihomo-aar": "skipped", "mihomo-wrapper-build": "skipped" }),
+    classification: classification({ ui: true, rust: true, windows: true, macos: true, linux: true }),
+    results: results({ "desktop-cross": "cancelled" }),
   });
   assert.equal(verdict.ok, false);
   assert.ok(verdict.failures.some((failure) => failure.includes("desktop-cross")));
@@ -71,7 +75,7 @@ test("regression #258: failed platform jobs block the merge", () => {
   // android-tauri failed; the PR merged because none of them was required.
   const verdict = evaluateGate({
     event: "pull_request",
-    classification: classification({ core: true, windows: true }),
+    classification: classification({ rust: true, windows: true, macos: true, linux: true, android: true }),
     results: results({ "ios-tauri": "failure", "desktop-cross": "failure", "android-tauri": "failure" }),
   });
   assert.equal(verdict.ok, false);
@@ -85,14 +89,17 @@ test("documentation-only changes pass with every platform job skipped", () => {
     event: "pull_request",
     classification: classification(),
     results: results({
-      "lint-test": "skipped",
-      build: "skipped",
+      "quality-ui": "skipped",
+      "quality-rust": "skipped",
+      "quality-windows": "skipped",
+      "dependency-policy": "skipped",
+      "ci-contract": "skipped",
       "ios-core": "skipped",
       "ios-tauri": "skipped",
       "desktop-cross": "skipped",
       "mihomo-aar": "skipped",
-      "android-tauri": "skipped",
       "mihomo-wrapper-build": "skipped",
+      "android-tauri": "skipped",
     }),
   });
   assert.equal(verdict.ok, true);
@@ -101,7 +108,7 @@ test("documentation-only changes pass with every platform job skipped", () => {
 test("a required job that was skipped fails", () => {
   const verdict = evaluateGate({
     event: "pull_request",
-    classification: classification({ core: true }),
+    classification: classification({ rust: true, ios_core: true }),
     results: results({ "ios-core": "skipped" }),
   });
   assert.equal(verdict.ok, false);
@@ -112,37 +119,24 @@ test("a skipped downstream job fails when its dependency failed", () => {
   const verdict = evaluateGate({
     event: "pull_request",
     classification: classification({ ui: true }),
-    results: results({ "lint-test": "failure", build: "skipped" }),
+    results: results({ "quality-ui": "failure", "quality-rust": "skipped" }),
   });
   assert.equal(verdict.ok, false);
-  assert.ok(verdict.failures.some((failure) => failure.includes("lint-test")));
-  assert.ok(verdict.failures.some((failure) => failure.includes("build")));
+  assert.ok(verdict.failures.some((failure) => failure.includes("quality-ui")));
 });
 
 test("a non-required job that ran and was cancelled still fails", () => {
-  const verdict = evaluateGate({
-    event: "pull_request",
-    classification: classification(),
-    results: results({ "desktop-cross": "cancelled" }),
-  });
+  const verdict = evaluateGate({ event: "pull_request", classification: classification(), results: results({ "desktop-cross": "cancelled" }) });
   assert.equal(verdict.ok, false);
 });
 
 test("a non-required job that ran and failed still fails", () => {
-  const verdict = evaluateGate({
-    event: "pull_request",
-    classification: classification(),
-    results: results({ "mihomo-aar": "failure" }),
-  });
+  const verdict = evaluateGate({ event: "pull_request", classification: classification(), results: results({ "mihomo-aar": "failure" }) });
   assert.equal(verdict.ok, false);
 });
 
 test("without impact analysis every job is required", () => {
-  const skipped = evaluateGate({
-    event: "pull_request",
-    classification: null,
-    results: results({ "desktop-cross": "skipped" }),
-  });
+  const skipped = evaluateGate({ event: "pull_request", classification: null, results: results({ "desktop-cross": "skipped" }) });
   assert.equal(skipped.ok, false);
 
   const allRan = evaluateGate({ event: "pull_request", classification: null, results: results() });
@@ -166,17 +160,22 @@ test("a classification produced for another event fails", () => {
 });
 
 test("the job contract only requires jobs that the classification needs", () => {
-  const docs = expectedJobs(NO_LEGACY);
+  const docs = expectedJobs(classification().impact, "pull_request");
   assert.deepEqual(
     Object.entries(docs).filter(([, required]) => required).map(([job]) => job),
-    ["changes", "root-hygiene"],
+    ["changes", "repo-basics"],
   );
-  const core = expectedJobs({ ...NO_LEGACY, core: true });
-  for (const job of ["lint-test", "ios-core", "ios-tauri", "desktop-cross", "android-tauri", "build"]) {
+
+  const core = expectedJobs(classification({ rust: true, ios_core: true, android: true, windows: true, macos: true, linux: true }).impact, "pull_request");
+  for (const job of ["quality-rust", "quality-windows", "desktop-cross", "android-tauri"]) {
     assert.equal(core[job], true, job);
   }
-  assert.equal(core["mihomo-aar"], false);
-  const android = expectedJobs({ ...NO_LEGACY, android: true });
-  assert.equal(android["mihomo-aar"], true);
-  assert.equal(android["mihomo-wrapper-build"], true);
+  // ios-core is covered by the real iOS build only when that build runs.
+  assert.equal(core["ios-core"], true);
+  assert.equal(core["ios-tauri"], false);
+
+  const deps = expectedJobs(classification({ rust: true, ios_core: true, ios_build: true, android_product: true }).impact, "pull_request");
+  assert.equal(deps["ios-core"], false);
+  assert.equal(deps["ios-tauri"], true);
+  assert.equal(deps["mihomo-aar"], true);
 });
