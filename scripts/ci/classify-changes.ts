@@ -266,19 +266,21 @@ export function legacyForPath(path: string): LegacyFlags {
 function deriveImpact(scopes: Set<string>, full: boolean): Record<string, boolean> {
   const any = (values: string[]): boolean => values.some((value) => scopes.has(value));
   const rust = any(["rust-core", "rust-tools", "rust-bench", "rust-workspace", "rust-deps", "shell", "launcher", "vpn"]);
-  const desktop = any(["shell", "rust-core", "rust-tools", "rust-bench", "rust-workspace", "rust-deps", "vpn", "desktop-package"]);
+  const desktop = any(["shell", "rust-core", "rust-tools", "rust-bench", "rust-workspace", "rust-deps", "vpn"]);
   const impact: Record<string, boolean> = {
     basic: true,
     docs: scopes.has("docs"),
+    ci: any(["ci-self", "ci-aar", "ci-release", "ci-basic"]),
     ui: any(["ui", "brand", "generated", "ui-deps"]),
     rust,
-    windows: desktop || any(["windows-package", "launcher"]),
-    macos: desktop,
-    linux: desktop,
+    windows: desktop || any(["windows-package", "desktop-package", "launcher"]),
+    windows_native: any(["shell", "launcher", "windows-package", "desktop-package"]),
+    macos: desktop || scopes.has("desktop-package"),
+    linux: desktop || scopes.has("desktop-package"),
     android: any(["android", "vpn", "shell", "rust-core", "rust-tools", "rust-bench", "rust-workspace", "rust-deps", "go-mihomo"]),
-    android_product: any(["android", "vpn", "go-mihomo", "ci-aar", "mihomo-desktop"]),
-    ios: any(["ios", "vpn", "shell", "rust-core", "rust-tools", "rust-bench", "rust-workspace", "rust-deps", "go-mihomo"]),
+    android_product: any(["android", "vpn", "go-mihomo", "ci-aar", "mihomo-desktop", "rust-deps", "rust-workspace"]),
     ios_core: any(["rust-core", "vpn", "rust-workspace", "rust-deps"]),
+    ios_build: any(["ios", "vpn", "shell", "go-mihomo", "mihomo-desktop", "ci-aar", "rust-deps", "rust-workspace"]),
     go: scopes.has("go-mihomo"),
     mihomo: any(["go-mihomo", "mihomo-desktop", "ci-aar", "ci-basic"]),
     packaging: any(["windows-package", "desktop-package", "ci-release", "release-contract"]),
@@ -432,15 +434,8 @@ function readEventPayload(eventFile?: string): Record<string, unknown> {
 }
 
 export function writeOutputs(classification: Classification, outputPath = process.env.GITHUB_OUTPUT): void {
-  const lines = [
-    `ui=${classification.legacy.ui}`,
-    `core=${classification.legacy.core}`,
-    `android=${classification.legacy.android}`,
-    `vpn=${classification.legacy.vpn}`,
-    `ios=${classification.legacy.ios}`,
-    `windows=${classification.legacy.windows}`,
-    `classification=${JSON.stringify(classification)}`,
-  ];
+  const lines = Object.entries(classification.impact).map(([key, value]) => `${key}=${value}`);
+  lines.push(`classification=${JSON.stringify(classification)}`);
   if (outputPath) appendFileSync(outputPath, lines.join("\n") + "\n");
   else console.log(lines.join("\n"));
 }

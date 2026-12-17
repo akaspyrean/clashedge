@@ -42,6 +42,9 @@ test("public Rust core affects every Rust platform", () => {
   assert.equal(result.legacy.core, true);
   assert.equal(result.impact.rust, true);
   assert.equal(result.impact.ios_core, true);
+  // A core-only change cross-checks the iOS target on Linux; the full macOS
+  // app build is reserved for iOS/shell/VPN/Mihomo and dependency changes.
+  assert.equal(result.impact.ios_build, false);
   assert.equal(result.impact.android, true);
   assert.equal(result.impact.windows, true);
 });
@@ -67,14 +70,15 @@ test("iOS app change is iOS work, not desktop UI work", () => {
   const result = classifyPaths(["apps/client/ios/PacketTunnel/PacketTunnel.swift"]);
   assert.equal(result.legacy.ios, true);
   assert.equal(result.legacy.ui, false);
-  assert.equal(result.impact.ios, true);
+  assert.equal(result.impact.ios_build, true);
 });
 
 test("lockfile changes fan out to their consumers", () => {
   const cargo = classifyPaths(["Cargo.lock"]);
   assert.equal(cargo.legacy.core, true);
   assert.equal(cargo.impact.rust, true);
-  assert.equal(cargo.impact.ios, true);
+  assert.equal(cargo.impact.ios_core, true);
+  assert.equal(cargo.impact.ios_build, true);
   assert.equal(cargo.impact.android, true);
 
   const pnpm = classifyPaths(["pnpm-lock.yaml"]);
@@ -86,7 +90,7 @@ test("a change to this workflow itself forces full validation", () => {
   const result = classifyPaths([".github/workflows/auto-validate-clashedge.yml"]);
   assert.equal(result.full, true);
   assert.equal(result.impact.ui, true);
-  assert.equal(result.impact.ios, true);
+  assert.equal(result.impact.ios_build, true);
   assert.equal(result.impact.android, true);
   assert.equal(result.impact.packaging, true);
 });

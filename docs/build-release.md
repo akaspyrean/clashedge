@@ -7,7 +7,7 @@ ClashEdge 只有一个公共 UI、一个 Rust 业务核心、一个版本来源�
 
 | 平台 | 必要条件 | 命令 |
 |---|---|---|
-| Windows | Rust（见 `apps/client/src-tauri/rust-toolchain.toml`）、Node 22 + pnpm 10.34.9、Visual Studio 2022 17.8+（MSVC / Windows SDK） | `pnpm install --frozen-lockfile` → `pnpm --filter clash-edge build` → `cargo build --release -p clash-edge-launcher -p clashedge-tools` |
+| Windows | Rust（见根目录 `rust-toolchain.toml`）、Node 22 + pnpm 10.34.9、Visual Studio 2022 17.8+（MSVC / Windows SDK） | `pnpm install --frozen-lockfile` → `pnpm --filter clash-edge build` → `cargo build --release -p clash-edge-launcher -p clashedge-tools` |
 | macOS | Xcode、macOS SDK、Node 22 + pnpm | `pnpm exec tauri build --bundles app,dmg` |
 | Linux | WebKit2GTK 4.1、libappindicator、librsvg、patchelf、GTK3 | `pnpm exec tauri build --bundles deb,appimage` |
 | Android | JDK 17、Android SDK/NDK、Rust Android target | `pnpm exec tauri android init --ci` → `pnpm exec tauri android build --apk --aab --split-per-abi --target aarch64 armv7` |
@@ -19,7 +19,8 @@ ClashEdge 只有一个公共 UI、一个 Rust 业务核心、一个版本来源�
 
 1. **变更影响分析**：`scripts/ci/classify-changes.ts` 基于 git diff（含重命名、删除）判定受影响的模块与平台；
    未知路径、分析失败或改动 CI 自身时自动升级为全量验证。
-2. **质量检查**：TypeScript 类型检查与测试、Rust fmt/clippy/test、生成文件一致性、颜色硬编码检查、依赖审计。
+2. **质量检查**：与平台无关的 Rust、TypeScript、Vue 检查在 Linux 上并行执行；Windows Runner 只承担必须依赖
+   Windows 的 MSVC 壳层、启动器与恢复测试。依赖审计是独立作业，不再串行等待其它检查。
 3. **平台验证**：仅验证实际受影响的平台（Windows shell、macOS/Linux 桌面编译、iOS、Android、
    Mihomo AAR/XCFramework）。普通 PR 不生成 DMG/AppImage/DEB 等发行包；完整打包由打包配置变更、
    定时全量任务与正式发行执行。
