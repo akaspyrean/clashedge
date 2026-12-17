@@ -71,15 +71,15 @@ test("regression #260: a cancelled platform job blocks the merge", () => {
 });
 
 test("regression #258: failed platform jobs block the merge", () => {
-  // lint-test and build succeeded; ios-tauri, desktop-cross(ubuntu) and
-  // android-tauri failed; the PR merged because none of them was required.
+  // lint-test and build succeeded; ios-tauri, desktop-cross(ubuntu) and the
+  // Android job failed; the PR merged because none of them was required.
   const verdict = evaluateGate({
     event: "pull_request",
     classification: classification({ rust: true, windows: true, macos: true, linux: true, android: true }),
-    results: results({ "ios-tauri": "failure", "desktop-cross": "failure", "android-tauri": "failure" }),
+    results: results({ "ios-tauri": "failure", "desktop-cross": "failure", "android-compile": "failure" }),
   });
   assert.equal(verdict.ok, false);
-  for (const job of ["ios-tauri", "desktop-cross", "android-tauri"]) {
+  for (const job of ["ios-tauri", "desktop-cross", "android-compile"]) {
     assert.ok(verdict.failures.some((failure) => failure.includes(job)), job);
   }
 });
@@ -98,8 +98,8 @@ test("documentation-only changes pass with every platform job skipped", () => {
       "ios-tauri": "skipped",
       "desktop-cross": "skipped",
       "mihomo-aar": "skipped",
-      "mihomo-wrapper-build": "skipped",
-      "android-tauri": "skipped",
+      "android-compile": "skipped",
+      "android-product": "skipped",
     }),
   });
   assert.equal(verdict.ok, true);
@@ -167,9 +167,10 @@ test("the job contract only requires jobs that the classification needs", () => 
   );
 
   const core = expectedJobs(classification({ rust: true, ios_core: true, android: true, windows: true, macos: true, linux: true }).impact, "pull_request");
-  for (const job of ["quality-rust", "quality-windows", "desktop-cross", "android-tauri"]) {
+  for (const job of ["quality-rust", "quality-windows", "desktop-cross", "android-compile"]) {
     assert.equal(core[job], true, job);
   }
+  assert.equal(core["android-product"], false);
   // ios-core is covered by the real iOS build only when that build runs.
   assert.equal(core["ios-core"], true);
   assert.equal(core["ios-tauri"], false);
@@ -178,4 +179,6 @@ test("the job contract only requires jobs that the classification needs", () => 
   assert.equal(deps["ios-core"], false);
   assert.equal(deps["ios-tauri"], true);
   assert.equal(deps["mihomo-aar"], true);
+  assert.equal(deps["android-compile"], false);
+  assert.equal(deps["android-product"], true);
 });

@@ -105,7 +105,8 @@ jobs:
       - name: Pin the new Android AAR version and commit
         run: |
           set -euo pipefail
-          sed -i "s|default: \"${{ needs.resolve.outputs.android_pinned }}\"|default: \"${{ needs.resolve.outputs.new_version }}\"|" .github/workflows/hybrid-build-mihomo-aar.yml
+          # The wrapper go.mod files are the single version source for the
+          # Android and iOS Mihomo builds; the AAR workflow derives from them.
           for file in packaging/android/mihomo-wrapper/go.mod packaging/ios/mihomo-wrapper/go.mod; do
             sed -i "s|github.com/metacubex/mihomo ${{ needs.resolve.outputs.android_pinned }}|github.com/metacubex/mihomo ${{ needs.resolve.outputs.new_version }}|" "$file"
           done
