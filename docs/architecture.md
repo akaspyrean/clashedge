@@ -73,8 +73,8 @@ Kotlin VpnService、iOS 由 Network Extension 负责，真机验证仍未完成�
 运行时配置合成与语义归一位于共享业务核（单一实现，禁止各平台复制）：
 
 - `config::build_runtime_config`：AppConfig + 激活 Profile → 只含 mihomo 顶层合法键的
-  运行时配置；订阅严格白名单（仅 `proxies`）、内置组骨架注入、零节点兜底、
-  人工兜底故障切换组；序列化 / 解析失败以结构化 `ApplicationError` 上抛，不静默；
+  运行时配置；订阅严格白名单（仅 `proxies`）、内置组骨架注入、零节点兜底；
+  序列化 / 解析失败以结构化 `ApplicationError` 上抛，不静默；
 - `config::merge_rules`：运行时语义校验与归一（proxy mode / find-process-mode /
   tun.stack / geodata-mode / 激活 Profile 兜底）。
 
