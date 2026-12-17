@@ -1,16 +1,18 @@
-# CI — push/PR 上的质量检查。
+# CI - quality checks on push / PR / merge_group.
 #
-# Two-phase design (checks run exactly once per commit):
-#   lint-test  — correctness gate for every PR and main push (fmt, clippy, tests,
-#                npm typecheck/test, generated-file drift, colour check, npm audit).
-#                Skips cargo-audit/deny install, npm build, launcher compile.
-#   build      — artifact gate: cargo audit/deny, frontend build, launcher compile
-#                and recovery tests. It does NOT repeat the lint-test checks.
-#                Release uses its own quality job (manual-release-clashedge.yml calls quality.ps1
-#                without -Fast or -BuildOnly).
+# Four layers (see docs/build-release.md):
+#   1. changes        - scripts/ci/classify-changes.ts decides what is affected.
+#   2. quality        - fmt/clippy/tests, pnpm typecheck/test/build, generated-file
+#                       drift, colour check, dependency audits.
+#   3. platform       - Windows shell, macOS/Linux desktop, iOS, Android, Mihomo.
+#   4. validate-merge - the ONLY required status check: every job that the
+#                       classification requires must have succeeded. A skipped
+#                       job is accepted only when the job contract says it was
+#                       not required; failure/cancellation always blocks.
 #
 # push 只监听 main；其他分支通过 pull_request 触发，避免同一提交重复跑两遍。
-# concurrency 以事件 + 分支归组；同一分支的新提交会取消旧的 run。
+# concurrency 以事件 + 分支归组；PR / merge_group 的新提交取消旧 run，main push
+# 不取消（保留每个合并提交的验证证据）。
 
 name: Auto · Validate ClashEdge
 
@@ -18,62 +20,43 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
 
 permissions:
   contents: read
 
 concurrency:
   group: validate-clashedge-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
-  # 路径过滤：只有相关文件变更才触发对应作业
+  # 变更影响分析（Layer 1）。规则与测试都在 scripts/ci/：未知路径、
+  # 分析失败或改动本工作流时自动升级为全量验证。
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
-      ui: ${{ steps.filter.outputs.ui }}
-      core: ${{ steps.filter.outputs.core }}
-      android: ${{ steps.filter.outputs.android }}
-      vpn: ${{ steps.filter.outputs.vpn }}
-      ios: ${{ steps.filter.outputs.ios }}
-      windows: ${{ steps.filter.outputs.windows }}
+      ui: ${{ steps.classify.outputs.ui }}
+      core: ${{ steps.classify.outputs.core }}
+      android: ${{ steps.classify.outputs.android }}
+      vpn: ${{ steps.classify.outputs.vpn }}
+      ios: ${{ steps.classify.outputs.ios }}
+      windows: ${{ steps.classify.outputs.windows }}
+      classification: ${{ steps.classify.outputs.classification }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dorny/paths-filter@v4
-        id: filter
         with:
-          filters: |
-            ui:
-              - 'shared/ui/**'
-              # A workflow edit must exercise the jobs it changes.
-              - '.github/workflows/**'
-              - 'apps/client/vite.config.ts'
-              - 'apps/client/package.json'
-              - 'package.json'
-              - 'pnpm-lock.yaml'
-              - 'pnpm-workspace.yaml'
-              - 'scripts/**'
-              - 'design/**'
-            core:
-              - 'crates/clashedge-core/**'
-              - 'crates/tauri-plugin-vpn/**'
-              - 'crates/clashedge-launcher/**'
-              - 'crates/clashedge-tools/**'
-              - 'apps/client/src-tauri/**'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-            android:
-              - 'packaging/android/**'
-            vpn:
-              - 'crates/tauri-plugin-vpn/**'
-              - '.github/workflows/hybrid-build-mihomo-aar.yml'
-            ios:
-              - 'apps/client/ios/**'
-              - 'packaging/ios/**'
-              - 'scripts/ios/**'
-            windows:
-              - 'apps/client/**'
-              - 'packaging/**'
+          # The classifier diffs base against head: both SHAs must exist
+          # locally for pull_request and merge_group events.
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Classifier and merge-gate self-tests
+        run: node --test scripts/ci/classify-changes.test.ts scripts/ci/validate-gate.test.ts
+      - name: Classify changes
+        id: classify
+        run: node scripts/ci/classify-changes.ts
 
   # 根目录守卫：只允许「GitHub 标准社区文件 + 工具链入口文件」。
   # 新文件先决定归属目录，而不是继续堆在仓库根目录。
@@ -623,3 +606,28 @@ jobs:
         run: |
           go mod tidy
           go build ./...
+
+  # Layer 4: the only required status check. It never trusts a `skipped`
+  # conclusion by itself - scripts/ci/job-contract.ts defines which skips are
+  # legitimate for the classified change. Missing / failed / cancelled jobs
+  # always block the merge (PR #258 and #260 are the regression tests for what
+  # this prevents).
+  validate-merge:
+    name: validate-merge
+    needs: [changes, root-hygiene, lint-test, ios-core, ios-tauri, desktop-cross, mihomo-aar, android-tauri, mihomo-wrapper-build, build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Evaluate merge gate
+        env:
+          GATE_EVENT: ${{ github.event_name }}
+          GATE_CLASSIFICATION: ${{ needs.changes.outputs.classification }}
+          GATE_RESULTS: ${{ toJSON(needs) }}
+        run: node scripts/ci/validate-gate.ts
