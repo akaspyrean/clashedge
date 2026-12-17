@@ -218,6 +218,9 @@ jobs:
   android-build-aar:
     needs: prepare
     uses: ./.github/workflows/hybrid-build-mihomo-aar.yml
+    with:
+      # Release builds may reuse main-scoped (trusted) caches, never PR ones.
+      cache-scope: trusted
     permissions:
       contents: read
 
