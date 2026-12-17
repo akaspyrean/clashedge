@@ -41,7 +41,9 @@ use tauri::{WebviewUrl, WebviewWindowBuilder};
 use tracing::{error, info, warn};
 
 #[cfg(desktop)]
-use crate::util::route_watch::network_fingerprint;
+use crate::util::route_watch::{
+    is_suspend_gap, network_fingerprint, network_fingerprint_fast, next_watch_delay,
+};
 
 #[cfg(desktop)]
 pub type TrayHandle = tauri::tray::TrayIcon;
@@ -173,15 +175,16 @@ pub fn run() {
             {
                 let watchdog_app = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    let interval = std::time::Duration::from_secs(30);
-                    let mut ticker = tokio::time::interval(interval);
-                    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                    let mut stable_ticks: u32 = 0;
                     let mut last_wall_check = std::time::SystemTime::now();
                     let mut previous = network_fingerprint().await;
                     let mut recovery_failures: u32 = 0;
                     let mut last_restart: Option<std::time::Instant> = None;
                     loop {
-                        ticker.tick().await;
+                        // 30s right after a change, backing off to a 5-minute
+                        // heartbeat while the network stays stable.
+                        let requested = next_watch_delay(stable_ticks);
+                        tokio::time::sleep(requested).await;
                         let serving = {
                             let state = watchdog_app.state::<AppState>();
                             state
@@ -192,18 +195,26 @@ pub fn run() {
                         };
                         if !serving {
                             previous = None;
+                            stable_ticks = 0;
                             last_wall_check = std::time::SystemTime::now();
                             continue;
                         }
                         let now = std::time::SystemTime::now();
-                        let resumed = now
-                            .duration_since(last_wall_check)
-                            .unwrap_or_default()
-                            > std::time::Duration::from_secs(90);
+                        let resumed = is_suspend_gap(
+                            now.duration_since(last_wall_check).unwrap_or_default(),
+                            requested,
+                        );
                         last_wall_check = now;
-                        let current = network_fingerprint().await;
+                        // Cheap route-table read on every tick. The DNS-bearing
+                        // probe runs only when the cheap identity changed, on
+                        // resume, or when there is no known route - a stable
+                        // idle session generates no background DNS traffic.
+                        let fast = network_fingerprint_fast();
                         let changed =
-                            previous.is_some() && current.is_some() && current != previous;
+                            previous.is_some() && fast.is_some() && fast != previous;
+                        if resumed || changed || previous.is_none() || fast.is_none() {
+                            let _ = network_fingerprint().await;
+                        }
                         if resumed || changed {
                             let state = watchdog_app.state::<AppState>();
                             if let Some(core) = state.core_manager.get() {
@@ -243,8 +254,13 @@ pub fn run() {
                                 }
                             }
                         }
-                        if current.is_some() {
-                            previous = current;
+                        if fast.is_some() {
+                            previous = fast;
+                        }
+                        if resumed || changed {
+                            stable_ticks = 0;
+                        } else {
+                            stable_ticks = stable_ticks.saturating_add(1);
                         }
                     }
                 });

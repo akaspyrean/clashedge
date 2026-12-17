@@ -468,9 +468,9 @@ fn select_stale_subscriptions(
 /// 立即刷新**全部**带订阅地址的 Profile（忽略 mtime / 过期阈值）。
 ///
 /// 用于两条路径：周期性自动更新（main.rs 每 6h 触发，即"自动更新间隔 6 小时"）
-/// 与「节点池整体不可用（全超时 / 全异常慢）→ 立即拉取最新订阅」的自愈路径。逐个串行刷新
-/// （对上游友好，不并发打爆订阅服务器）；单个失败仅记 warn 不中断其余。
-/// 返回成功刷新的数量。
+/// 与「节点池整体不可用（全超时 / 全异常慢）→ 立即拉取最新订阅」的自愈路径。
+/// 最多 [`MAX_CONCURRENT_REFRESH`] 个并发（信号量在 spawn 前获取，形成真实背压），
+/// 单个失败仅记 warn 不中断其余。返回成功刷新的数量。
 pub async fn refresh_all_subscriptions(app: &AppHandle) -> usize {
     let profiles_dir = match get_profiles_dir(app) {
         Ok(dir) => dir,
@@ -519,13 +519,21 @@ pub async fn refresh_all_subscriptions(app: &AppHandle) -> usize {
 
     let data_dir = crate::util::paths::get_app_data_dir(app).ok();
     let ok_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let mut handles = Vec::with_capacity(names.len());
     const MAX_CONCURRENT_REFRESH: usize = 3;
+    // A semaphore acquired BEFORE spawning bounds the number of in-flight
+    // fetches. The previous code spawned every task and only awaited them in
+    // chunks of three - all subscriptions still hit their servers at once.
+    let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_REFRESH));
+    let mut handles = Vec::with_capacity(names.len());
     for name in names {
+        let Ok(permit) = semaphore.clone().acquire_owned().await else {
+            break;
+        };
         let app = app.clone();
         let data_dir = data_dir.clone();
         let ok_count = ok_count.clone();
         handles.push(tauri::async_runtime::spawn(async move {
+            let _permit = permit;
             let key = crate::util::update_status::subscription_key(&name);
             info!("Forced subscription refresh: {}", name);
             let outcome = refresh_subscription(&app, &name).await;
@@ -544,10 +552,8 @@ pub async fn refresh_all_subscriptions(app: &AppHandle) -> usize {
             }
         }));
     }
-    for chunk in handles.chunks_mut(MAX_CONCURRENT_REFRESH) {
-        for h in chunk {
-            let _ = (&mut *h).await;
-        }
+    for handle in handles {
+        let _ = handle.await;
     }
     ok_count.load(std::sync::atomic::Ordering::SeqCst)
 }
