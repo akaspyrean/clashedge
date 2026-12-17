@@ -38,7 +38,7 @@ use crate::util::paths::get_app_data_dir;
 use tauri::Manager;
 #[cfg(desktop)]
 use tauri::{WebviewUrl, WebviewWindowBuilder};
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 #[cfg(desktop)]
 use crate::util::route_watch::{
@@ -82,7 +82,6 @@ pub struct AppState {
     /// `VERIFIED_UPDATE_TTL` 后缓存失效，必须重新 check_update，
     /// 防止用陈旧清单下载已被撤回/替换的版本。
     pub verified_update: std::sync::Mutex<Option<crate::update::VerifiedUpdate>>,
-    pub hide_gen: std::sync::atomic::AtomicU64,
     pub link_health: crate::core::link_health::LinkHealthCache,
     /// Per-node traffic attributed from mihomo connection counters (session).
     pub traffic_ledger: std::sync::Mutex<clashedge_core::quota::TrafficLedger>,
@@ -98,7 +97,6 @@ impl AppState {
             log_stream: std::sync::Mutex::new(None),
             core_pid_cache: std::sync::atomic::AtomicU32::new(0),
             verified_update: std::sync::Mutex::new(None),
-            hide_gen: std::sync::atomic::AtomicU64::new(0),
             link_health: crate::core::link_health::LinkHealthCache::default(),
             traffic_ledger: std::sync::Mutex::new(Default::default()),
         }
@@ -271,10 +269,6 @@ pub fn run() {
 
             #[cfg(desktop)]
             create_main_window(app.handle())?;
-            #[cfg(desktop)]
-            if std::env::args().any(|a| a == "--clash-edge-autostart") {
-                schedule_webview_destroy(app.handle());
-            }
 
             if let Ok(dir) = crate::util::paths::get_profiles_dir(app.handle()) {
                 tauri::async_runtime::spawn(async move {
@@ -659,9 +653,6 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
     }
 }
 
-#[cfg(desktop)]
-const WEBVIEW_DESTROY_DELAY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
-
 #[cfg(all(desktop, windows))]
 fn system_prefers_light_theme() -> bool {
     use winreg::enums::HKEY_CURRENT_USER;
@@ -744,7 +735,6 @@ pub(crate) fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri:
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
             let _ = handle.get_webview_window("main").map(|w| w.hide());
-            schedule_webview_destroy(&handle);
         }
     });
     Ok(window)
@@ -752,9 +742,7 @@ pub(crate) fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri:
 
 #[cfg(desktop)]
 pub(crate) fn show_main_window(app: &tauri::AppHandle) {
-    app.state::<AppState>()
-        .hide_gen
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let started = std::time::Instant::now();
     let window = match app.get_webview_window("main") {
         Some(w) => Some(w),
         None => match create_main_window(app) {
@@ -770,29 +758,14 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) {
         let _ = w.show();
         let _ = w.set_focus();
     }
-}
-
-#[cfg(desktop)]
-pub(crate) fn schedule_webview_destroy(app: &tauri::AppHandle) {
-    let generation = app
-        .state::<AppState>()
-        .hide_gen
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-        + 1;
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(WEBVIEW_DESTROY_DELAY).await;
-        let state = app.state::<AppState>();
-        if state.hide_gen.load(std::sync::atomic::Ordering::SeqCst) != generation {
-            return;
-        }
-        if let Some(w) = app.get_webview_window("main") {
-            if matches!(w.is_visible(), Ok(false)) {
-                info!("Main window hidden for a while; destroying WebView to free memory");
-                let _ = w.destroy();
-            }
-        }
-    });
+    // The window is reused while hidden; keep the restore duration in the log
+    // so a slow reopen is diagnosable instead of anecdotal.
+    let elapsed = started.elapsed();
+    if elapsed >= std::time::Duration::from_secs(2) {
+        warn!("Main window restore took {:?}", elapsed);
+    } else {
+        debug!("Main window restored in {:?}", elapsed);
+    }
 }
 
 pub fn cli_main() {
