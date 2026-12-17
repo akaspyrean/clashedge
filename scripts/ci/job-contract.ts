@@ -9,41 +9,46 @@
 // .github/workflows/auto-validate-clashedge.yml. The unit tests encode the
 // historical PR #258 / #260 failures as mandatory-failure cases.
 
-import type { LegacyFlags } from "./classify-changes.ts";
-
 export const GATE_JOBS = [
   "changes",
-  "root-hygiene",
-  "lint-test",
+  "repo-basics",
+  "quality-ui",
+  "quality-rust",
+  "quality-windows",
+  "dependency-policy",
+  "ci-contract",
   "ios-core",
   "ios-tauri",
   "desktop-cross",
   "mihomo-aar",
-  "android-tauri",
   "mihomo-wrapper-build",
-  "build",
+  "android-tauri",
 ] as const;
 
 export type GateJob = (typeof GATE_JOBS)[number];
 
-// `legacy === null` means the impact analysis is unavailable: every job is
+// `impact === null` means the impact analysis is unavailable: every job is
 // treated as required so a merge can only proceed when everything succeeded.
-export function expectedJobs(legacy: LegacyFlags | null): Record<GateJob, boolean> {
-  if (!legacy) {
+export function expectedJobs(impact: Record<string, boolean> | null, event: string): Record<GateJob, boolean> {
+  if (!impact) {
     return Object.fromEntries(GATE_JOBS.map((job) => [job, true])) as Record<GateJob, boolean>;
   }
-  const lint = legacy.ui || legacy.core || legacy.windows;
+  const yes = (...keys: string[]): boolean => keys.some((key) => impact[key] === true);
+  void event; // pr-title is folded into the `changes` job, so no job is event-gated.
   return {
     changes: true,
-    "root-hygiene": true,
-    "lint-test": lint,
-    "ios-core": legacy.core || legacy.ios,
-    "ios-tauri": legacy.ios || legacy.ui || legacy.core,
-    "desktop-cross": legacy.core || legacy.windows || legacy.ui,
-    "mihomo-aar": legacy.android || legacy.vpn,
-    "android-tauri": legacy.android || legacy.ui || legacy.core || legacy.vpn,
-    "mihomo-wrapper-build": legacy.android,
-    // `build` has no `if:` of its own: it runs exactly when lint-test runs.
-    build: lint,
+    "repo-basics": true,
+    "quality-ui": yes("ui"),
+    "quality-rust": yes("rust"),
+    "quality-windows": yes("windows"),
+    "dependency-policy": yes("rust", "ui"),
+    "ci-contract": yes("ci"),
+    // The Linux cross-check is redundant when the real macOS iOS build runs.
+    "ios-core": yes("ios_core") && !yes("ios_build"),
+    "ios-tauri": yes("ios_build"),
+    "desktop-cross": yes("macos", "linux"),
+    "mihomo-aar": yes("android_product"),
+    "mihomo-wrapper-build": yes("go"),
+    "android-tauri": yes("android", "android_product"),
   };
 }

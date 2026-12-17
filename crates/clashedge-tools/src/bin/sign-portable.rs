@@ -135,7 +135,11 @@ fn sign(signtool: &Path, pfx: &Path, target: &Path) -> Result<()> {
             status.code()
         );
     }
+    // The Authenticode subject reader is a Windows-only module; the rest of
+    // this binary still compiles (and can shell out to signtool) elsewhere.
+    #[cfg(windows)]
     let subject = clashedge_tools::authenticode::signer_subject_allow_untrusted(target)?;
+    #[cfg(windows)]
     println!("    signer: {subject}");
     Ok(())
 }
