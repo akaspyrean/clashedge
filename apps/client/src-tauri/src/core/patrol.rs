@@ -8,6 +8,8 @@ use crate::core::link_health::LinkHealth;
 use crate::util::error::Result;
 
 const PATROL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(120);
+const PATROL_INTERVAL_MAX: std::time::Duration = std::time::Duration::from_secs(600);
+const PATROL_INTERVAL_DEGRADED: std::time::Duration = std::time::Duration::from_secs(30);
 
 const MIN_TESTED_NODES: usize = 3;
 
@@ -30,11 +32,16 @@ enum PatrolOutcome {
 
 pub async fn run(app: tauri::AppHandle) {
     let mut controller_failures: u32 = 0;
+    let mut healthy_streak: u32 = 0;
     let mut last_restart: Option<tokio::time::Instant> = None;
     loop {
         match timeout(PATROL_TIMEOUT, patrol_once(&app)).await {
-            Ok(Ok(PatrolOutcome::Ok)) => controller_failures = 0,
+            Ok(Ok(PatrolOutcome::Ok)) => {
+                controller_failures = 0;
+                healthy_streak = healthy_streak.saturating_add(1);
+            }
             Ok(Ok(PatrolOutcome::ControllerUnreachable)) => {
+                healthy_streak = 0;
                 controller_failures += 1;
                 warn!(
                     "Mihomo controller unreachable ({}/{} consecutive patrols)",
@@ -55,11 +62,28 @@ pub async fn run(app: tauri::AppHandle) {
                     }
                 }
             }
-            Ok(Err(e)) => debug!("Node pool patrol error: {}", e),
-            Err(e) => debug!("Node pool patrol timed out: {}", e),
+            Ok(Err(e)) => {
+                healthy_streak = 0;
+                debug!("Node pool patrol error: {}", e);
+            }
+            Err(e) => {
+                healthy_streak = 0;
+                debug!("Node pool patrol timed out: {}", e);
+            }
         }
-        tokio::time::sleep(PATROL_INTERVAL).await;
+        tokio::time::sleep(next_patrol_delay(healthy_streak, controller_failures > 0)).await;
     }
+}
+
+/// Back off while the pool is healthy: every patrol is a real controller call
+/// plus a JSON parse, so an idle app should not pay for it every two minutes.
+/// A degraded or unreachable core is re-checked quickly instead.
+fn next_patrol_delay(healthy_streak: u32, controller_unreachable: bool) -> Duration {
+    if controller_unreachable {
+        return PATROL_INTERVAL_DEGRADED;
+    }
+    let factor = 1u32 << healthy_streak.min(3);
+    (PATROL_INTERVAL * factor).min(PATROL_INTERVAL_MAX)
 }
 
 /// 连续失败达到阈值且冷却已过才重启；纯函数便于断言边界。
@@ -460,6 +484,16 @@ mod tests {
             serde_json::json!({ "type": "Selector", "now": "Leaf" }),
         );
         assert_eq!(resolve_effective_now(&map, "A"), Some("Leaf"));
+    }
+
+    #[test]
+    fn patrol_backs_off_while_healthy_and_speeds_up_when_degraded() {
+        assert_eq!(next_patrol_delay(0, false), Duration::from_secs(120));
+        assert_eq!(next_patrol_delay(1, false), Duration::from_secs(240));
+        assert_eq!(next_patrol_delay(2, false), Duration::from_secs(480));
+        assert_eq!(next_patrol_delay(3, false), Duration::from_secs(600));
+        assert_eq!(next_patrol_delay(99, false), Duration::from_secs(600));
+        assert_eq!(next_patrol_delay(99, true), Duration::from_secs(30));
     }
 
     #[test]

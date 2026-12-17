@@ -123,3 +123,51 @@ pub async fn network_fingerprint() -> Option<String> {
         ))
     }
 }
+
+/// Backoff for the desktop network watchdog: 30s right after a change, then
+/// 60/120/240s, capped at a 5-minute heartbeat on a stable network. Idle
+/// sessions therefore stop querying the route table at the old 30s rate.
+pub fn next_watch_delay(stable_ticks: u32) -> std::time::Duration {
+    const BASE_SECS: u64 = 30;
+    const MAX_SECS: u64 = 300;
+    let factor = 1u64 << stable_ticks.min(4);
+    std::time::Duration::from_secs(BASE_SECS.saturating_mul(factor).min(MAX_SECS))
+}
+
+/// A sleep that overshot its request by more than a minute means the machine
+/// was suspended (wall clock jumped), not that the loop was busy.
+pub fn is_suspend_gap(elapsed: std::time::Duration, requested: std::time::Duration) -> bool {
+    elapsed > requested + std::time::Duration::from_secs(60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn watchdog_backoff_is_bounded() {
+        assert_eq!(next_watch_delay(0), Duration::from_secs(30));
+        assert_eq!(next_watch_delay(1), Duration::from_secs(60));
+        assert_eq!(next_watch_delay(2), Duration::from_secs(120));
+        assert_eq!(next_watch_delay(3), Duration::from_secs(240));
+        assert_eq!(next_watch_delay(4), Duration::from_secs(300));
+        assert_eq!(next_watch_delay(u32::MAX), Duration::from_secs(300));
+    }
+
+    #[test]
+    fn suspend_gap_detects_oversleep() {
+        assert!(!is_suspend_gap(
+            Duration::from_secs(31),
+            Duration::from_secs(30)
+        ));
+        assert!(!is_suspend_gap(
+            Duration::from_secs(90),
+            Duration::from_secs(30)
+        ));
+        assert!(is_suspend_gap(
+            Duration::from_secs(600),
+            Duration::from_secs(30)
+        ));
+    }
+}
