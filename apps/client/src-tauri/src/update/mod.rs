@@ -5,6 +5,7 @@ use tracing::{info, warn};
 
 use crate::util::error::{Error, Result};
 use crate::util::hash::{hex_encode, sha256_file};
+use crate::util::version::Version;
 
 pub const UPDATE_ENDPOINT: &str =
     "https://github.com/akaspyrean/clashedge/releases/latest/download/portable-manifest.json";
@@ -70,16 +71,8 @@ pub fn current_version() -> &'static str {
     option_env!("CLASHEDGE_RELEASE_VERSION").unwrap_or("dev")
 }
 
-pub(crate) fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
-    let mut it = v.trim().trim_start_matches('v').split('.');
-    let a = it.next()?.parse().ok()?;
-    let b = it.next()?.parse().ok()?;
-    let c = it.next().unwrap_or("0").parse().ok()?;
-    Some((a, b, c))
-}
-
 fn is_newer(remote: &str, current: &str) -> bool {
-    match (parse_version(remote), parse_version(current)) {
+    match (Version::parse(remote), Version::parse(current)) {
         (Some(r), Some(c)) => r > c,
         _ => false,
     }
@@ -237,20 +230,19 @@ fn guard_against_rollback(app: &tauri::AppHandle, version: &str) -> Result<()> {
                 .map(str::to_string)
         });
     if let (Some(seen), Some(new)) = (
-        seen.as_deref().and_then(parse_version),
-        parse_version(version),
+        seen.as_deref().and_then(Version::parse),
+        Version::parse(version),
     ) {
         if new < seen {
             return Err(Error::Other(format!(
                 "update manifest v{} is older than a previously seen v{}; rejected (rollback protection)",
-                version,
-                seen.0.to_string() + "." + &seen.1.to_string() + "." + &seen.2.to_string()
+                version, seen
             )));
         }
     }
     let record = match (
-        seen.as_deref().and_then(parse_version),
-        parse_version(version),
+        seen.as_deref().and_then(Version::parse),
+        Version::parse(version),
     ) {
         (Some(s), Some(n)) if s >= n => seen.unwrap_or_else(|| version.to_string()),
         _ => version.to_string(),
@@ -503,17 +495,35 @@ mod tests {
 
     #[test]
     fn parses_v_prefixed_and_partial() {
-        assert_eq!(parse_version("v1.2.3"), Some((1, 2, 3)));
-        assert_eq!(parse_version("1.2"), Some((1, 2, 0)));
-        assert_eq!(parse_version(""), None);
+        assert_eq!(
+            Version::parse("v1.2.3").map(|v| v.to_string()),
+            Some("1.2.3".to_string())
+        );
+        assert_eq!(
+            Version::parse("1.2").map(|v| v.to_string()),
+            Some("1.2.0".to_string())
+        );
+        assert_eq!(Version::parse(""), None);
+    }
+
+    #[test]
+    fn prerelease_updates_are_ordered_not_dropped() {
+        // 0.1.5-rc1 used to fail parsing, so is_newer returned false and the
+        // update was silently missed.
+        assert!(Version::parse("0.1.5-rc1").is_some());
+        assert!(is_newer("0.1.5-rc1", "0.1.4"));
+        assert!(is_newer("0.1.6-beta.2", "0.1.6-beta.1"));
+        assert!(is_newer("0.1.6", "0.1.6-beta.2"));
+        assert!(!is_newer("0.1.6-beta.1", "0.1.6"));
+        assert!(!is_newer("0.1.5-rc1", "0.1.5"));
     }
 
     #[test]
     fn dev_build_never_reports_updates() {
-        assert_eq!(parse_version("dev"), None);
+        assert_eq!(Version::parse("dev"), None);
         assert!(!is_newer("v999.999.999", "dev"));
         if current_version() != "dev" {
-            assert!(parse_version(current_version()).is_some());
+            assert!(Version::parse(current_version()).is_some());
         }
     }
 
