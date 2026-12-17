@@ -43,6 +43,10 @@ on:
       tag:
         description: "Tag to cut and release (e.g. v0.2.0, or v0.2.0-beta.1 for a pre-release); created by publish after all builds pass"
         required: true
+      dry_run:
+        description: "Build and verify all five platforms but do not create the tag or publish the release"
+        type: boolean
+        default: false
 
 defaults:
   run:
@@ -208,6 +212,14 @@ jobs:
           cargo build --release -p clashedge-launcher
           ./apps/client/src-tauri/target/release/clash-edge-launcher.exe --test-recovery
 
+      # The frontend production build above is uploaded once and reused by
+      # `build`: no second frontend build job.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-dist
+          path: apps/client/dist
+          retention-days: 7
+
   # Android quality gate: runs lint and unit tests on ubuntu-latest.
   # This ensures Android code quality before the unsigned build.
   # Build the mihomo-core AAR as part of the release chain. The reusable
@@ -252,44 +264,9 @@ jobs:
           name: staged-assets
           path: build/assets/staging
           retention-days: 7
-
-  # Build frontend (parallel with asset preparation)
-  build-frontend:
-    needs: [prepare, quality]
-    runs-on: windows-latest
-    permissions:
-      contents: read
-    outputs:
-      dist: apps/client/dist
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-
-      - run: corepack enable
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-
-      - name: Install frontend dependencies
-        working-directory: apps/client
-        run: pnpm install --frozen-lockfile
-
-      - name: Build frontend
-        working-directory: apps/client
-        run: pnpm run build:check
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: frontend-dist
-          path: apps/client/dist
-          retention-days: 7
-
   # Tauri release build (depends on assets + frontend)
   build:
-    needs: [prepare, quality, prepare-assets, build-frontend]
+    needs: [prepare, quality, prepare-assets]
     runs-on: windows-latest
     # No write access, no signing key: this job runs third-party build code.
     permissions:
@@ -789,6 +766,9 @@ jobs:
 
   publish:
     needs: [prepare, build, desktop-bundles, android-sign, ios-build-unsigned]
+    # Dry run: all five platforms are still built and verified above, but no
+    # tag is created and nothing is published.
+    if: inputs.dry_run != true
     runs-on: windows-latest
     # Secrets (TAURI_SIGNING_*, WINDOWS_CODESIGN_*, ANDROID_KEYSTORE_*) should be defined on this
     # Environment, with required reviewers, rather than as repository secrets.

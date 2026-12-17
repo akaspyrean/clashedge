@@ -108,6 +108,21 @@ test("mixed documentation and code is not documentation-only", () => {
   assert.equal(result.docs_only, false);
 });
 
+test("verified post-merge evidence skips every job", () => {
+  const result = classify({
+    event: "push",
+    base: "base",
+    head: "head",
+    files: [changed("crates/clashedge-core/src/lib.rs")],
+    assumeValidated: true,
+  });
+  assert.equal(result.reused, true);
+  assert.equal(result.full, false);
+  assert.equal(result.impact.rust, false);
+  assert.equal(result.impact.ios_build, false);
+  assert.equal(result.impact.packaging, false);
+});
+
 test("a rename unions the old and new paths", () => {
   const result = classify({
     event: "pull_request",
