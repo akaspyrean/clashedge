@@ -459,8 +459,14 @@ impl CoreManager {
         self.node_health.summaries(names)
     }
 
-    pub fn best_node_for_network(&self, network: &str, available: &[String]) -> Option<String> {
-        self.node_health.best_node_for_network(network, available)
+    pub fn best_node_for_network(
+        &self,
+        network: &str,
+        available: &[String],
+        current: Option<&str>,
+    ) -> Option<String> {
+        self.node_health
+            .best_node_for_network(network, available, current)
     }
 
     pub async fn get_connections(&self) -> Result<serde_json::Value> {

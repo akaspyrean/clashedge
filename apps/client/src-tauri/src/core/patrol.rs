@@ -145,7 +145,13 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
                 .map(|fingerprint| crate::core::node_health::network_key(&fingerprint));
             if let Some(network) = network {
                 let available = healthy_node_names(&latest);
-                if let Some(node) = core.best_node_for_network(&network, &available) {
+                let current = latest
+                    .get("proxies")
+                    .and_then(|value| value.as_object())
+                    .and_then(|map| {
+                        resolve_effective_now(map, crate::config::model::product_data::GROUP_AUTO)
+                    });
+                if let Some(node) = core.best_node_for_network(&network, &available, current) {
                     info!("Network memory suggests '{}' for this network", node);
                     if core
                         .select_proxy_group(
