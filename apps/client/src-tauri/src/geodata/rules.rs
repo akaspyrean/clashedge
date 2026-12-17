@@ -799,8 +799,8 @@ fn check_min_client_version(manifest: &RulesManifest) -> Result<()> {
         );
         return Ok(());
     }
-    let min_parsed = crate::update::parse_version(min);
-    let cur_parsed = crate::update::parse_version(current);
+    let min_parsed = crate::util::version::Version::parse(min);
+    let cur_parsed = crate::util::version::Version::parse(current);
     match (min_parsed, cur_parsed) {
         (Some(m), Some(c)) if m > c => Err(Error::Other(format!(
             "rules manifest requires client >= v{}; current v{}; please update ClashEdge first",

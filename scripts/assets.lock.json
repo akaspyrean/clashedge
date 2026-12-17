@@ -6,6 +6,8 @@
       "name": "mihomo",
       "version": "1.19.33",
       "variant": "windows-amd64-compatible",
+      "platform": "windows",
+      "arch": "amd64",
       "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.33/mihomo-windows-amd64-compatible-v1.19.33.zip",
       "sha256": "7aaf636a4f2172dcd8ec34ac4f52797b059195e5afd6409508c963e545f8864d",
       "extract": "mihomo-windows-amd64-compatible.exe",

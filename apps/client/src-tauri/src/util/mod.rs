@@ -16,5 +16,6 @@ pub mod region;
 pub mod route_watch;
 pub mod temp;
 pub mod update_status;
+pub mod version;
 
 pub use error::Error;
