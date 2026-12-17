@@ -438,6 +438,19 @@ pub(crate) async fn activate_profile_locked(app: &AppHandle, name: &str) -> Resu
     let applied = {
         let core_guard = state.core_manager.get();
         match core_guard.as_ref() {
+            // A subscription/profile refresh only changes proxies, groups and
+            // rules: hot-reload keeps existing connections alive. Restarting
+            // is the fallback when the reload itself fails.
+            Some(core) if core.is_running() => match core.reload_config().await {
+                Ok(()) => Ok(()),
+                Err(reload_error) => {
+                    warn!(
+                        "Hot reload after profile activation failed ({}); restarting the core",
+                        reload_error
+                    );
+                    core.restart().await
+                }
+            },
             Some(core) => core.restart().await,
             None => Ok(()),
         }
