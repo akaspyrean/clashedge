@@ -5,14 +5,14 @@ use crate::contracts::configuration::model::{
     normalize_per_app,
 };
 use crate::contracts::configuration::product_data::{
-    GROUP_AI, GROUP_AUTO, GROUP_GLOBAL, GROUP_LADDER, GROUP_MANUAL, GROUP_MEDIA,
+    GROUP_AI, GROUP_AUTO, GROUP_LADDER, GROUP_MANUAL, GROUP_MEDIA,
 };
 use crate::contracts::configuration::{default_rule_providers, default_tun_stack};
 use crate::contracts::{ApplicationConfig, ApplicationError, ErrorCategory};
 
 use crate::config::constants::{
-    APP_GEODATA_MODES, MANUAL_FALLBACK_GROUP, PROFILE_SECTION_YAML, SNIFFER_YAML,
-    VALID_FIND_PROCESS_MODES, VALID_LOG_LEVELS, VALID_PROXY_MODES, VALID_TUN_STACKS,
+    APP_GEODATA_MODES, PROFILE_SECTION_YAML, SNIFFER_YAML, VALID_FIND_PROCESS_MODES,
+    VALID_LOG_LEVELS, VALID_PROXY_MODES, VALID_TUN_STACKS,
 };
 
 static SNIFFER_VAL: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
@@ -308,11 +308,6 @@ fn build_runtime_config_inner(
     }
 
     let mut drop_auto_group = false;
-    let has_real_nodes = effective_proxies.as_ref().is_some_and(|proxies| {
-        proxies
-            .iter()
-            .any(|p| p.get("name").and_then(|n| n.as_str()).is_some())
-    });
     // Move (not clone) the unified node list into the runtime map: it was the
     // largest single duplicated allocation in the config pipeline.
     if let Some(proxies) = effective_proxies {
@@ -368,62 +363,6 @@ fn build_runtime_config_inner(
                         Value::Sequence(vec![Value::from("DIRECT")]),
                     );
                 }
-            }
-        }
-    }
-    if has_real_nodes {
-        groups.retain(|group| {
-            group.get("name").and_then(|name| name.as_str()) != Some(MANUAL_FALLBACK_GROUP)
-        });
-        let mut fallback = Mapping::new();
-        fallback.insert(
-            Value::String("name".to_string()),
-            Value::from(MANUAL_FALLBACK_GROUP),
-        );
-        fallback.insert(Value::String("type".to_string()), Value::from("fallback"));
-        fallback.insert(
-            Value::String("url".to_string()),
-            Value::from("https://cp.cloudflare.com/generate_204"),
-        );
-        fallback.insert(Value::String("interval".to_string()), Value::from(60));
-        fallback.insert(
-            Value::String("max-failed-times".to_string()),
-            Value::from(2),
-        );
-        fallback.insert(Value::String("timeout".to_string()), Value::from(5000));
-        fallback.insert(
-            Value::String("proxies".to_string()),
-            Value::Sequence(vec![Value::from(GROUP_MANUAL), Value::from(GROUP_AUTO)]),
-        );
-        groups.push(Value::Mapping(fallback));
-        // 人工智能 / 影音视听默认保持「人工优选」本身（首项），人工兜底只追加到末尾，
-        // 不前置替换，否则默认选中会落到兜底组而不是人工优选。
-        let manual_first_groups = [GROUP_AI, GROUP_MEDIA];
-        let route_groups = [GROUP_GLOBAL, GROUP_LADDER, GROUP_AI, GROUP_MEDIA];
-        for group in groups.iter_mut() {
-            let Some(name) = group.get("name").and_then(|name| name.as_str()) else {
-                continue;
-            };
-            if !route_groups.contains(&name) {
-                continue;
-            }
-            let keep_manual_first = manual_first_groups.contains(&name);
-            let Some(proxies) = group
-                .get_mut("proxies")
-                .and_then(|proxies| proxies.as_sequence_mut())
-            else {
-                continue;
-            };
-            for value in proxies.iter_mut() {
-                if !keep_manual_first && value.as_str() == Some(GROUP_MANUAL) {
-                    *value = Value::from(MANUAL_FALLBACK_GROUP);
-                }
-            }
-            if !proxies
-                .iter()
-                .any(|value| value.as_str() == Some(MANUAL_FALLBACK_GROUP))
-            {
-                proxies.push(Value::from(MANUAL_FALLBACK_GROUP));
             }
         }
     }
@@ -581,6 +520,7 @@ mod tests {
     use crate::contracts::configuration::model::{
         AdvancedConfig, DnsConfig, GeneralConfig, ProxyConfig, TunConfig,
     };
+    use crate::contracts::configuration::product_data::GROUP_GLOBAL;
 
     fn test_app() -> ApplicationConfig {
         ApplicationConfig {
@@ -739,6 +679,36 @@ mod tests {
             .filter(|name| name.starts_with(GROUP_AI) || name.starts_with(GROUP_MEDIA))
             .collect();
         assert_eq!(scenario_groups, vec![GROUP_AI, GROUP_MEDIA]);
+    }
+
+    #[test]
+    fn no_manual_fallback_group_is_injected() {
+        let app = test_app();
+        let profile =
+            serde_norway::to_string(&Value::Sequence(vec![ss_node("Node1"), ss_node("Node2")]))
+                .unwrap();
+        let profile = format!("proxies:\n{profile}");
+        let runtime = build_runtime_config(&app, Some(&profile), "pipe:x").unwrap();
+        let groups = runtime
+            .as_mapping()
+            .unwrap()
+            .get("proxy-groups")
+            .unwrap()
+            .as_sequence()
+            .unwrap();
+        // The removed fallback group must not come back under any name or be
+        // referenced by another group (the old code both created and rewired it).
+        assert!(!groups
+            .iter()
+            .any(|g| g.get("name").and_then(Value::as_str) == Some("人工兜底")));
+        for group in groups {
+            let proxies = group.get("proxies").and_then(Value::as_sequence);
+            assert!(
+                !proxies.is_some_and(|list| list.iter().any(|p| p.as_str() == Some("人工兜底"))),
+                "group {:?} still references the removed fallback",
+                group.get("name").and_then(Value::as_str)
+            );
+        }
     }
 
     #[test]

@@ -8,8 +8,6 @@ pub const VALID_LOG_LEVELS: &[&str] = &["debug", "info", "warning", "error", "si
 
 pub const MAX_GROUP_HOPS: usize = 4;
 
-pub const MANUAL_FALLBACK_GROUP: &str = "人工兜底";
-
 pub const APP_GEODATA_MODES: &[&str] = &["manual", "use-external", "remote"];
 
 pub const SNIFFER_YAML: &str = r#"
