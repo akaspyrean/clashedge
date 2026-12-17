@@ -559,13 +559,18 @@ jobs:
           set -euo pipefail
           javap -classpath "$RUNNER_TEMP/classes.jar" mihomo.Mihomo > "$RUNNER_TEMP/mihomo.javap"
           cat "$RUNNER_TEMP/mihomo.javap"
-          grep -Eq 'public static .*start\(java\.lang\.String, int, java\.lang\.String\)' "$RUNNER_TEMP/mihomo.javap" || {
-            echo "FATAL: mihomo.Mihomo.start(String,int,String) is missing" >&2; exit 1; }
+          # gomobile maps Go int64 to Java long - the bridge must reflect the
+          # real ABI, not an assumed int.
+          grep -Eq 'public static .*start\(java\.lang\.String, long, java\.lang\.String\)' "$RUNNER_TEMP/mihomo.javap" || {
+            echo "FATAL: mihomo.Mihomo.start(String,long,String) is missing" >&2; exit 1; }
           grep -Eq 'public static .*stop\(\)' "$RUNNER_TEMP/mihomo.javap" || {
             echo "FATAL: mihomo.Mihomo.stop() is missing" >&2; exit 1; }
           grep -q 'CORE_CLASS = "mihomo.Mihomo"' \
             crates/tauri-plugin-vpn/android/src/main/java/com/clashedge/vpn/MihomoBridge.kt || {
             echo "FATAL: MihomoBridge.kt does not target mihomo.Mihomo" >&2; exit 1; }
+          grep -q 'Long::class.javaPrimitiveType' \
+            crates/tauri-plugin-vpn/android/src/main/java/com/clashedge/vpn/MihomoBridge.kt || {
+            echo "FATAL: MihomoBridge.kt does not look up the long tun fd" >&2; exit 1; }
 
       - name: Build the Tauri Android release APK/AAB
         working-directory: apps/client
