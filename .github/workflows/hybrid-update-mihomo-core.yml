@@ -122,6 +122,8 @@ jobs:
     uses: ./.github/workflows/hybrid-build-mihomo-aar.yml
     with:
       mihomo-version: ${{ needs.resolve.outputs.new_version }}
+      # Runs on main after the pin commit: trusted cache namespace.
+      cache-scope: trusted
 
   report-failure:
     needs: [resolve, build-aar]

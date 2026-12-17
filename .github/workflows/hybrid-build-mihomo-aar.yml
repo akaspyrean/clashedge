@@ -22,6 +22,11 @@ on:
         description: "mihomo version/tag to build (default: the pin in packaging/android/mihomo-wrapper/go.mod)"
         required: false
         type: string
+      cache-scope:
+        description: "Cache namespace: 'pr' (untrusted pull-request builds) or 'trusted' (main/release)"
+        required: false
+        default: "pr"
+        type: string
 
 permissions:
   contents: read
@@ -99,7 +104,7 @@ jobs:
           path: |
             clashedge/packaging/android/mihomo-wrapper/mihomo-core.aar
             clashedge/packaging/android/mihomo-wrapper/mihomo-core.aar.sha256
-          key: mihomo-aar-v1-${{ runner.os }}-${{ steps.mihomo.outputs.version }}-${{ hashFiles('clashedge/packaging/android/mihomo-wrapper/go.mod', 'clashedge/packaging/android/mihomo-wrapper/wrapper.go') }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API }}
+          key: mihomo-aar-v1-${{ inputs.cache-scope || 'pr' }}-${{ runner.os }}-${{ steps.mihomo.outputs.version }}-${{ hashFiles('clashedge/packaging/android/mihomo-wrapper/go.mod', 'clashedge/packaging/android/mihomo-wrapper/wrapper.go') }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API }}
 
       - name: Build AAR from wrapper
         if: steps.aar-cache.outputs.cache-hit != 'true'
