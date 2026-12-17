@@ -38,6 +38,7 @@ export interface Classification {
   head: string;
   docs_only: boolean;
   full: boolean;
+  reused: boolean;
   scopes: string[];
   impact: Record<string, boolean>;
   legacy: LegacyFlags;
@@ -263,7 +264,16 @@ export function legacyForPath(path: string): LegacyFlags {
   return flags;
 }
 
-function deriveImpact(scopes: Set<string>, full: boolean): Record<string, boolean> {
+function deriveImpact(scopes: Set<string>, full: boolean, assumeValidated = false): Record<string, boolean> {
+  if (assumeValidated) {
+    // The merged tree is identical to a PR head that already passed
+    // validate-merge: nothing has to run again.
+    return Object.fromEntries(
+      ["basic", "docs", "ci", "ui", "rust", "windows", "windows_native", "macos", "linux", "android", "android_product", "ios_core", "ios_build", "go", "mihomo", "packaging", "release_contract"].map(
+        (key) => [key, false],
+      ),
+    );
+  }
   const any = (values: string[]): boolean => values.some((value) => scopes.has(value));
   const rust = any(["rust-core", "rust-tools", "rust-bench", "rust-workspace", "rust-deps", "shell", "launcher", "vpn"]);
   const desktop = any(["shell", "rust-core", "rust-tools", "rust-bench", "rust-workspace", "rust-deps", "vpn"]);
@@ -298,6 +308,7 @@ export function classify(input: {
   head?: string;
   files: ChangedFile[];
   forcedFull?: boolean;
+  assumeValidated?: boolean;
 }): Classification {
   const scopes = new Set<string>();
   const legacy: LegacyFlags = { ui: false, core: false, android: false, vpn: false, ios: false, windows: false };
@@ -321,10 +332,11 @@ export function classify(input: {
     for (const scope of fileScopes) scopes.add(scope);
   }
 
-  const full = Boolean(input.forcedFull) || unknown > 0 || scopes.has("ci-self");
+  const full = !input.assumeValidated && (Boolean(input.forcedFull) || unknown > 0 || scopes.has("ci-self"));
   const docsOnly =
     input.files.length > 0 &&
     !full &&
+    !input.assumeValidated &&
     input.files.every((file) => file.paths.length > 0 && file.paths.every((path) => {
       const pathScopes = scopesForPath(path);
       return pathScopes.length > 0 && pathScopes.every((scope) => scope === "docs");
@@ -337,8 +349,9 @@ export function classify(input: {
     head: input.head ?? "",
     docs_only: docsOnly,
     full,
+    reused: Boolean(input.assumeValidated),
     scopes: [...scopes].sort(),
-    impact: deriveImpact(scopes, full),
+    impact: deriveImpact(scopes, full, Boolean(input.assumeValidated)),
     legacy,
     stats: { files: input.files.length, unknown },
   };
@@ -413,8 +426,8 @@ export function readChangedFiles(base: string, head: string, mode: "two-dot" | "
   return parseNameStatusZ(output);
 }
 
-function parseArgs(argv: string[]): { event?: string; eventFile?: string; base?: string; head?: string; full?: boolean } {
-  const options: { event?: string; eventFile?: string; base?: string; head?: string; full?: boolean } = {};
+function parseArgs(argv: string[]): { event?: string; eventFile?: string; base?: string; head?: string; full?: boolean; assumeValidated?: boolean } {
+  const options: { event?: string; eventFile?: string; base?: string; head?: string; full?: boolean; assumeValidated?: boolean } = {};
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--event") options.event = argv[++index];
@@ -422,6 +435,7 @@ function parseArgs(argv: string[]): { event?: string; eventFile?: string; base?:
     else if (arg === "--base") options.base = argv[++index];
     else if (arg === "--head") options.head = argv[++index];
     else if (arg === "--full") options.full = true;
+    else if (arg === "--assume-validated") options.assumeValidated = true;
     else throw new Error(`unknown argument: ${arg}`);
   }
   return options;
@@ -483,6 +497,7 @@ export function isMain(metaUrl: string): boolean {
 function main(): void {
   const options = parseArgs(process.argv.slice(2));
   const event = options.event ?? process.env.GITHUB_EVENT_NAME ?? "unknown";
+  const assumeValidated = Boolean(options.assumeValidated) || process.env.ASSUME_VALIDATED === "true";
   const warnings: string[] = [];
   let files: ChangedFile[] = [];
   let classification: Classification;
@@ -498,7 +513,7 @@ function main(): void {
         forcedFull = true;
       }
     }
-    classification = classify({ event, base: range.base, head: range.head, files, forcedFull });
+    classification = classify({ event, base: range.base, head: range.head, files, forcedFull, assumeValidated });
   } catch (error) {
     warnings.push(`impact analysis failed (${String(error)}); falling back to full validation`);
     classification = classify({ event, files: [], forcedFull: true });

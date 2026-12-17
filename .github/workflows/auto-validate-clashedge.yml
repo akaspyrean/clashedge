@@ -29,6 +29,9 @@ on:
 
 permissions:
   contents: read
+  # Post-merge evidence reuse reads the merged PR and its check runs.
+  checks: read
+  pull-requests: read
 
 concurrency:
   group: validate-clashedge-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
@@ -74,8 +77,16 @@ jobs:
         run: node scripts/ci/check-pr-title.ts
       - name: Classifier, gate and CI-contract self-tests
         run: node --test scripts/ci/*.test.ts
+      - name: Check reusable validation evidence
+        id: evidence
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/ci/check-reusable-evidence.ts
       - name: Classify changes
         id: classify
+        env:
+          ASSUME_VALIDATED: ${{ steps.evidence.outputs.reuse || 'false' }}
         run: node scripts/ci/classify-changes.ts
 
   # 仓库基本检查：根目录守卫 + 第三方 action 必须固定到不可变提交 SHA。
