@@ -186,7 +186,15 @@ impl NodeHealthHistory {
         Ok(summary)
     }
 
-    pub fn best_node_for_network(&self, network: &str, available: &[String]) -> Option<String> {
+    /// Hysteresis: a challenger must beat the current node by this ratio
+    /// margin before we switch, so a noisy probe cannot flap the selection.
+    pub fn best_node_for_network(
+        &self,
+        network: &str,
+        available: &[String],
+        current: Option<&str>,
+    ) -> Option<String> {
+        const SWITCH_MARGIN: f64 = 0.10;
         if network.is_empty() || available.is_empty() {
             return None;
         }
@@ -195,7 +203,7 @@ impl NodeHealthHistory {
             .file
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut best: Option<(String, f64, u64)> = None;
+        let mut ranked: Vec<(String, f64, u64)> = Vec::new();
         for (node, sessions) in file.nodes.iter() {
             if !available.iter().any(|name| name == node) {
                 continue;
@@ -219,16 +227,26 @@ impl NodeHealthHistory {
             if total == 0 || ok == 0 || ok * 2 <= total {
                 continue;
             }
-            let ratio = ok as f64 / total as f64;
-            if best
-                .as_ref()
-                .map(|(_, best_ratio, best_latest)| (ratio, latest) > (*best_ratio, *best_latest))
-                .unwrap_or(true)
-            {
-                best = Some((node.clone(), ratio, latest));
+            ranked.push((node.clone(), ok as f64 / total as f64, latest));
+        }
+        ranked.sort_by(|a, b| {
+            (b.1, b.2)
+                .partial_cmp(&(a.1, a.2))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let (best, best_ratio, _) = ranked.first()?.clone();
+        if let Some(current) = current {
+            if current != best {
+                if let Some((_, current_ratio, _)) =
+                    ranked.iter().find(|(node, _, _)| node == current)
+                {
+                    if best_ratio - current_ratio <= SWITCH_MARGIN {
+                        return Some(current.to_string());
+                    }
+                }
             }
         }
-        best.map(|(node, _, _)| node)
+        Some(best)
     }
 
     pub fn summaries(&self, names: Option<&[String]>) -> Vec<NodeHealthSummary> {
@@ -430,13 +448,51 @@ mod tests {
 
         let available = vec!["A".to_string(), "B".to_string(), "C".to_string()];
         assert_eq!(
-            history.best_node_for_network(&wifi, &available).as_deref(),
+            history
+                .best_node_for_network(&wifi, &available, None)
+                .as_deref(),
             Some("A")
         );
-        assert_eq!(history.best_node_for_network("unknown", &available), None);
+        assert_eq!(
+            history.best_node_for_network("unknown", &available, None),
+            None
+        );
         let without_a = vec!["B".to_string(), "C".to_string()];
-        assert_eq!(history.best_node_for_network(&wifi, &without_a), None);
+        assert_eq!(history.best_node_for_network(&wifi, &without_a, None), None);
         assert!(!wifi.contains("192.168"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn switching_hysteresis_keeps_a_close_current_node() {
+        let dir = temp_data_dir();
+        let history = NodeHealthHistory::load(&dir);
+        let wifi = network_key("v4=if1:gw192.168.1.1;v4def=if1;v6=None");
+        for _ in 0..10 {
+            history.record("A", Some(&wifi), points(Some(50))).unwrap();
+        }
+        for _ in 0..9 {
+            history.record("B", Some(&wifi), points(Some(60))).unwrap();
+        }
+        history.record("B", Some(&wifi), points(None)).unwrap(); // 9/10 = 0.9
+        let available = vec!["A".to_string(), "B".to_string()];
+        // A is nominally first, but B is within the 10% margin: keep B.
+        assert_eq!(
+            history
+                .best_node_for_network(&wifi, &available, Some("B"))
+                .as_deref(),
+            Some("B")
+        );
+        for _ in 0..3 {
+            history.record("B", Some(&wifi), points(None)).unwrap(); // 9/13 ~= 0.69
+        }
+        // A clearly better challenger wins.
+        assert_eq!(
+            history
+                .best_node_for_network(&wifi, &available, Some("B"))
+                .as_deref(),
+            Some("A")
+        );
         std::fs::remove_dir_all(dir).ok();
     }
 }
