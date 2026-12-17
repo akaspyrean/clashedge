@@ -21,8 +21,8 @@ export const GATE_JOBS = [
   "ios-tauri",
   "desktop-cross",
   "mihomo-aar",
-  "mihomo-wrapper-build",
-  "android-tauri",
+  "android-compile",
+  "android-product",
 ] as const;
 
 export type GateJob = (typeof GATE_JOBS)[number];
@@ -48,7 +48,9 @@ export function expectedJobs(impact: Record<string, boolean> | null, event: stri
     "ios-tauri": yes("ios_build"),
     "desktop-cross": yes("macos", "linux"),
     "mihomo-aar": yes("android_product"),
-    "mihomo-wrapper-build": yes("go"),
-    "android-tauri": yes("android", "android_product"),
+    // The compile-only Android job is redundant when the real product build
+    // (which must include the Mihomo AAR) runs.
+    "android-compile": yes("android") && !yes("android_product"),
+    "android-product": yes("android_product"),
   };
 }

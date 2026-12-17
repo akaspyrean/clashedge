@@ -1,28 +1,26 @@
 name: Hybrid · Build Mihomo AAR
 
+# Single entry point for the Android Mihomo AAR. PR validation, the release
+# workflow and the upstream update workflow all call this file. It deliberately
+# has no push / pull_request trigger: that used to build the same AAR twice for
+# the same commit (once standalone, once through auto-validate).
+#
+# The mihomo version comes from packaging/android/mihomo-wrapper/go.mod unless
+# a caller overrides it. The AAR is content-cached, so an unchanged wrapper
+# restores the verified artifact instead of running gomobile bind again.
+
 on:
-  push:
-    branches: [main]
-    paths:
-      - "packaging/android/mihomo-wrapper/**"
-      - ".github/workflows/hybrid-build-mihomo-aar.yml"
-  pull_request:
-    branches: [main]
-    paths:
-      - "packaging/android/mihomo-wrapper/**"
-      - ".github/workflows/hybrid-build-mihomo-aar.yml"
   workflow_dispatch:
     inputs:
       mihomo-version:
-        description: "mihomo version/tag to build (e.g., v1.19.33)"
-        required: true
-        default: "v1.19.33"
+        description: "mihomo version/tag to build (default: the pin in packaging/android/mihomo-wrapper/go.mod)"
+        required: false
+        type: string
   workflow_call:
     inputs:
       mihomo-version:
-        description: "mihomo version/tag to build (e.g., v1.19.33)"
+        description: "mihomo version/tag to build (default: the pin in packaging/android/mihomo-wrapper/go.mod)"
         required: false
-        default: "v1.19.33"
         type: string
 
 permissions:
@@ -33,33 +31,44 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      # workflow_call / workflow_dispatch pass mihomo-version; push/PR fall back to default.
-      MIHOMO_VERSION: ${{ inputs.mihomo-version || 'v1.19.33' }}
-      # golang.org/x/mobile@latest (which provides gomobile) requires Go >= 1.26
-      GO_VERSION: "1.26"
-      # Pinned so a future x/mobile release cannot raise the Go floor again
-      X_MOBILE_VERSION: "v0.0.0-20261011034528-197770444867"
       NDK_VERSION: "27.0.12077973"
       # Keep the AAR manifest compatible with apps that support Android 8.0 (API 26).
       ANDROID_API: "26"
-
     steps:
       - name: Checkout ClashEdge (for wrapper)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: clashedge
 
+      - name: Resolve mihomo version
+        id: mihomo
+        working-directory: clashedge/packaging/android/mihomo-wrapper
+        env:
+          REQUESTED_VERSION: ${{ inputs.mihomo-version }}
+        run: |
+          VERSION="$REQUESTED_VERSION"
+          if [ -z "$VERSION" ]; then
+            VERSION="v$(sed -n 's|.*github.com/metacubex/mihomo v\(.*\)|\1|p' go.mod | head -1)"
+          fi
+          if [ "$VERSION" = "v" ]; then
+            echo "cannot read the mihomo version from go.mod" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building mihomo $VERSION"
+
       - name: Checkout mihomo source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: MetaCubeX/mihomo
-          ref: ${{ env.MIHOMO_VERSION }}
+          ref: ${{ steps.mihomo.outputs.version }}
           path: mihomo-source
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v5
         with:
-          go-version: ${{ env.GO_VERSION }}
+          # Single source of truth: the wrapper's go.mod directive.
+          go-version-file: clashedge/packaging/android/mihomo-wrapper/go.mod
           cache: true
           cache-dependency-path: clashedge/packaging/android/mihomo-wrapper/go.mod
 
@@ -74,16 +83,32 @@ jobs:
           echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       - name: Install gomobile
+        working-directory: clashedge/packaging/android/mihomo-wrapper
         run: |
-          go install "golang.org/x/mobile/cmd/gomobile@${X_MOBILE_VERSION}"
-          go install "golang.org/x/mobile/cmd/gobind@${X_MOBILE_VERSION}"
+          # x/mobile comes from the wrapper's own go.mod: one pin, not three.
+          X_MOBILE=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          go install "golang.org/x/mobile/cmd/gomobile@$X_MOBILE"
+          go install "golang.org/x/mobile/cmd/gobind@$X_MOBILE"
+
+      # Content-addressed cache: mihomo version + wrapper inputs + NDK/API.
+      # A version override can never reuse an AAR built from another source.
+      - name: Restore the AAR cache
+        id: aar-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            clashedge/packaging/android/mihomo-wrapper/mihomo-core.aar
+            clashedge/packaging/android/mihomo-wrapper/mihomo-core.aar.sha256
+          key: mihomo-aar-v1-${{ runner.os }}-${{ steps.mihomo.outputs.version }}-${{ hashFiles('clashedge/packaging/android/mihomo-wrapper/go.mod', 'clashedge/packaging/android/mihomo-wrapper/wrapper.go') }}-ndk${{ env.NDK_VERSION }}-api${{ env.ANDROID_API }}
 
       - name: Build AAR from wrapper
+        if: steps.aar-cache.outputs.cache-hit != 'true'
         working-directory: clashedge/packaging/android/mihomo-wrapper
         run: |
           # go.mod already points at ../../../../mihomo-source, which resolves
           # to the mihomo-source checkout that sits next to the clashedge/ dir.
           go mod tidy
+          go build ./...
           # -tags cmfa is required: without it mihomo compiles the
           # android&&!cmfa variant, whose TUN listener insists on Android's
           # PackageManager (sing-tun reads /data/system/packages.xml, which
@@ -91,20 +116,38 @@ jobs:
           # the app's rule-provider files.
           # Only arm + arm64: real devices. x86/x86_64 are emulator-only and
           # would double the AAR size (and the APK via a universal build).
-          gomobile bind -v -target=android/arm,android/arm64 -androidapi "${ANDROID_API}" \
+          gomobile bind -v -target=android/arm,android/arm64 -androidapi ${ANDROID_API} \
             -tags cmfa \
             -o mihomo-core.aar \
             .
 
+      # Runs on cache hits too: a restored binary is only trusted after its
+      # digest and contents are verified.
       - name: Verify AAR
         working-directory: clashedge/packaging/android/mihomo-wrapper
         run: |
+          set -euo pipefail
+          test -f mihomo-core.aar
           unzip -l mihomo-core.aar
+          unzip -p mihomo-core.aar classes.jar > "$RUNNER_TEMP/classes.jar"
+          unzip -l "$RUNNER_TEMP/classes.jar" | grep -q 'mihomo/Mihomo.class' || {
+            echo "FATAL: classes.jar does not export mihomo.Mihomo" >&2; exit 1; }
+          for abi in arm64-v8a armeabi-v7a; do
+            unzip -Z1 mihomo-core.aar | grep -qx "jni/$abi/libgojni.so" || {
+              echo "FATAL: AAR is missing jni/$abi/libgojni.so" >&2; exit 1; }
+          done
+          if [ -f mihomo-core.aar.sha256 ]; then
+            sha256sum -c mihomo-core.aar.sha256
+          else
+            sha256sum mihomo-core.aar > mihomo-core.aar.sha256
+          fi
           echo "AAR size: $(du -h mihomo-core.aar)"
 
       - name: Upload AAR as artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mihomo-core-aar
-          path: clashedge/packaging/android/mihomo-wrapper/mihomo-core.aar
-          retention-days: 30
+          path: |
+            clashedge/packaging/android/mihomo-wrapper/mihomo-core.aar
+            clashedge/packaging/android/mihomo-wrapper/mihomo-core.aar.sha256
+          retention-days: 7
