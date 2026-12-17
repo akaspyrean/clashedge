@@ -28,7 +28,28 @@
 | 内核托管 | `supervisor` 已有熔断冷却与退避；`patrol` 有挂起内核重启阈值与冷却 | 已具备自愈骨架，后续只补事件源 |
 | WebView | 隐藏一段时间后销毁主 WebView 释放内存 | 已实现，需长时间运行验证泄漏 |
 | 日志流 | 单行 1 MB、总缓冲 4 MB、批量 32 条、重连退避 2→30s | 已有界，无需改动 |
+| 节点探测 | `probe_node_health` 已用 `tokio::join!` 并发探测三个端点 | 已实现，无需改动 |
+| 节点池去重 | 指纹 + `HashMap`/`HashSet`，线性复杂度 | 已实现，无需改动 |
 | 代理组 | `build_runtime_config` 已做规则去重、节点池去重 | 已优化，不再重复 |
+
+## 基准测量（clashedge-bench）
+
+命令（release 构建，单次运行；P50/P95 需要重复采样）：
+
+```bash
+# 2 节点官方 fixture
+Get-Content tests/fixtures/subscription/01_basic_ss_vmess.yaml -Raw \
+  | cargo run -q --release -p clashedge-bench --bin clashedge-bench
+
+# 1000 节点合成订阅（111 KB）
+```
+
+| 输入 | 节点 | 输出 | total | payload_parse | build_runtime | serialize | merge_rules |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| fixture 01（347 B） | 2 | 2.9 KB | 761 µs | 233 µs | 131 µs | 122 µs | 242 µs |
+| 合成 1000 节点（111 KB） | 1000 | 173 KB | 15 119 µs | 9 074 µs | 2 181 µs | 3 304 µs | 170 µs |
+
+结论：订阅→运行时配置管线在 1000 节点规模约 15 ms，解析与序列化是主要成本；对冷启动目标而言不是主要瓶颈，后续优化应优先测量完整应用（WebView + Mihomo）而不是在这里做无收益微优化。
 
 ## 待办（按预期收益排序）
 
