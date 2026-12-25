@@ -62,11 +62,6 @@ fn is_country_code(code: &str) -> bool {
         && !matches!(code.to_ascii_uppercase().as_str(), "EU" | "AP")
 }
 
-/// 节点 `server`（域名或 IP 字面量）→ 国家代码。
-///
-/// 域名先做一次解析，再查本地库；结果按主机名缓存。
-///
-/// `fake_ip_range` 来自当前配置（TUN + fake-ip 时非空）：系统解析若落入该段，
 /// 说明拿到的是 mihomo 的假地址，必须改用 DoH 取真实 IP 再查库。
 pub async fn country_code_for_server(
     db: &Path,
@@ -75,8 +70,6 @@ pub async fn country_code_for_server(
 ) -> Option<String> {
     let host = normalize_host(server)?;
 
-    // Cache IP literals too: most subscription servers are raw addresses and
-    // the tray/UI reads group regions repeatedly.
     if let Some(cached) = cached_country(&host) {
         return cached;
     }
@@ -125,7 +118,6 @@ fn normalize_host(server: &str) -> Option<String> {
     (!host.is_empty()).then(|| host.to_string())
 }
 
-/// 优先取 IPv4（GeoIP Country 库对 IPv4 覆盖更稳定），否则退回任意地址。
 fn prefer_ipv4(addrs: impl Iterator<Item = IpAddr>) -> Option<IpAddr> {
     let mut fallback = None;
     for ip in addrs {

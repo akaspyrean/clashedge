@@ -1,9 +1,4 @@
-//! ClashEdge platform-independent business core.
-//!
 //! Everything in this crate must stay free of Tauri, OS and UI dependencies:
-//! subscription decoding, node normalization and profile-header handling are
-//! identical on every platform, so they live here exactly once. Platform shells
-//! (Tauri desktop, Android/iOS) only supply I/O, permissions and lifecycle.
 
 #![forbid(unsafe_code)]
 
@@ -24,9 +19,6 @@ pub use config::{
     builtin_rule_sets, merge_rules, RuleSetProvider,
 };
 
-/// Current Unix time in milliseconds, clamped to `u64`.
-///
-/// Single authoritative implementation shared by platform shells (node health
 /// timestamps, update status). Shells must not reimplement it.
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now()

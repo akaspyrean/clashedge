@@ -1,17 +1,5 @@
-//! Subscription traffic accounting and allocation weights.
-//!
-//! Mihomo's `Subscription-Userinfo` response header describes each
-//! subscription's upload/download/total/expire. When several subscriptions are
-//! enabled at once, the unified node pool should prefer the ones that still
 //! have traffic: an exhausted or expired subscription must not keep owning
-//! display names or lead the pool.
-//!
-//! This module is the single pure implementation of that policy. It does not
-//! talk to mihomo: true per-connection rebalancing would need live traffic
-//! counters from the controller, so the shell only uses the weight to order
-//! sources deterministically.
 
-/// One subscription's traffic figures (bytes, `expire` in Unix seconds).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TrafficQuota {
     pub upload: u64,
@@ -119,7 +107,6 @@ pub fn usable_sources(quotas: &[Option<TrafficQuota>], now_secs: u64) -> Vec<usi
     }
 }
 
-/// One connection sample: stable id, leaf proxy name and cumulative counters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectionSample {
     pub id: String,
@@ -128,13 +115,6 @@ pub struct ConnectionSample {
     pub download: u64,
 }
 
-/// Attributes per-connection traffic to the proxy node that carried it.
-///
-/// mihomo reports cumulative counters for *open* connections only, so each
-/// snapshot contributes just the delta since the previous one. A connection
-/// that disappears is forgotten after its last observed counters were
-/// counted; a counter that goes backwards (restarted core reusing an id) is
-/// treated as a fresh connection.
 #[derive(Debug, Default, Clone)]
 pub struct TrafficLedger {
     seen: std::collections::HashMap<String, (u64, u64)>,
@@ -142,8 +122,6 @@ pub struct TrafficLedger {
 }
 
 impl TrafficLedger {
-    /// Feed one snapshot; returns the `(node, bytes)` deltas aggregated per
-    /// node, sorted for deterministic output.
     pub fn ingest(
         &mut self,
         samples: impl IntoIterator<Item = ConnectionSample>,
@@ -160,7 +138,6 @@ impl TrafficLedger {
                 {
                     (sample.upload - last_up, sample.download - last_down)
                 }
-                // New connection, or a reset counter: everything is new.
                 _ => (sample.upload, sample.download),
             };
             let bytes = upload.saturating_add(download);
@@ -179,8 +156,6 @@ impl TrafficLedger {
         out
     }
 
-    /// Accumulated bytes per node since the ledger was created, sorted.
-    /// Survives connections closing (their counted bytes stay attributed).
     pub fn totals(&self) -> Vec<(String, u64)> {
         let mut out: Vec<(String, u64)> =
             self.totals.iter().map(|(k, v)| (k.clone(), *v)).collect();
@@ -188,7 +163,6 @@ impl TrafficLedger {
         out
     }
 
-    /// Number of connections currently tracked (open in the last snapshot).
     pub fn tracked(&self) -> usize {
         self.seen.len()
     }
@@ -342,9 +316,7 @@ mod tests {
             ledger.ingest([sample("c1", "Node A", 10, 20)]),
             vec![("Node A".to_string(), 30)]
         );
-        // Same cumulative counters -> no double counting.
         assert!(ledger.ingest([sample("c1", "Node A", 10, 20)]).is_empty());
-        // Growth is attributed as the delta.
         assert_eq!(
             ledger.ingest([sample("c1", "Node A", 15, 25)]),
             vec![("Node A".to_string(), 10)]
@@ -365,11 +337,9 @@ mod tests {
             vec![("Node A".to_string(), 6), ("Node B".to_string(), 6)]
         );
 
-        // c3 closed: only the still-open connections are tracked afterwards.
         let second = ledger.ingest([sample("c1", "Node A", 2, 2), sample("c2", "Node A", 2, 2)]);
         assert_eq!(second, vec![("Node A".to_string(), 2)]);
         assert_eq!(ledger.tracked(), 2);
-        // Totals keep the bytes of closed connections too.
         assert_eq!(
             ledger.totals(),
             vec![("Node A".to_string(), 8), ("Node B".to_string(), 6)]
@@ -380,7 +350,6 @@ mod tests {
     fn ledger_treats_a_rewound_counter_as_a_new_connection() {
         let mut ledger = TrafficLedger::default();
         ledger.ingest([sample("c1", "Node A", 100, 100)]);
-        // Restarted core reused the id with smaller counters.
         assert_eq!(
             ledger.ingest([sample("c1", "Node A", 5, 5)]),
             vec![("Node A".to_string(), 10)]

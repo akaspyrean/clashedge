@@ -1,15 +1,3 @@
-// src-tauri/src/main.rs
-//! ClashEdge - Tauri 2 入口
-//!
-//! 架构：
-//! - 后端：Rust (Tauri 2 + Tokio)
-//! - 前端：Vue 3 + TypeScript + Pinia + vue-i18n
-//! - 打包：dir target（便携包，无安装器）
-//! - Sidecar：clash-edge-core.exe（mihomo 内核）、wintun.dll
-//! - 便携模式：exe 同目录 App/ 存放程序文件，Data/ 存放用户数据
-//!   （原生便携检测：App/portable.dat 或 App/clash-edge-core.exe 存在即便携）
-
-// Windows GUI 子系统：否则双击内层 exe 会弹一个黑色控制台窗口（大黑框）。
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(clippy::needless_return)]
 
@@ -50,25 +38,11 @@ pub type TrayHandle = tauri::tray::TrayIcon;
 #[cfg(mobile)]
 pub type TrayHandle = ();
 
-/// 应用状态 - 需要公开以便 commands 访问
-///
 /// 注意锁类型：
-/// - `core_manager` 初始化后稳定持有（OnceLock），只读 REST 操作并发执行，
-///   生命周期操作（start/stop/restart/reload）走内部 lifecycle 互斥锁。
 /// - `config_manager` / `tray` 是 std Mutex（同步锁，禁止跨 `.await` 持有），
-///   只保护极短的临界区（读快照、set_config 落盘）。跨 `.await` 的运行时
-///   操作（reload / restart / Windows 副作用）会释放该锁，因此 `config_manager`
 ///   **不能**串行整个配置事务——两个并发事务会交错：A 写 V2 后 await reload，
-///   B 读到 V2 写 V3，A 失败回滚到 V1 覆盖 B 的 V3。
-/// - `controller`（`core::app_controller::AppController`）私有持有配置/运行态
-///   事务串行锁（tokio Mutex，可跨 `.await` 持有）。所有改变系统运行态的入口
-///   （update_config / update_config_fields / reset_config / import_config /
-///   apply_proxy_mode / apply_tun / apply_system_proxy / activate_profile /
-///   rename_profile / update_profile_content / 订阅提交 / tray config_mixin /
 ///   stop_core）都必须经由控制器方法，锁的获取发生在控制器内部——调用方
 ///   既不可能忘记持锁，也不可能绕过它，保证「UI = Config = runtime-config =
-///   Mihomo = Windows」在并发入口下也严格成立。锁的是 `()` —— 纯串行作用，
-///   不承载任何数据。
 pub struct AppState {
     pub core_manager: std::sync::OnceLock<crate::core::manager::CoreManager>,
     pub config_manager: std::sync::Mutex<ConfigManager>,
@@ -76,14 +50,10 @@ pub struct AppState {
     pub tray: std::sync::Mutex<Option<TrayHandle>>,
     pub log_stream: std::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     pub core_pid_cache: std::sync::atomic::AtomicU32,
-    /// 本会话最近一次通过 minisign 验签的更新清单（附验签时刻）。
-    /// `download_update` 只允许下载这份清单指向的包——WebView 传入的
-    /// version/url/hash 不参与任何决策。带 TTL：距检查超过
     /// `VERIFIED_UPDATE_TTL` 后缓存失效，必须重新 check_update，
     /// 防止用陈旧清单下载已被撤回/替换的版本。
     pub verified_update: std::sync::Mutex<Option<crate::update::VerifiedUpdate>>,
     pub link_health: crate::core::link_health::LinkHealthCache,
-    /// Per-node traffic attributed from mihomo connection counters (session).
     pub traffic_ledger: std::sync::Mutex<clashedge_core::quota::TrafficLedger>,
 }
 
@@ -179,8 +149,6 @@ pub fn run() {
                     let mut recovery_failures: u32 = 0;
                     let mut last_restart: Option<std::time::Instant> = None;
                     loop {
-                        // 30s right after a change, backing off to a 5-minute
-                        // heartbeat while the network stays stable.
                         let requested = next_watch_delay(stable_ticks);
                         tokio::time::sleep(requested).await;
                         let serving = {
@@ -203,10 +171,6 @@ pub fn run() {
                             requested,
                         );
                         last_wall_check = now;
-                        // Cheap route-table read on every tick. The DNS-bearing
-                        // probe runs only when the cheap identity changed, on
-                        // resume, or when there is no known route - a stable
-                        // idle session generates no background DNS traffic.
                         let fast = network_fingerprint_fast();
                         let changed =
                             previous.is_some() && fast.is_some() && fast != previous;
@@ -330,8 +294,6 @@ pub fn run() {
                                 .await;
                         }
                     } else if sys_proxy_intent && !started {
-                        // 内核没起来但配置里仍想开系统代理：保持关闭，否则会指向死端口。
-                        // 配置意图同步落回 false，UI 显示真实状态（OFF）。
                         warn!("System proxy stays OFF: core failed to start (config intent=true)");
                         state
                             .controller
@@ -455,8 +417,6 @@ pub fn run() {
             Ok(())
         })
         // 注意：必须使用 `crate::commands::...` 完整路径。
-        // 裸路径 `core::`/`config::`/`proxy::` 会命中 crate 根部的同名模块
-        // （`mod core` 等），导致 E0433：找不到 `__cmd__*` / `__tauri_command_name_*`。
         .invoke_handler(tauri::generate_handler![
             crate::commands::core::get_status,
             crate::commands::core::start_core,
@@ -527,12 +487,8 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    // 挂接 RunEvent 生命周期：退出时先安全释放系统代理，再停止 mihomo，
-    // 否则 mihomo 变成孤儿进程继续代理、系统代理残留指向死端口，全网断开。
     app.run(|app_handle, event| match event {
-        // 主窗口隐藏一段时间后会被销毁以回收 WebView 内存；最后一个窗口销毁会触发
         // ExitRequested(code=None)——这是托盘常驻应用，必须阻止退出。显式 `app.exit(n)`
-        // 带有退出码，不受影响。
         tauri::RunEvent::ExitRequested { code, api, .. } => {
             if code.is_none() {
                 api.prevent_exit();
@@ -594,11 +550,7 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
         }
     }
 
-    // 复读验证与 journal 清除已由 release_owned_proxy 完成：系统代理
-    //    恢复并验证成功后 journal 已被清除。Mihomo 的停止与 journal 完全解耦——
     //    Mihomo 停止失败只记录错误，绝不重新创建或保留 proxy journal。
-    //    只按 PID 精确清杀自己创建的进程。优先走 core_manager 锁拿
-    //    实时 PID；锁被 async 任务占用时退回 supervisor 维护的 PID 缓存。
     //    两者都没有（本会话从未成功启动过核心）就什么都不杀——绝不按
     //    进程名 taskkill，避免误杀用户另行运行的 mihomo。
     //    按 PID 杀之前必须做所有权校验（映像路径匹配），防止 PID 被
@@ -685,8 +637,6 @@ pub(crate) fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri:
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("ClashEdge")
         .theme(Some(native_theme))
-        // 默认尺寸 832×554（紧凑基准 756×504 上浮 10%）；
-        // 高于前端窄窗阈值 749，侧栏文字正常展示。
         .inner_size(832.0, 554.0)
         .min_inner_size(560.0, 400.0)
         .background_color(page_bg)
@@ -758,8 +708,6 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) {
         let _ = w.show();
         let _ = w.set_focus();
     }
-    // The window is reused while hidden; keep the restore duration in the log
-    // so a slow reopen is diagnosable instead of anecdotal.
     let elapsed = started.elapsed();
     if elapsed >= std::time::Duration::from_secs(2) {
         warn!("Main window restore took {:?}", elapsed);
@@ -769,12 +717,8 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) {
 }
 
 pub fn cli_main() {
-    // 提权重启（UAC）的新实例：先等旧实例进程退出再初始化，
-    // 否则会被单实例锁挡下（第二实例直接退出）。无该参数时为 no-op。
     crate::util::elevation::wait_for_previous_instance();
     // 提权重启携带的数据目录必须在任何路径解析之前落地：
-    // 便携包靠 `CLASH_EDGE_DATA_DIR` 定位 `Data/`，缺失会让新实例退化成
-    // 安装版判定（写到 %APPDATA%），表现为"配置与订阅全部丢失"。
     crate::util::elevation::apply_relaunch_data_dir();
     if let Some(code) = crate::update::cli_verify_staged() {
         std::process::exit(code);
@@ -789,7 +733,6 @@ pub fn cli_main() {
 mod architecture_guards {
     //! 架构约束守卫（docs/architecture.md）：command / tray 层不得直接
     //! `config_manager.lock().set_config(..)`——所有改状态的入口必须经
-    //! `AppController`（事务锁 + 降级守卫 + 回滚）。
     use std::path::Path;
 
     fn production_part(text: &str) -> &str {
@@ -817,8 +760,6 @@ mod architecture_guards {
         }
     }
 
-    /// 允许直接调用 `set_config` 的文件：事务控制器本身、其事务主体（runtime，
-    /// 只在控制器持锁时被调用）与 ConfigManager 实现。其余任何文件（commands / tray /
     /// supervisor / main ……）都必须经 `AppController` 或 `set_config_unless_degraded`。
     const ALLOWED: &[&str] = &["app_controller.rs", "runtime.rs", "persistence.rs"];
 

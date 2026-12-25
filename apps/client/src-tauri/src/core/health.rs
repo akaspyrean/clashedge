@@ -61,7 +61,6 @@ mod tests {
 
     #[test]
     fn test_parse_bind_error_detects_port_conflict() {
-        // 正常启动日志：无 level=error+bind → None
         let ok = "time=\"...\" level=info msg=\"RESTful API listening at: 127.0.0.1:50715\"\n";
         assert_eq!(parse_bind_error(ok), None);
 

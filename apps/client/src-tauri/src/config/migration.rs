@@ -1,14 +1,6 @@
 use crate::config::model::Config;
 use crate::util::error::{Error, Result};
 
-/// 把旧格式 / 部分损坏的配置文本迁移为新版 `Config`（仅内存，不落盘）。
-///
-/// 流程：
-/// 1. 解析为通用 YAML 值（失败 → Err，由调用方进入降级/修复状态）；
-/// 2. 根节点不是 mapping → Err；
-/// 3. 能直接按新结构反序列化 → 原样返回（无需迁移）;
-/// 4. 否则把可识别的旧字段（kebab-case / snake_case 双写法、顶层平铺或
-///    分段嵌套）逐个合并到默认配置上。
 pub fn migrate_content(content: &str) -> Result<Config> {
     let value: serde_norway::Value = serde_norway::from_str(content)
         .map_err(|e| Error::ConfigParse(format!("not valid YAML: {}", e)))?;
@@ -252,11 +244,9 @@ tun:
         assert_eq!(config.dns.listen, "127.0.0.1:1053");
         assert!(config.tun.enable);
         assert_eq!(config.tun.stack, "gvisor");
-        // 未出现字段保持默认（DNS nameserver 有内置默认值）
         assert!(!config.dns.nameserver.is_empty());
     }
 
-    /// 分段布局（controller 在 proxy: 段下）同样能识别
     #[test]
     fn migrates_sectioned_layout() {
         let yaml = r#"
@@ -270,7 +260,6 @@ proxy:
         assert_eq!(config.proxy.secret, "section-secret");
     }
 
-    /// 已经是新格式的配置原样通过（不丢字段）
     #[test]
     fn passes_new_format_through() {
         let mut config = Config::default();
@@ -282,11 +271,8 @@ proxy:
         assert!(migrated.general.allow_lan);
     }
 
-    /// 老配置缺 `dns-hijack` 字段时能正常加载（默认补 any:53 + tcp://any:53），
-    /// 已有合法 dns-hijack 的配置则原样保留，不再被默认覆盖。
     #[test]
     fn loads_legacy_tun_with_or_without_dns_hijack() {
-        // 老配置缺 dns-hijack → 默认补全
         let yaml = "mixed-port: 7890\ntun:\n  enable: true\n  stack: gvisor\n";
         let config = migrate_content(yaml).unwrap();
         assert_eq!(config.tun.stack, "gvisor");
@@ -296,7 +282,6 @@ proxy:
             "missing dns-hijack must default"
         );
 
-        // 已有合法 dns-hijack → 保留
         let yaml = "mixed-port: 7890\ntun:\n  enable: true\n  stack: mixed\n  dns-hijack:\n    - 1.1.1.1:53\n";
         let config = migrate_content(yaml).unwrap();
         assert_eq!(
@@ -315,7 +300,6 @@ proxy:
         assert!(migrate_content("").is_err());
     }
 
-    /// 脱敏占位 secret 不应覆盖真实密钥（前端回传场景的防御）。
     /// 注意占位符以 `*` 开头，YAML 中必须加引号（否则是 alias 语法）。
     #[test]
     fn redacted_secret_not_merged() {

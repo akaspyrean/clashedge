@@ -106,7 +106,6 @@ pub fn network_fingerprint_fast() -> Option<String> {
 
 pub async fn network_fingerprint() -> Option<String> {
     let (ipv4_route, ipv4_defaults, ipv6_source) = route_identity();
-    // DNS is used only as a reachability bit. Its load-balanced answer set is
     // intentionally excluded so ordinary CDN rotation cannot trigger recovery.
     let dns_reachable = tokio::time::timeout(
         std::time::Duration::from_secs(3),
@@ -124,9 +123,6 @@ pub async fn network_fingerprint() -> Option<String> {
     }
 }
 
-/// Backoff for the desktop network watchdog: 30s right after a change, then
-/// 60/120/240s, capped at a 5-minute heartbeat on a stable network. Idle
-/// sessions therefore stop querying the route table at the old 30s rate.
 pub fn next_watch_delay(stable_ticks: u32) -> std::time::Duration {
     const BASE_SECS: u64 = 30;
     const MAX_SECS: u64 = 300;
@@ -134,8 +130,6 @@ pub fn next_watch_delay(stable_ticks: u32) -> std::time::Duration {
     std::time::Duration::from_secs(BASE_SECS.saturating_mul(factor).min(MAX_SECS))
 }
 
-/// A sleep that overshot its request by more than a minute means the machine
-/// was suspended (wall clock jumped), not that the loop was busy.
 pub fn is_suspend_gap(elapsed: std::time::Duration, requested: std::time::Duration) -> bool {
     elapsed > requested + std::time::Duration::from_secs(60)
 }

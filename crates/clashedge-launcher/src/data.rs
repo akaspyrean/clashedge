@@ -120,9 +120,7 @@ fn sync_baseline_file(
     Ok(())
 }
 
-/// Seeds missing files and upgrades untouched baseline files. Errors are
 /// returned to the caller: the launcher must not abort startup because a
-/// read-only data directory could not be refreshed.
 pub(crate) fn sync_default_data(default_dir: &Path, data_dir: &Path) -> Result<()> {
     if !default_dir.is_dir() {
         return Ok(());

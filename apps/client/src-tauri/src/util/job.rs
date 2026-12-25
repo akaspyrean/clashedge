@@ -1,18 +1,4 @@
-// src-tauri/src/util/job.rs
-//! Windows Job Object ownership for the managed Mihomo core.
-//!
-//! One job is created for the whole application lifetime and every core
-//! process is assigned to it. With `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` the
-//! core is terminated by the OS when ClashEdge exits for any reason
 //! (including a crash where no exit handler runs), so a killed app can never
-//! leave an orphaned proxy behind.
-//!
-//! The job handle is created with default (non-inheritable) security
-//! attributes and is kept in this process only: no child can inherit it and
-//! keep the job alive. No memory/CPU limit is set on the job.
-//!
-//! Assignment is best effort: environments that forbid nested jobs still keep
-//! the handle-based lifecycle (`core-session.json` + verified PID cleanup).
 
 use std::io;
 
@@ -71,8 +57,6 @@ fn core_job() -> Option<&'static OwnedHandle> {
         .as_ref()
 }
 
-/// Create the application's core job ahead of a spawn so the child can be
-/// assigned immediately after creation. No-op on non-Windows platforms.
 pub fn prepare_core_job() {
     #[cfg(windows)]
     {
@@ -80,11 +64,7 @@ pub fn prepare_core_job() {
     }
 }
 
-/// Bind a freshly spawned core process to the application's core job.
-///
-/// Returns `Ok(())` when the OS refuses the assignment: the job is an
 /// abnormal-exit guarantee, not the only ownership mechanism, and refusing to
-/// start the proxy because a sandbox forbids nested jobs would be worse.
 #[cfg(windows)]
 pub fn assign_child_to_job(child: &mut Child) -> io::Result<()> {
     let Some(job) = core_job() else {

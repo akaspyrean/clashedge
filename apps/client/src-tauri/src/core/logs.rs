@@ -1,10 +1,4 @@
-// src-tauri/src/core/logs.rs
-//! 日志流：从 mihomo 外部控制器 `/logs`（SSE）拉取日志并转发给前端。
-//!
-//! `/logs` 是长连接（text/event-stream）：普通 GET 会一直挂起直到超时，
 //! 不能像其它 REST 端点一样一次读完（这就是"日志需通过外部控制器接口获取，
-//! 尚未接入"占位的原因）。这里由后端维持连接、逐行解析，把每条日志以
-//! `log-line` 事件推给前端；控制器密钥只存在于后端，前端不接触。
 
 use std::time::Duration;
 

@@ -38,7 +38,6 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
         .ok()
 }
 
-/// 取得"每行一个链接"的明文：本身就是链接列表则原样返回，否则尝试整体 Base64 解码。
 fn plain_body(text: &str) -> Option<String> {
     let t = text.trim().trim_start_matches('\u{feff}');
     if t.lines().any(is_share_line) {
@@ -113,8 +112,6 @@ pub fn parse(text: &str) -> UriListResult {
         return UriListResult { proxies, warnings };
     };
     let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
-    // 每个基础名下一次尝试的序号：重名编号不再从 2 重头扫（否则 n 个同名节点是 O(n²)，
-    // 实测 2 万行同名 ≈ 60 s，恶意订阅可借此长时间占满一个 CPU）。
     let mut next_suffix: std::collections::HashMap<String, usize> =
         std::collections::HashMap::new();
     for (idx, raw) in body.lines().enumerate() {

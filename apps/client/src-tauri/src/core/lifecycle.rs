@@ -15,8 +15,6 @@ use crate::util::error::{Error, Result};
 
 const MIXED_PORT_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// Shared by the first start and the supervisor's auto-restart: poll the
-/// controller until it answers, failing fast if the child exits meanwhile.
 pub(super) async fn wait_controller_ready(
     child: &Mutex<Option<Child>>,
     api_client: &PipeHttpClient,
@@ -81,7 +79,6 @@ async fn live_mixed_port(
         .and_then(|p| u16::try_from(p).ok()))
 }
 
-/// Shared by the first start and the supervisor's auto-restart: the live
 /// mixed-port must be the configured one and actually accept TCP.
 pub(super) async fn wait_mixed_port_ready(
     api_client: &PipeHttpClient,
@@ -120,9 +117,7 @@ impl CoreManager {
         spawn::write_runtime_config(&self.data_dir, config).map(|(_, hash, _)| hash)
     }
 
-    /// 进入可解释的 Error 状态并推送 `core-status-changed`。
     /// 所有启动/停止失败路径都必须以本方法收尾，保证 UI 绝不呈现
-    /// 假运行 / 假停止 / 永久 Starting。
     fn transition_to_error_and_emit(&self, err: Error) -> Error {
         let text = err.to_string();
         error!("Core entered error state: {}", text);
@@ -137,9 +132,7 @@ impl CoreManager {
         err
     }
 
-    /// 轮询 try_wait 直到子进程确认退出或超时。try_wait 可重复调用
-    /// （wait() 在超时取消后不能可靠二次调用），用于 stop_locked /
-    /// 自动重启失败清理后确认进程确实消失（停止假成功防护）。
+    /// 超时取消后 wait() 不能可靠二次调用。
     async fn confirm_child_exit(&self, child: &mut Child, timeout: Duration) -> bool {
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
@@ -182,8 +175,6 @@ impl CoreManager {
         let mihomo_path = self.mihomo_path.clone();
         let data_dir = self.data_dir.clone();
 
-        // 初始化阶段已判定内核缺失：直接给出可操作提示（便携模式提示检查
-        // App/clash-edge-core.exe；安装版提示 sidecar 打包），而不是裸路径。
         // 所有启动失败路径都必须进入可解释的 Error 并推送 core-status-changed
         // （不得永久停在 Starting / 假运行 / 假停止）。
         if let Some(hint) = self.init_error.clone() {
@@ -227,7 +218,6 @@ impl CoreManager {
             }
         }
 
-        // 3. 用当前配置（含激活 Profile）生成运行时配置。
         //    写盘失败（磁盘只读/空间不足等）绝不能停留在 Starting。
         spawn::ensure_rule_files(&data_dir);
         spawn::ensure_geodata(&data_dir);
@@ -327,11 +317,7 @@ impl CoreManager {
     }
 
     /// stop 实现体（调用方必须已持有 lifecycle 锁，见 start_locked 注释）。
-    ///
     /// 停止假成功防护：必须确认进程确实退出才能返回 Ok。`child.kill()` 的
-    /// 错误逐一检查；仍未退出时按"持句柄 + 映像路径校验"的 `terminate_owned`
-    /// 兜底（不再依赖 taskkill）。杀不掉时**不**置 Stopped，
-    /// 而是保留可追踪的 PID 在 `core_pid_cache`（供退出清理继续追踪）并进入
     /// Error + 推送 core-status-changed。绝不按进程名杀进程。
     async fn stop_locked(&self) -> Result<()> {
         self.generation
@@ -344,7 +330,6 @@ impl CoreManager {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .take();
         let Some(mut child) = child else {
-            // 无子进程：除非已处于 Error，否则回到 Stopped 并清空缓存。
             let is_error = matches!(
                 *self
                     .status
@@ -451,7 +436,6 @@ impl CoreManager {
 
     pub async fn restart(&self) -> Result<()> {
         let _lifecycle_guard = self.lifecycle.lock().await;
-        // tokio Mutex 不可重入：self.stop().await? / self.start().await 会再次
         // lock 同一把锁 → 永久死锁。必须走 *_locked 内部实现体，串行语义不变。
         self.restart_locked().await
     }
@@ -462,14 +446,7 @@ impl CoreManager {
         self.start_locked().await
     }
 
-    /// 热重载后的真实运行状态校验。PUT /configs 返回 200 不代表新配置
     /// 真正生效（mihomo 可能静默跳过非法字段/监听失败），必须核对：
-    /// 1. `/version` 可达（控制器活着）；
-    /// 2. GET /configs 的 mixed-port 与期望一致（关键字段已应用）；
-    /// 3. configured mixed-port 实际 TCP 可连接；
-    /// 4. dns.enable=true 时对应 listen 端口可连接。
-    ///
-    /// 任何一项失败都返回 Err，由调用方回滚或回退重启。
     pub async fn verify_runtime_applied(&self) -> Result<()> {
         let url = self.controller.api_url(&["version"], None)?;
         let resp = self
@@ -519,10 +496,7 @@ impl CoreManager {
         self.write_runtime_config(&config).map(|_| ())
     }
 
-    /// 重载配置：重新生成 runtime-config.yaml；若与当前已应用的运行时配置
-    /// 内容完全一致（例如只改了语言等应用级字段）则跳过热重载；
     /// 运行中用 REST 热重载，热重载后必须通过健康检查；
-    /// REST 失败、校验失败或未运行时回退整进程重启。
     pub async fn reload_config(&self) -> Result<()> {
         self.reload_impl(false).await
     }

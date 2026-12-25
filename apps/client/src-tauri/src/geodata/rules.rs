@@ -269,18 +269,14 @@ fn validate_sha(sha: &str) -> Result<()> {
     }
 }
 
-/// Release assets are flat: the last path segment is the asset name.
 fn asset_name(rel: &str) -> &str {
     rel.rsplit('/').next().unwrap_or(rel)
 }
 
-/// Full download URL for one manifest path (tag-pinned release, flat asset).
 fn asset_url(tag: &str, rel: &str) -> String {
     format!("{}{}/{}", ASSET_URL_PREFIX, tag, asset_name(rel))
 }
 
-/// Reject two manifest paths that would download the same release asset:
-/// they would silently overwrite each other on disk.
 fn validate_asset_names(files: &HashMap<String, FileMeta>) -> Result<()> {
     let mut by_name: HashMap<&str, &str> = HashMap::new();
     for rel in files.keys() {
@@ -295,8 +291,6 @@ fn validate_asset_names(files: &HashMap<String, FileMeta>) -> Result<()> {
     Ok(())
 }
 
-/// 校验 rule_sets 元数据（契约 §2/§3）：行为类型合法、mrs_supported 一致性、
-/// 只有 domain/ipcidr 才可声明 mrs。
 fn validate_rule_sets(rule_sets: &HashMap<String, RuleSetMeta>) -> Result<()> {
     if rule_sets.is_empty() {
         return Err(Error::Other(
@@ -364,7 +358,6 @@ fn validate_manifest(m: &RulesManifest) -> Result<RuleVersion> {
     }
     // Asset names are flat, so two different paths must never map to one name.
     validate_asset_names(&m.files)?;
-    // HashMap 键天然唯一；逐项校验路径白名单 / sha256 / 大小上限。
     for (rel, meta) in &m.files {
         validate_target_path(rel)?;
         validate_sha(&meta.sha256)?;
@@ -425,21 +418,11 @@ fn versioned_asset_path(data_dir: &Path, version: &RuleVersion, rel: &str) -> Pa
     versioned_dir_for(data_dir, version).join(rel)
 }
 
-// ---------------------------------------------------------------------------
-// 根据 mrs_supported 决定首选资产路径
-// ---------------------------------------------------------------------------
-
-/// 为单个 rule_set 选出首选资产的 (相对路径, 元数据)：
-/// - mrs_supported=true 且行为支持 mrs：优先 `rules/<name>.mrs`，其次 `rules/<name>.yaml`，再次 `.list`。
-/// - 否则：优先 `rules/<name>.yaml`，其次 `.list`。
-///
 fn rel_to_filename(rel: &str) -> String {
     rel.replace('/', "__")
 }
 
-/// Runtime rule providers only load YAML masters and MRS files. A set's
 /// `.list` source is unused whenever the same set ships a YAML master or an
-/// MRS file, so skip downloading it; a set that only has `.list` is kept.
 fn runtime_rule_file_wanted(manifest: &RulesManifest, rel: &str) -> bool {
     if !rel.ends_with(".list") {
         return true;
@@ -623,13 +606,7 @@ pub fn switch_to_version(
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// 内容结构校验
-// ---------------------------------------------------------------------------
-
-/// 内容结构校验：yaml 要求非空 payload；.list 文本要求非空且非 HTML；
-/// .mrs 是 Mihomo 专有二进制格式，仅做非空 + 最小魔数校验（精确校验由 CI 中
-/// 固定版本 mihomo 二进制完成）；geodata 复用现有校验。
+/// geodata 复用现有校验。
 pub fn validate_content(rel: &str, path: &Path) -> Result<()> {
     const MIN_MRS_BYTES: u64 = 8;
     const MIN_LIST_BYTES: u64 = 4;
@@ -947,7 +924,6 @@ mod tests {
         let m: RulesManifest = serde_json::from_str(raw).unwrap();
         assert_eq!(m.files.len(), 2);
         assert!(m.files.contains_key("rules/direct.mrs"));
-        // sha256 "00"/"01" 长度不足 64 → 校验失败（预期）。
         assert!(validate_manifest(&m).is_err());
     }
 
@@ -1033,7 +1009,6 @@ mod tests {
         let error = validate_manifest(&manifest).unwrap_err().to_string();
         assert!(error.contains("同一资产名"), "{}", error);
 
-        // Control: a unique asset name passes the same manifest.
         manifest.files.remove("geodata/GeoIP.dat");
         assert!(validate_manifest(&manifest).is_ok());
     }

@@ -1,15 +1,3 @@
-// src-tauri/src/core/rule_sets.rs
-//! Rule-provider planning for the managed core.
-//!
-//! The signed external rule release ships Mihomo MRS files for the built-in
-//! domain rule sets. MRS loads far faster and uses much less memory than the
-//! classical YAML list. A domain MRS file can only carry domain patterns,
-//! while the YAML master of the same set may also contain IP-CIDR lines, so
-//! those lines are split out into a small classical companion provider and
-//! placed right after the primary provider with the same target. Every rule
-//! keeps its match result and priority.
-//!
-//! If an MRS file or its YAML master is missing or unreadable, the set falls
 //! back to the default classical YAML provider (fail-open, never drop rules).
 
 use std::collections::BTreeMap;
@@ -21,14 +9,11 @@ use tracing::{debug, warn};
 
 use crate::util::error::{Error, Result};
 
-/// Companion file content when the YAML master has no extra (non-domain) rules.
 /// Keeping a sentinel lets later runs trust the cache without re-parsing a
-/// multi-megabyte YAML file on every runtime-config rebuild.
 const EMPTY_COMPANION: &[u8] = b"payload: []\n";
 
 pub struct ResolvedRuleProviders {
     pub overrides: BTreeMap<String, RuleSetProvider>,
-    /// True when every MRS-capable built-in rule set resolved to MRS.
     pub all_mrs: bool,
 }
 
@@ -74,8 +59,6 @@ pub fn resolve(data_dir: &Path) -> ResolvedRuleProviders {
     ResolvedRuleProviders { overrides, all_mrs }
 }
 
-/// Returns whether the companion has no extra rules, regenerating it from the
-/// YAML master when it is missing or older than either input file.
 fn companion_empty(yaml: &Path, mrs: &Path, companion: &Path) -> Result<bool> {
     if let Some(empty) = fresh_companion(yaml, mrs, companion) {
         return Ok(empty);
@@ -122,8 +105,6 @@ fn fresh_companion(yaml: &Path, mrs: &Path, companion: &Path) -> Option<bool> {
     }
 }
 
-/// Split a classical YAML rule master into the rules a domain MRS file covers
-/// (`DOMAIN` / `DOMAIN-SUFFIX`, or bare domain patterns) and the rules that
 /// must stay in the classical companion (IP-CIDR and any other rule type).
 fn parse_extra_rules(yaml_text: &str) -> Result<Vec<String>> {
     let document: serde_norway::Value = serde_norway::from_str(yaml_text)

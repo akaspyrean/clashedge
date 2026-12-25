@@ -20,9 +20,7 @@ pub async fn get_config(state: State<'_, crate::AppState>) -> Result<serde_json:
     Ok(value)
 }
 
-/// 降级模式用户可见提示：config.yaml 损坏且迁移失败时，应用以默认配置
 /// 降级运行，UI 必须明确告知（原文件已备份到何处、保存将覆盖原文件）。
-/// 返回 { degraded, backup_file, message }；正常时 degraded=false。
 #[command]
 pub async fn get_config_degraded(state: State<'_, crate::AppState>) -> Result<serde_json::Value> {
     let (degraded, backup) = {
@@ -90,16 +88,8 @@ pub async fn update_config(
     crate::core::runtime::refresh_tray(&app).await
 }
 
-/// 字段级更新：前端只提交发生变化的顶层键（kebab-case），
-/// 后端浅合并到当前配置后再走与 update_config 完全相同的校验 + 事务。
-/// 消除整包回传的读-改-写竞态——用户停留在设置页期间托盘/其他入口
-/// 改过的字段不会再被旧快照覆盖。
-///
 /// 并发正确性：读取+合并必须发生在持锁之后——若在加锁前读取
-/// 并合并当前配置，另一个事务可能在"读取后、加锁前"完成提交，随后被本事务
-/// 的旧快照整包覆盖。现在读取+合并移入 `AppController::update_config_fields`，
 /// 在持有事务锁之后重新读取最新配置再合并，保证不同字段的并发更新
-/// 互不覆盖。
 #[command]
 pub async fn update_config_fields(
     app: AppHandle,
@@ -130,7 +120,6 @@ pub async fn reset_config(app: AppHandle, state: State<'_, crate::AppState>) -> 
 #[command]
 pub async fn pick_import_file(app: AppHandle) -> Result<Option<String>> {
     // blocking_pick_file 会阻塞当前线程，不能在 async 上下文/主线程调用，
-    // 放到独立的阻塞线程池线程执行。
     let picked = tokio::task::spawn_blocking(move || {
         use tauri_plugin_dialog::DialogExt;
         app.dialog()
@@ -256,9 +245,7 @@ mod tests {
     use crate::config::persistence::ConfigManager;
 
     /// 字段级更新必须在持有配置事务锁后重读最新配置再合并。
-    /// 这里用 tokio Mutex 模拟 AppController 内部事务锁的串行语义，两个并发字段
     /// 更新（分别改顶层 `mixed-port` 与 `locale`）在串行事务下必须互不覆盖。
-    /// 若"锁外读快照、锁内整包提交"，后完成的事务会用旧快照覆盖先完成的字段。
     #[tokio::test]
     async fn concurrent_field_updates_preserve_each_other() {
         use std::sync::atomic::{AtomicU32, Ordering};

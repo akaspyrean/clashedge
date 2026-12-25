@@ -24,9 +24,6 @@ pub(super) fn redact_url(url: &str) -> String {
     crate::util::fetch::redact_url_for_log(url)
 }
 
-/// 两个订阅地址是否指向同一资源。
-///
-/// 使用完整 URL 语义比较：scheme/host 大小写与默认端口由解析器归一化，
 /// fragment 不参与请求因此忽略。但 path、query 与 userinfo 必须完全一致——
 /// 认证参数或 token 不同的订阅绝不合并。任一方无法解析时保守判定为不同。
 pub(super) fn same_subscription_url(a: &str, b: &str) -> bool {
@@ -182,17 +179,7 @@ fn is_token_like(seg: &str) -> bool {
         && seg.chars().any(|c| c.is_ascii_digit())
 }
 
-// P1 审计修复：流式大小限制 + 事务式替换
-//
-/// 流式下载订阅内容到临时文件（带 10MB 上限）。
-/// - 响应头 Content-Length 超限：立即拒绝（不读 body）；
-/// - 否则 `chunk()` 循环累计写入临时文件，累计超限即中止、删除临时文件并报错，
 ///   避免 `resp.text().await` 把恶意超大响应先整个读进内存。
-/// - `header` 先行写入临时文件（订阅地址注释头，供「更新」命令读回 URL）；
-///   其字节数计入总量上限。
-///
-/// 失败（含下载中途的读写错误）时一律删除临时文件，不留 `.tmp.*` 残留。
-/// 成功返回响应头里的（已净化）`Subscription-Userinfo`。
 pub(super) struct DownloadOutcome {
     pub(super) not_modified: bool,
     pub(super) userinfo: Option<String>,
@@ -406,7 +393,6 @@ pub async fn refresh_subscription(app: &AppHandle, name: &str) -> Result<()> {
     );
     let mut updated_header = build_header(
         parsed.as_str(),
-        // 新响应携带 userinfo 则用新值，否则沿用旧值（防 CDN 剥离导致流量条消失）
         downloaded.userinfo.as_deref().or(old_userinfo.as_deref()),
         custom_ua.as_deref(),
     );
@@ -437,18 +423,10 @@ pub async fn refresh_subscription(app: &AppHandle, name: &str) -> Result<()> {
     Ok(())
 }
 
-// 订阅自动刷新（节点数据）
-//
-/// 订阅静默刷新的过期阈值：mtime 距今超过 6h（自动更新间隔）才刷新。
 /// 仅作用于启动后的首轮刷新——避免频繁重启应用时重复拉取；此后由
-/// `main.rs` 的周期任务每 6h 全量刷新（`refresh_all_subscriptions`）。
 const SUBSCRIPTION_REFRESH_AGE: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
 
-/// 纯函数：从候选列表筛选需要静默刷新的 profile 名单（可测的阈值逻辑）。
-///
-/// - 不含 `# subscribe-url:` 头（非订阅）→ 跳过；
 /// - mtime 未知 → 跳过（调用方负责对读取失败的场景 warn，避免误刷）；
-/// - mtime 距 `now` 超过 `SUBSCRIPTION_REFRESH_AGE` → 刷新。
 fn select_stale_subscriptions(
     candidates: Vec<(String, bool, Option<std::time::SystemTime>)>,
     now: std::time::SystemTime,
@@ -465,12 +443,6 @@ fn select_stale_subscriptions(
         .collect()
 }
 
-/// 立即刷新**全部**带订阅地址的 Profile（忽略 mtime / 过期阈值）。
-///
-/// 用于两条路径：周期性自动更新（main.rs 每 6h 触发，即"自动更新间隔 6 小时"）
-/// 与「节点池整体不可用（全超时 / 全异常慢）→ 立即拉取最新订阅」的自愈路径。
-/// 最多 [`MAX_CONCURRENT_REFRESH`] 个并发（信号量在 spawn 前获取，形成真实背压），
-/// 单个失败仅记 warn 不中断其余。返回成功刷新的数量。
 pub async fn refresh_all_subscriptions(app: &AppHandle) -> usize {
     let profiles_dir = match get_profiles_dir(app) {
         Ok(dir) => dir,
@@ -520,9 +492,6 @@ pub async fn refresh_all_subscriptions(app: &AppHandle) -> usize {
     let data_dir = crate::util::paths::get_app_data_dir(app).ok();
     let ok_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     const MAX_CONCURRENT_REFRESH: usize = 3;
-    // A semaphore acquired BEFORE spawning bounds the number of in-flight
-    // fetches. The previous code spawned every task and only awaited them in
-    // chunks of three - all subscriptions still hit their servers at once.
     let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_REFRESH));
     let mut handles = Vec::with_capacity(names.len());
     for name in names {
@@ -884,10 +853,6 @@ mod tests {
         );
     }
 
-    // ---- 订阅自动刷新（节点数据）----
-
-    /// 阈值逻辑：仅「含订阅头 + mtime 超过 6h（SUBSCRIPTION_REFRESH_AGE）」入选；
-    /// 本地配置与 mtime 未知跳过
     #[test]
     fn select_stale_filters_by_url_and_age() {
         let now = std::time::SystemTime::now();
@@ -903,7 +868,6 @@ mod tests {
         assert_eq!(out, vec!["stale-sub".to_string()]);
     }
 
-    /// 边界：恰好到达阈值（等于阈值）不刷新，超过 1 秒才刷新；未来 mtime 不刷新
     #[test]
     fn select_stale_boundary_at_threshold() {
         let now = std::time::SystemTime::now();

@@ -1,16 +1,3 @@
-// src-tauri/src/core/spawn.rs
-//! mihomo 进程的"准备 + 启动"共用实现（审计 A1 / B4 / B5）。
-//!
-//! 首次启动（`lifecycle::start_locked`）与崩溃自动重启（`supervisor` watcher）
-//! 以前各自手写了一份"读 profile → 写 runtime → 建日志 → spawn"，两处行为已漂移
-//! （自动重启不轮换日志、不检测端口冲突、`File::create` 截断了崩溃现场日志）。
-//! 现在统一走本模块：
-//! - [`write_runtime_config`]：生成并原子写入 runtime-config.yaml，返回内容哈希；
-//! - [`spawn_mihomo`]：日志**追加**写入（启动时按大小轮转）+ `CREATE_NO_WINDOW` +
-//!   落盘 `core-session.json`（pid + 映像路径），供下次启动回收孤儿进程；
-//! - [`preflight`]：spawn 前预检 mixed-port / DNS / TCP controller 端口，必要时回收
-//!   本应用遗留的孤儿 mihomo，并给出"谁占用了端口"的可操作错误。
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -27,27 +14,11 @@ use crate::util::job::{assign_child_to_job, prepare_core_job};
 use crate::util::paths::sanitize_profile_name;
 use crate::util::process::{owns_pid, port_owner, terminate_owned};
 
-/// 单个 mihomo 日志文件的轮转阈值
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
-/// Go GC target for the managed desktop core: grow the heap by 50 % over the
-/// live heap instead of the default 100 %. Scales with the live set, so no
-/// subscription size can push the GC goal below it.
-///
-/// Measured with mihomo v1.19.33 and the real built-in rule chain: with the
-/// classical YAML providers (live heap ~46 MB) the high-water goal drops from
 /// ~112 MB to ~87 MB. Never applied to the mobile embedded core, which shares
-/// the app process.
 const CORE_GOGC: &str = "50";
 
-/// Soft Go memory limit used only while every MRS-capable built-in rule set is
-/// served from MRS (live heap ~29 MB instead of ~46 MB).
-///
-/// `GOMEMLIMIT` is a soft GC goal, not a hard allocation cap. With MRS active,
-/// 48 MiB keeps the core near 61 MB working set / 93 MB private bytes with
-/// ~0.4-0.6 s startup CPU (vs ~95-130 MB working set and ~0.3-2.5 s CPU
-/// without it or before MRS). It is deliberately NOT set for classical YAML
-/// rules: a 64 MiB limit there thrashes (20 s CPU vs 3 s) because the live
 /// heap alone is 46 MB. Never applied to the mobile embedded core.
 const CORE_GOMEMLIMIT_MRS: &str = "48MiB";
 
@@ -75,7 +46,6 @@ pub fn read_profile(data_dir: &Path, name: &str) -> Option<String> {
 pub struct RuntimeConfigPlan {
     pub yaml: String,
     pub hash: String,
-    /// Every MRS-capable built-in rule set resolves to an MRS provider.
     pub all_mrs: bool,
 }
 
@@ -136,8 +106,6 @@ pub fn runtime_config_plan(data_dir: &Path, config: &Config) -> Result<RuntimeCo
                 for warning in &shared.warnings {
                     debug!("Subscription '{}': {}", name, warning);
                 }
-                // Identical subscription bodies share one Arc; only a body
-                // used twice needs a copy, a single source moves its nodes.
                 let proxies = std::sync::Arc::try_unwrap(shared)
                     .map(|normalized| normalized.proxies)
                     .unwrap_or_else(|shared| shared.proxies.clone());
@@ -165,8 +133,6 @@ pub fn runtime_config_plan(data_dir: &Path, config: &Config) -> Result<RuntimeCo
     };
     // A host whose network has no IPv6 route cannot use IPv6 nameservers or
     // AAAA answers (routers often advertise IPv6 RA without working upstream).
-    // Adapt the runtime copy only: the persisted user settings are untouched.
-    // IPv6-capable hosts (the common case) reuse the config without cloning it.
     let adapted_config = if crate::util::route_watch::ipv6_available() {
         None
     } else {
@@ -182,7 +148,6 @@ pub fn runtime_config_plan(data_dir: &Path, config: &Config) -> Result<RuntimeCo
         }
     };
     let effective_config = adapted_config.as_ref().unwrap_or(config);
-    // Windows uses a named pipe for the controller; other platforms use the
     // loopback TCP `external-controller` from AppConfig and must not carry one.
     #[cfg(windows)]
     let pipe = controller_pipe_name(&effective_config.proxy.secret);
@@ -227,12 +192,6 @@ pub fn write_runtime_config(data_dir: &Path, config: &Config) -> Result<(PathBuf
     Ok((path, plan.hash, plan.all_mrs))
 }
 
-// ---------------------------------------------------------------------------
-// 内置规则集文件兜底
-// ---------------------------------------------------------------------------
-
-/// 内置 rule-provider 是本地 `type: file`：文件缺失会让 mihomo 拒绝启动。
-/// 启动前补齐缺失的内置规则文件——优先从随包的 `App/DefaultData/rules` 复制，
 /// 否则写入一个只含占位规则的最小文件（保证内核能起来，签名更新器稍后补全）。
 pub fn ensure_rule_files(data_dir: &Path) {
     let rules_dir = data_dir.join("rules");
@@ -417,11 +376,6 @@ pub fn reclaim_orphan(data_dir: &Path, mihomo_path: &Path) -> Result<bool> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 日志
-// ---------------------------------------------------------------------------
-
-/// 超过阈值则轮转为 `.old.log`（只保留一份上一会话）。
 fn rotate_if_large(path: &Path) {
     if let Ok(meta) = std::fs::metadata(path) {
         if meta.len() > MAX_LOG_BYTES {
@@ -499,7 +453,6 @@ pub fn spawn_mihomo(
     let mut cmd = Command::new(mihomo_path);
     cmd.arg("-d").arg(data_dir).arg("-f").arg(runtime_config);
     cmd.current_dir(data_dir);
-    // Child-only environment: the user's global environment is untouched.
     cmd.env("GOGC", CORE_GOGC);
     if mrs_full {
         cmd.env("GOMEMLIMIT", CORE_GOMEMLIMIT_MRS);
@@ -512,15 +465,10 @@ pub fn spawn_mihomo(
     }
     #[cfg(unix)]
     {
-        // Own process group: signals (and cleanup) can target the core and
-        // anything it might have started without touching the app itself.
         cmd.process_group(0);
         #[cfg(target_os = "linux")]
         {
-            // The kernel kills the core when ClashEdge dies without running
-            // exit handlers (crash, SIGKILL). Event driven, no watchdog.
             // If the parent died between fork and prctl, the signal never
-            // fires, so verify the parent PID right after arming it.
             let parent_pid = std::process::id() as libc::pid_t;
             unsafe {
                 cmd.pre_exec(move || {
@@ -535,12 +483,8 @@ pub fn spawn_mihomo(
             }
         }
     }
-    // Create the job before the process exists so assignment happens as early
-    // as possible (a sandbox refusing the job still falls back gracefully).
     prepare_core_job();
     let mut child = cmd.spawn().map_err(Error::from)?;
-    // Bind to the job before anything else: from here on an app crash kills
-    // the core without relying on the next launch's orphan reclaim.
     assign_child_to_job(&mut child)?;
     if let Some(pid) = child.id() {
         record_session(data_dir, pid, mihomo_path);
@@ -551,8 +495,6 @@ pub fn spawn_mihomo(
     })
 }
 
-/// Run the short-lived `mihomo -v` probe under the same ownership as the
-/// managed core (Windows Job Object, Unix process group) so even transient
 /// Mihomo processes belong to ClashEdge and cannot outlive it.
 pub async fn probe_mihomo_version(mihomo_path: &Path) -> Result<std::process::Output> {
     let mut cmd = Command::new(mihomo_path);
@@ -657,10 +599,8 @@ fn ensure_bindable(
     )))
 }
 
-/// spawn 前预检（同步，调用方应放在 `spawn_blocking` 中）：
 /// - mixed-port：必须可绑定，否则报错；
 /// - DNS listen（启用时）：必须可绑定，否则报错；
-/// - TCP controller 端口供 `/logs` 流使用：被占用时自动改选空闲端口。
 pub fn preflight(mihomo_path: &Path, cfg: &Config) -> Result<Preflight> {
     let mut out = Preflight::default();
 
@@ -777,8 +717,6 @@ mod tests {
         assert_eq!(rules[pos + 1], "RULE-SET,direct-extra,DIRECT");
         assert!(rules.contains(&"RULE-SET,proxy-extra,扶梯出行"));
 
-        // Removing one MRS file drops complete coverage and keeps that set on
-        // the classical YAML provider without an extra provider.
         std::fs::remove_file(d.join("rules").join("proxy.mrs")).unwrap();
         let plan = runtime_config_plan(&d, &Config::default()).unwrap();
         assert!(!plan.all_mrs);
@@ -827,7 +765,6 @@ mod tests {
             .get("proxies")
             .and_then(|value| value.as_sequence())
             .expect("proxies section");
-        // Both profiles contribute the same node; the pool keeps it once.
         assert_eq!(proxies.len(), 1);
         assert_eq!(
             proxies[0].get("name").and_then(|name| name.as_str()),
@@ -869,8 +806,6 @@ mod tests {
             .get("proxies")
             .and_then(|value| value.as_sequence())
             .expect("proxies section");
-        // Same connection parameters -> one node; the 90%-remaining source
-        // owns the display name instead of the exhausted one.
         assert_eq!(proxies.len(), 1);
         assert_eq!(
             proxies[0].get("name").and_then(|name| name.as_str()),
@@ -1002,7 +937,6 @@ mod tests {
         let content = std::fs::read_to_string(&p).unwrap();
         assert!(content.contains("old bind failure"), "history preserved");
         assert!(offset > 0);
-        // 偏移之后没有历史内容
         let tail = &content.as_bytes()[offset as usize..];
         assert!(tail.is_empty());
         let _ = std::fs::remove_dir_all(&d);
@@ -1022,7 +956,6 @@ mod tests {
                 .len(),
             2048
         );
-        // 未超限不动
         std::fs::write(&p, b"small").unwrap();
         trim_running_logs(&d, 1024);
         assert_eq!(std::fs::metadata(&p).unwrap().len(), 5);
@@ -1053,7 +986,6 @@ mod tests {
         let r = reclaim_orphan(&d, Path::new(r"C:\fake\clash-edge-core.exe")).unwrap();
         assert!(!r);
         assert!(!session_path(&d).exists(), "stale record is cleared");
-        // 损坏记录 / 缺失记录均安全
         std::fs::write(session_path(&d), b"{not json").unwrap();
         assert!(!reclaim_orphan(&d, Path::new(r"C:\x.exe")).unwrap());
         assert!(!reclaim_orphan(&d, Path::new(r"C:\x.exe")).unwrap());

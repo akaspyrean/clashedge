@@ -1,18 +1,6 @@
-// src-tauri/src/util/fetch/doh.rs
-//! TUN + fake-ip 场景下的"真实地址"校验（SSRF 守卫的补强）。
-//!
-//! 开启 TUN 且 `dns.enhanced-mode: fake-ip` 时，本机系统解析会被 mihomo 劫持，任何
 //! 主机名都解析到 fake-ip 段。此时本地解析结果无法用于判断目标是否为内网，
-//! 如果直接放行，`nas.lan`、`router.asus.com` 这类解析到内网的名字就能经由订阅里的
-//! 重定向 / provider URL 被 mihomo 直连访问（盲 SSRF）。
-//!
-//! 这里改用 DoH 取**真实**记录：请求目标是 IP 字面量（无需再做 DNS），经 TUN 正常出站。
 //! 取不到答案一律 fail-closed——"无法确认目标是公网"不能当作"安全"。
 //! 结果只用于校验（mihomo 连接时仍会自行解析，TOCTOU 窗口比"完全不校验"小得多）。
-//!
-//! 优化点：
-//! - 端点内 A/AAAA 并行查询（tokio::join!），单端点超时 2s。
-//! - 进程内 TTL 缓存（60s，只缓存成功结果），用于 SSRF 校验路径（verify_real_addrs 的输入）。
 //! - 缓存值不得用于连接钉定（fake-ip 路径本来就返回空列表走 socks5h，不受影响）。
 
 use std::net::IpAddr;
@@ -242,7 +230,6 @@ mod tests {
         assert!(res.is_ok(), "query failed: {:?}", res.err());
         let addrs = res.unwrap();
         assert_eq!(addrs.len(), 2);
-        // 并行：应≈max(100,150)=150ms，给 100ms 余量
         assert!(
             elapsed < Duration::from_millis(300),
             "expected parallel (~150ms), got {:?}",
@@ -250,7 +237,6 @@ mod tests {
         );
     }
 
-    /// 缓存命中：第二次调用不发起网络请求（用 mock listener 计数验证）。
     #[tokio::test]
     async fn cache_hit_skips_network() {
         clear_cache();
@@ -260,7 +246,6 @@ mod tests {
         let hit_count_clone = hit_count.clone();
 
         let server = tokio::spawn(async move {
-            // 最多接 4 个连接（A + AAAA 首次 2 个；若缓存失效第二次调用再来 2 个）
             for _ in 0..4 {
                 let (mut sock, _) = listener.accept().await.unwrap();
                 let mut buf = [0u8; 1024];
@@ -283,9 +268,7 @@ mod tests {
         });
 
         let mock_endpoint = format!("http://{addr}/dns-query");
-        // 第一次查询（A + AAAA 并行 = 2 个连接）
         let _ = resolve_with_endpoints("cache.test", std::slice::from_ref(&mock_endpoint)).await;
-        // 立即第二次查询（应命中缓存，不再请求网络）
         let _ = resolve_with_endpoints("cache.test", std::slice::from_ref(&mock_endpoint)).await;
 
         server.abort();
@@ -296,7 +279,6 @@ mod tests {
         );
     }
 
-    /// 失败不缓存：首次失败后网络恢复，第二次应再次尝试网络（而非返回缓存的 Err）。
     #[tokio::test]
     async fn failure_not_cached() {
         clear_cache();
@@ -305,7 +287,6 @@ mod tests {
         let hit_count = std::sync::Arc::new(std::sync::Mutex::new(0usize));
         let hit_count_clone = hit_count.clone();
 
-        // 第一阶段：服务器返回 500
         let server1 = tokio::spawn(async move {
             let (mut sock, _) = listener.accept().await.unwrap();
             let mut buf = [0u8; 1024];
@@ -324,7 +305,6 @@ mod tests {
         let _ = resolve_with_endpoints("fail.test", &[mock_endpoint]).await;
         server1.await.unwrap();
 
-        // 第二阶段：服务器恢复正常
         let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr2 = listener2.local_addr().unwrap();
         let hit_count2 = std::sync::Arc::new(std::sync::Mutex::new(0usize));
@@ -363,7 +343,6 @@ mod tests {
         );
     }
 
-    /// A-only 成功路径：A 成功非空、AAAA 失败 → 返回 A 结果（不否决）。
     #[tokio::test]
     async fn a_only_success_path() {
         clear_cache();
@@ -411,13 +390,9 @@ mod tests {
         assert_eq!(addrs[0], "9.9.9.9".parse::<std::net::IpAddr>().unwrap());
     }
 
-    /// 两个端点都不可达时总耗时受超时约束（串行回退）。
-    /// 用本地“接受连接但不响应”的端点验证，不依赖外网，CI 上结果稳定。
     #[tokio::test]
     async fn both_endpoints_unreachable_timeout_bound() {
         clear_cache();
-        // 两个端点都接受连接但永不返回响应：注入 200ms 超时后，每个端点约
-        // 200ms 失败，串行回退两个端点 → 总耗时约 400ms。
         let listener1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr1 = listener1.local_addr().unwrap();
@@ -451,8 +426,6 @@ mod tests {
         server1.abort();
         server2.abort();
         assert!(res.is_err());
-        // 注入 200ms 超时：两个端点串行回退约 400ms。断言 2s 上限既吸收 CI
-        // 调度抖动，又能抓住“每端点重试多次 / 回退无界”的回归。
         assert!(
             elapsed < Duration::from_secs(2),
             "total timeout should be bounded, got {:?}",

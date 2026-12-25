@@ -1,22 +1,5 @@
-// src-tauri/src/util/update_status.rs
-//! 自动更新结果记录（供首页展示"何时更新、成功还是失败"）。
-//!
-//! 记录内容写到 `Data/auto-update-status.json`：
-//! - `attempt`：最后一次**尝试**的 unix 秒（无论成败）
-//! - `success`：最后一次**成功**的 unix 秒（从未成功为 0）
-//! - `ok`：最后一次尝试是否成功
-//! - `error`：失败原因（成功时为空串）
-//!
-//! 键名约定：
-//! - `geo`：GeoIP/GeoSite + 规则集更新
-//! - `subscription:<profile 名>`：单个订阅的自动刷新
-//!
-//! 设计约束：
 //! - **写失败不影响主流程**：自动更新失败本身不能因为"记录状态失败"而变成
-//!   更严重的错误；写盘失败只记 warn。
 //! - **不记录敏感信息**：错误文本在写入前做长度截断，避免把订阅 URL/token
-//!   写进状态文件。
-//! - **原子写**：与其它配置一致，走 `util::atomic::atomic_write`。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

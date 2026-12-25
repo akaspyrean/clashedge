@@ -24,7 +24,6 @@ sniff:
     ports: [443, 8443]
 "#;
 
-/// mihomo `profile` 段：选择状态持久化（P0-1）。
 pub const PROFILE_SECTION_YAML: &str = r#"
 store-selected: true
 store-fake-ip: true

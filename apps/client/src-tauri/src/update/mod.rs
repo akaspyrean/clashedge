@@ -439,8 +439,6 @@ where
     Ok(())
 }
 
-/// 命令行入口 `ClashEdge.exe --verify-signature <file> <sig>`：用**编译进本二进制的公钥**
-/// 验证任意文件的 minisign 签名。发布流水线签名后用刚构建出的客户端自己验一遍——
 /// 私钥与内置公钥不配对时，发布出去的所有客户端都会永远验签失败，必须在发布前拦住。
 pub fn cli_verify_signature() -> Option<i32> {
     let args: Vec<String> = std::env::args().collect();
@@ -508,8 +506,6 @@ mod tests {
 
     #[test]
     fn prerelease_updates_are_ordered_not_dropped() {
-        // 0.1.5-rc1 used to fail parsing, so is_newer returned false and the
-        // update was silently missed.
         assert!(Version::parse("0.1.5-rc1").is_some());
         assert!(is_newer("0.1.5-rc1", "0.1.4"));
         assert!(is_newer("0.1.6-beta.2", "0.1.6-beta.1"));
@@ -600,10 +596,8 @@ mod tests {
             .expect("legacy minisign signature must verify via fallback");
     }
 
-    /// 回归：CLASHEDGE_UPDATE_PUBKEY 可能以完整 minisign.pub 格式（含
     /// untrusted comment 行）注入。minisign-verify 0.3 的 from_base64 只吃纯
     /// base64，必须经 decode fallback 才能解析完整格式——这条路径正是
-    /// 0.2.5 -> 0.3.0 升级后 release publish 验签失败的根因。
     #[test]
     fn full_minisign_pub_format_pubkey_accepted() {
         let full = format!("untrusted comment: minisign public key\n{}\n", TEST_PUBKEY);
@@ -613,10 +607,7 @@ mod tests {
             .expect("legacy signature must also verify with full-format pubkey");
     }
 
-    /// 回归：CLASHEDGE_UPDATE_PUBKEY 的实际形态——整份 minisign.pub 文件被
-    /// base64 后存入 Secret（诊断工作流实测：152 字符单行 base64，解开为
     /// 114 字节双行文本）。必须解开外层 base64 取出公钥行才能验签，这正是
-    /// release publish「内置更新公钥非法：Invalid encoding」的根因。
     #[test]
     fn base64_wrapped_pubkey_file_accepted() {
         let file_text = format!("untrusted comment: minisign public key\n{}\n", TEST_PUBKEY);
@@ -652,8 +643,6 @@ mod tests {
         assert!(verify_manifest_signature(TEST_PUBKEY, TEST_MESSAGE, &forged).is_err());
     }
 
-    /// app 写出、launcher 读取的 `pending.json` 与发布端清单共享同一组
-    /// 测试向量；任何一侧改字段名都会在这里被发现。
     #[test]
     fn shared_update_fixtures_match_the_wire_format() {
         let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

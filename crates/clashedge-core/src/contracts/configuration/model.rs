@@ -1,19 +1,3 @@
-// contracts/src/configuration/model.rs — migrated from
-// apps/client/src-tauri/src/config/model.rs (T05).
-//
-// This is the REAL application configuration model moved verbatim: structs,
-// serde layout (kebab-case), defaults, built-in baselines and migration
-// helpers are unchanged. The Windows shell re-exports these types from
-// `crate::contracts::config::model`, so every existing path keeps compiling.
-//
-// Deliberately kept in the shell for now (T06.2 moves them into the
-// application layer): validate_external_controller, secret generation and
-// rotation checks — they need the shell error type / rand.
-//
-// NOTE on TypeScript: ApplicationConfig contains pass-through
-// serde_norway::Value fields (extra / rule_providers / proxy_groups), so the
-// config YAML schema is documented by the frontend `api/config.ts` interfaces.
-
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -76,10 +60,6 @@ pub fn default_locale() -> String {
     "zh-CN".to_string()
 }
 
-/// 分应用代理（Android `VpnService` 的 allowed/disallowed apps）。
-///
-/// 仅移动端 VPN 服务消费；桌面/iOS 忽略。`mode` 为空或未知一律视为关闭，
-/// 且没有有效包名时也视为关闭（空 allow 列表在 Android 上意味着"全部应用"，
 /// 与用户意图相反，必须显式归一）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -276,11 +256,6 @@ fn default_secret() -> String {
     default_secret_placeholder().to_string()
 }
 
-/// --- TunConfig ---
-///
-/// 面向普通 Windows 用户的默认值：TUN 默认关闭（enable=false），
-/// 用户开启后 stack=mixed（优先同机 Wintun/原生驱动，复杂场景回退用户态栈）、
-/// auto-route / auto-detect-interface 默认开启（开箱即用建立自动路由），
 /// 并内置 DNS 劫持（any:53 + tcp://any:53）保证 TUN 内核接管系统 DNS。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -288,15 +263,12 @@ pub struct TunConfig {
     #[serde(default)]
     pub enable: bool,
 
-    /// TUN 网卡类型：mihomo 只接受 mixed / system / gvisor。
-    /// 非法值由 `merge_rules`（core/config.rs）归一为 `mixed`。
     #[serde(default = "default_tun_stack")]
     pub stack: String,
 
     #[serde(default = "default_tun_auto_route")]
     pub auto_route: bool,
 
-    /// 自动检测网卡（auto-detect-interface；对普通用户免去手动指定网卡）
     #[serde(default = "default_tun_auto_detect_interface")]
     pub auto_detect_interface: bool,
 
@@ -309,10 +281,6 @@ pub struct TunConfig {
     #[serde(default = "default_tun_endpoint_independent_nat")]
     pub endpoint_independent_nat: bool,
 
-    /// TUN 内核接管 DNS 的劫持地址列表（mihomo `dns-hijack`）。
-    /// 默认 any:53 + tcp://any:53，接管本机所有 DNS 请求交给 mihomo DNS 处理，
-    /// 否则 TUN 模式下请求会绕过代理直连或产生 DNS 泄漏。
-    /// 正常用户无需编辑；老配置缺该字段时由 default 兜底。
     #[serde(default = "default_dns_hijack")]
     pub dns_hijack: Vec<String>,
 }
@@ -384,7 +352,6 @@ pub struct DnsConfig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub doh_endpoints: Vec<String>,
 
-    /// proxy-server-nameserver：解析代理节点服务器域名时使用的 DNS。
     /// 必须是明文 IP（非 DoH/DoT），mihomo 要求该字段仅接受明文 DNS。
     /// 避免节点域名解析走 DoH 导致循环依赖（DoH 域名自身需要先解析）。
     #[serde(default = "default_dns_proxy_server_nameserver")]
@@ -394,7 +361,6 @@ pub struct DnsConfig {
     pub disable_doh: bool,
 }
 
-/// 派生 Default 会让 dns 所有字段变成空值，写进 config.yaml 后 mihomo 报
 /// "NameServer cannot be empty" 等错误。手写 Default 对齐字段默认值。
 impl Default for DnsConfig {
     fn default() -> Self {
@@ -458,7 +424,6 @@ fn default_dns_nameserver() -> Vec<String> {
 fn default_dns_doh_endpoints() -> Vec<String> {
     Vec::new()
 }
-/// proxy-server-nameserver：解析代理节点服务器域名时使用的明文 DNS。
 /// mihomo 要求该字段必须是明文 IP（非 DoH/DoT），否则会报错拒绝启动。
 fn default_dns_proxy_server_nameserver() -> Vec<String> {
     vec!["223.5.5.5".to_string(), "119.29.29.29".to_string()]
@@ -473,10 +438,7 @@ pub struct AdvancedConfig {
     #[serde(default)]
     pub geosite_url: String,
 
-    /// mihomo `tcp-concurrent`（TCP 并发连接）：同时向全部解析出的 IP 发起连接、
-    /// 取最快者，可显著降低多出口 / 跨境高延迟链路的建连时间。默认 false
     /// 保持现网行为；开关变更直接写入运行时配置（B9：每个开关必须有
-    /// 变更→运行时可观察效果，见 build_runtime_config）。
     #[serde(default)]
     pub tcp_concurrent: bool,
 
@@ -486,8 +448,6 @@ pub struct AdvancedConfig {
 
 pub const BUILTIN_RULE_SETS: &[&str] = product_data::BUILTIN_RULE_SETS_SHARED;
 
-/// Behavior of each built-in rule set (`domain` or `classical`), from
-/// `shared/product.json`. Only `domain` sets have an MRS form.
 pub fn builtin_rule_set_behavior(name: &str) -> Option<&'static str> {
     product_data::BUILTIN_RULE_SET_BEHAVIORS_SHARED
         .iter()
@@ -495,7 +455,6 @@ pub fn builtin_rule_set_behavior(name: &str) -> Option<&'static str> {
         .map(|(_, behavior)| *behavior)
 }
 
-/// Built-in rule sets that can use Mihomo's MRS provider format.
 pub fn mrs_rule_sets() -> impl Iterator<Item = &'static str> {
     product_data::BUILTIN_RULE_SET_BEHAVIORS_SHARED
         .iter()
@@ -544,23 +503,7 @@ pub fn migrate_builtin_rule_providers(
     changed
 }
 
-/// 内置代理组：默认基线的 proxy-groups 段（规格固定六组）。
-/// - 扶梯出行：[自动优选, 人工优选, DIRECT]（默认自动，流量走低延迟节点）
-/// - 人工智能 / 影音视听：[人工优选, 自动优选, DIRECT]（默认手动）
-/// - 人工优选（select）：全部有效节点，纯手动选择（无任何自动成员）
-/// - 自动优选（url-test）：全部有效节点，自动选延迟最低者
-///
-/// 叶子组初始为空（无订阅时无可用节点），订阅导入后由
-/// `build_runtime_config` 注入真实节点名。DIRECT 为路由组兜底项。
-/// GLOBAL 为全局模式专用组：`mode: global` 时所有流量走它，只含 DIRECT/REJECT
-/// 与两个叶子组；代理页面按模式联动（rule 隐藏 / global 独占显示 / direct 无组），
-/// 由前端 `ProxiesView` 实现，托盘保留以便切换。
-///
 /// 注意：`自动优选` 是 `url-test` 类型，mihomo 仅对真实代理节点做延迟测速，
-/// DIRECT 不是代理节点——注入 DIRECT 会让 url-test 把直连当作"零延迟最优节点"
-/// 永久霸占自动组，所有真实节点永远拿不到流量。故订阅注入时只放真实节点名。
-/// mihomo（v1.19.x）拒绝 proxies 为空的代理组，无订阅时的空列表由
-/// `build_runtime_config` 在生成运行时配置时补 DIRECT 占位（仅零节点状态）。
 pub fn default_proxy_groups() -> Vec<serde_norway::Value> {
     let yaml = format!(
         r#"
@@ -607,11 +550,6 @@ pub fn default_proxy_groups() -> Vec<serde_norway::Value> {
     serde_norway::from_str(&yaml).unwrap_or_default()
 }
 
-/// 内置代理组迁移：把持久化配置里的六个内置组重置为当前基线定义。
-/// 内置组骨架（成员序 / 类型 / 测速参数）由应用所有，UI 不开放组成员编辑；
-/// 旧版本持久化的过时骨架（如 扶梯出行=[人工优选, 自动优选]）会使默认选中项
-/// 偏离规格（扶梯出行应默认自动优选），一律以当前 `default_proxy_groups` 覆盖。
-/// 同名自定义组不受影响；缺失的内置组补回列表尾部。返回是否发生了迁移。
 pub fn migrate_builtin_proxy_groups(groups: &mut Vec<serde_norway::Value>) -> bool {
     let mut changed = false;
     for d in default_proxy_groups() {
@@ -637,11 +575,6 @@ pub fn migrate_builtin_proxy_groups(groups: &mut Vec<serde_norway::Value>) -> bo
     changed
 }
 
-/// 内置路由规则：内置基线的分流规则段。
-/// 采用经典分流：国内直连、广告拦截、AI/影音走专属组、其余（proxy 规则集 + MATCH）
-/// 走主组。广告拦截双保险：内置 ad 规则集（external/ad.yaml，约 21 万条）
-/// 优先于 GEOSITE category-ads-all 兜底，确保离线也有基础拦截。
-/// 规则链模板来自 product/product.json（单一来源），组名占位符在构建时替换。
 pub fn default_rules() -> Vec<String> {
     use product_data as pd;
     pd::RULES_CHAIN_TEMPLATES
@@ -654,8 +587,6 @@ pub fn default_rules() -> Vec<String> {
         .collect()
 }
 
-/// 自动迁移与保全 TUN / DNS 关键网络兼容性条目：
-/// 1. 若旧配置缺失 dns-hijack 则补齐默认 hijack（any:53 + tcp://any:53）；
 /// 2. 补齐 Windows NCSI 与 WebRTC STUN 域名至 fake-ip-filter，避免连通性误报和 STUN 假 IP。
 pub fn migrate_tun_and_dns(config: &mut ApplicationConfig) -> bool {
     let mut changed = false;
@@ -663,7 +594,6 @@ pub fn migrate_tun_and_dns(config: &mut ApplicationConfig) -> bool {
         config.tun.dns_hijack = default_dns_hijack();
         changed = true;
     }
-    // `+.domain` covers apex + all subdomains in mihomo, matching
     // default_dns_fake_ip_filter; bare duplicates are never re-added.
     const REQUIRED_FAKE_IP_FILTER: &[&str] = &["+.msftconnecttest.com", "+.msftncsi.com", "stun.*"];
     for domain in REQUIRED_FAKE_IP_FILTER {
@@ -679,8 +609,6 @@ pub fn migrate_tun_and_dns(config: &mut ApplicationConfig) -> bool {
 mod tests {
     use super::*;
 
-    /// 旧版持久化骨架迁移：扶梯出行回到 [自动优选, 人工优选, DIRECT]（默认自动），
-    /// 缺失的内置组补回，同名自定义组不受影响，且迁移幂等。
     #[test]
     fn migrate_builtin_proxy_groups_restores_current_baseline() {
         let mut groups: Vec<serde_norway::Value> = serde_norway::from_str(
@@ -714,23 +642,17 @@ mod tests {
                 .unwrap_or_default()
         };
 
-        // 扶梯出行：成员序按规格，默认首项=自动优选
         assert_eq!(get("扶梯出行"), vec!["自动优选", "人工优选", "DIRECT"]);
-        // 缺失的内置组补回（含 人工智能 / 影音视听 / GLOBAL / 人工优选 / 自动优选）
         assert_eq!(get("人工智能"), vec!["人工优选", "自动优选", "DIRECT"]);
         assert_eq!(get("影音视听"), vec!["人工优选", "自动优选", "DIRECT"]);
         assert!(groups
             .iter()
             .any(|g| g.get("name").and_then(|n| n.as_str()) == Some("GLOBAL")));
-        // 同名自定义组不被触碰
         assert_eq!(get("自定义组"), vec!["节点A"]);
-        // 幂等：再跑一遍不再变化
         assert!(!migrate_builtin_proxy_groups(&mut groups));
     }
 
     /// P0-2 探测盲区收敛：自动优选基线必须是 interval=120 + max-failed-times=2
-    /// （死节点最长霸占 5 分钟→2 分钟，连败 2 次立即触发强制检查）；
-    /// 旧版持久化的 interval=300 骨架在迁移时被重置为新基线。
     #[test]
     fn auto_group_baseline_shrinks_probe_blind_window() {
         let groups = default_proxy_groups();
@@ -745,7 +667,6 @@ mod tests {
         );
         assert_eq!(auto.get("tolerance").and_then(|v| v.as_u64()), Some(100));
 
-        // 旧版 300s 骨架 → 迁移重置为 120s + max-failed-times
         let mut old: Vec<serde_norway::Value> = serde_norway::from_str(
             r#"
 - name: 自动优选
@@ -769,7 +690,6 @@ mod tests {
         );
     }
 
-    /// 旧版 config.yaml：external-controller / secret 位于顶层。
     /// 往返后必须保留原始值，且仍写回顶层（mihomo 可识别），
     /// 不得丢失、不得空串、不得错位嵌套到 proxy: 下。
     #[test]
@@ -806,14 +726,12 @@ log-level: error
             yaml
         );
 
-        // 再解析一次，验证可循环（应用重载/重启路径）
         let again: ApplicationConfig =
             serde_norway::from_str(&yaml).expect("re-parse round-tripped yaml");
         assert_eq!(again.proxy.external_controller, "127.0.0.1:50715");
         assert_eq!(again.proxy.secret, "b1616fdd-63a8-44e9-b196-c63b68307a9b");
     }
 
-    /// 订阅/导入配置里的未知顶层键（proxies / proxy-providers / hosts 等）
     /// 必须经 `#[serde(flatten)] extra` 兜底，导入 → 保存 → 再解析 不丢失。
     #[test]
     fn unknown_top_level_keys_survive_roundtrip() {
@@ -855,7 +773,6 @@ hosts:
             "mode key maps to proxy_mode"
         );
 
-        // 往返：保存后再解析，未知键与内容完整
         let out = serde_norway::to_string(&config).expect("serialize");
         let again: ApplicationConfig = serde_norway::from_str(&out).expect("re-parse");
         let proxies = again.extra.get("proxies").unwrap().as_sequence().unwrap();
@@ -873,7 +790,6 @@ hosts:
         let yaml = "proxy-mode: global\nmixed-port: 7890\n";
         let config: ApplicationConfig = serde_norway::from_str(yaml).expect("parse alias");
         assert_eq!(config.general.proxy_mode, "global");
-        // 序列化应写出新键 `mode`，而非旧的 `proxy-mode`
         let out = serde_norway::to_string(&config).expect("serialize");
         assert!(
             out.lines().any(|l| l == "mode: global"),
@@ -900,14 +816,12 @@ hosts:
         let again: ApplicationConfig = serde_norway::from_str(&out).expect("re-parse");
         assert_eq!(again.general.geodata_mode.as_bool(), Some(true));
 
-        // 应用级字符串值
         let yaml2 = "geodata-mode: manual\n";
         let config2: ApplicationConfig =
             serde_norway::from_str(yaml2).expect("parse string geodata-mode");
         assert_eq!(config2.general.geodata_mode.as_str(), Some("manual"));
     }
 
-    /// 全新默认配置的控制器默认值应为真实地址/密钥，而非空串。
     #[test]
     fn default_proxy_has_controller_defaults() {
         let config = ApplicationConfig::default();
@@ -915,8 +829,6 @@ hosts:
         assert_eq!(config.proxy.secret, "clash-edge-secret");
     }
 
-    /// A/B/C：TUN 默认值面向普通 Windows 用户——stack=mixed、auto-route=true、
-    /// auto-detect-interface=true（开箱即用），enable 默认关闭。
     #[test]
     fn tun_default_stack_is_mixed() {
         let tun = ApplicationConfig::default().tun;
@@ -930,7 +842,6 @@ hosts:
         assert_eq!(tun.interface_name, None);
     }
 
-    /// D：默认 dns-hijack 接管本机 DNS → any:53 + tcp://any:53（TUN 内核不会漏 DNS）。
     #[test]
     fn tun_default_dns_hijack() {
         assert_eq!(
@@ -939,26 +850,22 @@ hosts:
         );
     }
 
-    /// 旧配置（/老版本/导入）缺 dns-hijack 字段时反序列化自动补默认，
     /// 保证 TUN runtime 生成非法；
     /// 已有合法 dns-hijack 的用户配置必须原样保留（不被默认覆盖）。
     #[test]
     fn tun_missing_dns_hijack_fills_default_but_preserves_existing() {
-        // 缺字段：填充默认
         let config: TunConfig = serde_norway::from_str("enable: true\nstack: mixed\n").unwrap();
         assert_eq!(
             config.dns_hijack,
             vec!["any:53".to_string(), "tcp://any:53".to_string()]
         );
 
-        // 已有自定义值：保留
         let config: TunConfig =
             serde_norway::from_str("enable: true\nstack: gvisor\ndns-hijack:\n  - 1.1.1.1:53\n")
                 .unwrap();
         assert_eq!(config.dns_hijack, vec!["1.1.1.1:53".to_string()]);
     }
 
-    /// strict-route 默认为 true，endpoint-independent-nat 默认为 true。
     #[test]
     fn tun_default_strict_route_and_endpoint_independent_nat() {
         let tun = ApplicationConfig::default().tun;
@@ -969,7 +876,6 @@ hosts:
         );
     }
 
-    /// migrate_tun_and_dns 自动补全缺失的 NCSI 探测域名与 dns-hijack
     #[test]
     fn migrate_tun_and_dns_fills_missing_ncsi_and_hijack() {
         let mut cfg = ApplicationConfig::default();
@@ -991,7 +897,6 @@ hosts:
     }
 
     /// 内置规则必须随默认配置写盘：rules / proxy-groups / rule-providers
-    /// 都应有内容，且 MATCH 兜底存在（否则 mihomo 无规则、流量全直连）。
     #[test]
     fn default_config_has_builtin_rules() {
         let config = ApplicationConfig::default();
@@ -1004,7 +909,6 @@ hosts:
         );
         assert_eq!(config.proxy_groups.len(), 6, "default proxy groups");
         assert_eq!(config.rule_providers.len(), 5, "default rule providers");
-        // GLOBAL 组只含 DIRECT/REJECT/两个叶子组，不含节点
         let global = config
             .proxy_groups
             .iter()
@@ -1046,8 +950,6 @@ hosts:
         );
     }
 
-    // ---- D5: advanced.tcp-concurrent / unified-delay ----
-
     /// 默认值必须为 false（保持现网行为；B9 规则：开关必须有运行时可观察效果）。
     #[test]
     fn advanced_defaults_are_false() {
@@ -1056,7 +958,6 @@ hosts:
         assert!(!cfg.advanced.unified_delay);
     }
 
-    /// kebab-case 往返：设置页保存 `tcp-concurrent: true` / `unified-delay: true`
     /// 后重启必须保留（不能因 serde 键名错位而静默丢失）。
     #[test]
     fn advanced_switches_roundtrip_kebab_case() {
@@ -1088,8 +989,6 @@ advanced:
         assert!(again.advanced.unified_delay);
     }
 
-    /// 旧配置缺这两个字段时反序列化自动补默认 false（不炸、不误开）。
-    /// 分应用代理：只接受合法 Android 包名，去重限量；空集合自动关闭
     /// （空 allow 列表在 VpnService 上意味着"全部应用"，绝不能透传）。
     #[test]
     fn per_app_normalization_filters_and_disables_empty() {
@@ -1110,13 +1009,11 @@ advanced:
             ]
         );
 
-        // Unknown mode falls back to off; empty package set always disables.
         assert_eq!(normalize_per_app("bogus", &packages).mode, "off");
         let empty = normalize_per_app("allow", &["bad/name".to_string()]);
         assert_eq!(empty.mode, "off");
         assert!(empty.packages.is_empty());
 
-        // Roundtrips through the persisted config shape without leaking to mihomo.
         let config = ApplicationConfig {
             per_app: normalize_per_app("disallow", &["com.example.app".to_string()]),
             ..ApplicationConfig::default()

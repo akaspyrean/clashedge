@@ -5,8 +5,6 @@ use std::path::{Path, PathBuf};
 
 const SUMS_FILE: &str = "SHA256SUMS";
 
-/// A file is a downloadable release asset only if its name is a product asset.
-/// Intermediate build tools, detached signatures and per-file checksums are not.
 fn is_release_asset(name: &str) -> bool {
     if name == SUMS_FILE
         || name == "ClashEdge-inner.exe"
@@ -63,7 +61,6 @@ fn read_sums(path: &Path) -> Result<Vec<(String, String)>> {
     Ok(entries)
 }
 
-/// Returns the verified entries so callers can inspect asset names/hashes.
 fn verify_sums(dir: &Path, sum_path: &Path) -> Result<Vec<(String, String)>> {
     let mut entries = read_sums(sum_path)?;
     let mut present = release_assets(dir)?;
@@ -102,9 +99,6 @@ fn main() -> Result<()> {
     }
 }
 
-/// The Tauri signer writes the complete Minisign signature text Base64-encoded
-/// into `<file>.sig`. The updater verifies the plain 4-line Minisign text, so
-/// unwrap the outer Base64 and validate it with the same parser the client uses.
 fn unwrap_minisig(args: &Args) -> Result<()> {
     let input = PathBuf::from(args.required("in")?);
     let output = PathBuf::from(args.required("out")?);
@@ -118,7 +112,6 @@ fn unwrap_minisig(args: &Args) -> Result<()> {
 
 fn decode_tauri_signature(raw: &[u8]) -> Result<String> {
     let outer = std::str::from_utf8(raw).context("signature file is not UTF-8 text")?;
-    // The Tauri CLI writes one Base64 line, but tolerate wrapped or padded text.
     let compact: String = outer.chars().filter(|c| !c.is_whitespace()).collect();
     if compact.is_empty() {
         bail!("signature file is empty");
@@ -205,7 +198,6 @@ fn validate_release(args: &Args) -> Result<()> {
         bail!("Missing release artifact: {}", zip.display());
     }
 
-    // One checksum file is the single source of truth for every uploaded asset.
     let entries = verify_sums(&dir, &dir.join(SUMS_FILE))?;
     let actual_zip = entries
         .iter()
@@ -227,10 +219,7 @@ fn validate_release(args: &Args) -> Result<()> {
         }
     }
 
-    // The update manifest is optional: a release without an update-signing key
-    // ships no manifest, so clients fall back to manual download and refuse to
     // install any unverified package. When present it must describe the final
-    // ZIP exactly.
     let manifest_path = dir.join("portable-manifest.json");
     if manifest_path.is_file() {
         let raw = std::fs::read_to_string(&manifest_path)?;
@@ -357,7 +346,6 @@ mod tests {
         assert!(read_sums(&fx.sum_path()).is_err());
     }
 
-    // A public Minisign test vector (key + prehashed signature over "test"),
     // shared with the client verifier tests. Never a production key.
     const TEST_PUBKEY: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
     const TEST_SIG: &str = "untrusted comment: signature from minisign secret key\nRUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=\ntrusted comment: timestamp:1556193335\tfile:test\ny/rUw2y8/hOUYjZU71eHp/Wo1KZ40fGy2VJEDl34XMJM+TX48Ss/17u3IvIfbVR1FkZZSNCisQbuQY+bHwhEBg==\n";
@@ -474,10 +462,6 @@ mod tests {
         assert!(unwrap_paths(&input, &missing_parent).is_err());
     }
 
-    /// Full contract loop with a throwaway key: sign a manifest exactly like the
-    /// Tauri CLI does, unwrap it, verify it with the client's verifier crate and
-    /// check the manifest still describes the artifact's SHA256. No production
-    /// key or secret is involved.
     #[test]
     fn temporary_key_signs_unwraps_and_client_verifies() {
         use minisign::{KeyAlgorithm, KeyPair};
@@ -555,8 +539,6 @@ mod tests {
         ("check-ui-colors", &["root"]),
     ];
 
-    /// Join bash line continuations so an invocation split over several YAML
-    /// lines is inspected as one command.
     fn logical_lines(text: &str) -> Vec<String> {
         let mut lines = Vec::new();
         let mut current = String::new();
@@ -579,7 +561,6 @@ mod tests {
         lines
     }
 
-    /// Returns `(subcommand, --options)` for one invocation of `marker`.
     fn invocation(line: &str, marker: &str) -> Option<(Option<String>, Vec<String>)> {
         let index = line.find(marker)?;
         let rest = &line[index + marker.len()..];

@@ -27,19 +27,8 @@ pub fn redact_url_for_log(url: &str) -> String {
     }
 }
 
-/// SSRF 防护：校验目标 URL 是否允许被拉取（异步，含非 IP 主机名 DNS 检查），
-/// 并感知 TUN + fake-ip 场景（审计 A3）。
-///
-/// 拒绝：非 http/https scheme、`localhost` / `*.localhost` / `*.local`、非全球可路由的
-/// 字面 IP、解析结果中**任一**非全球地址（防 DNS rebinding / 混合解析）、DNS 失败
 /// （fail-closed）。返回已校验的解析地址列表（供调用方钉定连接，关闭 TOCTOU）。
-///
-/// 开启 TUN 且 `dns.enhanced-mode: fake-ip` 时，本机系统解析会被 mihomo 劫持，
-/// 非字面 IP 的主机名一律解析到 `fake_ip` 段（默认 198.18.0.0/16，属于
-/// "非全球可路由"）。此时**解析结果全部落在 fake-ip 段**被视为"尚未解析的域名"：
 /// 返回**空列表**（不可钉定），调用方必须改走本地代理并把域名交给 mihomo 解析
-/// （`socks5h`），而不是把假地址当作真实目标。scheme / 主机名黑名单与字面 IP
-/// 白名单不受影响；解析结果混入非 fake-ip 的内网地址仍然整体拒绝。
 pub async fn validate_url_with(
     url: &str,
     fake_ip: Option<&ipnet::IpNet>,
@@ -73,7 +62,6 @@ pub async fn validate_url_with(
     }
     if all_in_fake_ip_range(&addrs, fake_ip) {
         // fake-ip：本地解析结果是假的，不能据此判断目标是否在内网。改用 DoH 取真实
-        // 地址并做同样的"全部为全球可路由"校验；取不到答案 fail-closed。
         let real = super::doh::resolve_real_addrs(host).await.map_err(|e| {
             Error::InvalidArgument(format!(
                 "URL host '{}' cannot be verified while TUN fake-ip DNS is active ({}); rejected (fail-closed). \
@@ -214,9 +202,6 @@ mod tests {
     }
 
     /// SSRF: a trailing-dot (absolute-FQDN) spelling must not bypass the host /
-    /// IP blocklist. `localhost.` / `printer.local.` / `127.0.0.1.` are the same
-    /// targets; before this fix the sync check passed and rule-provider imports
-    /// handed the URL to mihomo.
     #[test]
     fn validate_url_rejects_trailing_dot_bypass() {
         for url in [
@@ -240,10 +225,7 @@ mod tests {
         );
     }
 
-    /// SSRF 白名单防误伤：典型公网地址（含 CGNAT 边界外、多播上界外）
     /// 必须放行；192.0.0.9（PCP）/192.0.0.10（NAT64 well-known）在 IANA
-    /// 注册表标记全球可达，按 std is_global 同款例外语义放行（见
-    /// `is_globally_routable_v4` 注释）。
     #[test]
     fn validate_url_allows_public_literals() {
         for url in [
@@ -270,7 +252,6 @@ mod tests {
     }
 
     /// SSRF：IPv4-mapped 地址（::ffff:a.b.c.d）必须按内嵌 V4 判定，防止绕过
-    /// 回环/私网封锁（如 `http://[::ffff:127.0.0.1]:9090/` 直达本地控制器）。
     #[test]
     fn validate_url_rejects_ipv4_mapped_loopback_and_private() {
         for url in [
@@ -292,7 +273,6 @@ mod tests {
         );
     }
 
-    /// SSRF：::/96 内已废弃的 IPv4-compatible 形式（::a.b.c.d，非 :: 与 ::1
     /// 的 <32 位前缀形式）必须拒绝，防止绕过 IPv4 检查。
     #[test]
     fn validate_url_rejects_ipv4_compatible_ipv6() {
@@ -310,7 +290,6 @@ mod tests {
         }
     }
 
-    /// SSRF：CGNAT 100.64.0.0/10、广播 255.255.255.255、IPv4 多播 224.0.0.0/4
     /// 一律拒绝；段边界外的相邻地址必须放行（防误伤公网）。
     #[test]
     fn validate_url_rejects_cgnat_broadcast_and_multicast() {
@@ -417,8 +396,6 @@ mod tests {
     }
 
     /// DNS 失败 fail-closed：不存在的域名必须拒绝（不能保守放行）。
-    /// 依赖 `.invalid` TLD（RFC 2606 保留、不会分配）本地解析失败；若 CI
-    /// 环境存在 DNS 劫持/通配解析导致解析"成功"，请给本测试加 `#[ignore]`。
     #[tokio::test]
     async fn validate_url_rejects_unresolvable_host() {
         let result =

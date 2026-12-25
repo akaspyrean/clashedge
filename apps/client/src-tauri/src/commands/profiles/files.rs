@@ -85,8 +85,6 @@ pub(super) async fn activate_with_rollback(
 ) -> Result<()> {
     if let Err(e) = crate::core::runtime::activate_profile_locked(app, name).await {
         // 回滚：用 .bak 恢复旧内容。文件操作必须确认真的成功——若恢复也失败，
-        // 要如实上报"操作失败且自动恢复失败"，并保留 backup 供手工恢复，而不是
-        // 谎称"已回滚"。rename 在 Windows 上可替换已存在目标；失败则先删再 rename。
         let backup = backup_path_for(file_path);
         let restore_ok = std::fs::rename(&backup, file_path)
             .or_else(|_| {

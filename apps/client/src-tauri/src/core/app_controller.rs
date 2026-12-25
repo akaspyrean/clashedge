@@ -1,22 +1,4 @@
-// src-tauri/src/core/app_controller.rs
-//! 应用事务控制器（AppController）
-//!
-//! 配置/运行态事务串行锁的唯一持有者。所有改变系统运行态的入口
-//! （update_config / update_config_fields / reset_config / import_config /
-//! apply_proxy_mode / apply_tun / apply_system_proxy / activate_profile /
-//! rename_profile / update_profile_content / 订阅提交 / tray config_mixin /
 //! stop_core）都必须经由本控制器，事务锁的获取发生在控制器方法内部，
-//! 调用方**不可能**忘记持锁或绕过它。
-//!
-//! 事务主体（`*_locked` 函数）保留在原处：
-//! - apply_* / activate_profile 主体在 `core::runtime`；
-//! - 整包/字段级配置事务主体在本文件（自 `commands/config.rs` 收拢）；
-//! - profile 文件 + 激活复合事务主体在 `commands::profiles`。
-//!
-//! 各 mutating 方法在取锁前完成所有"只读/慢速网络"预检（降级守卫、
-//! 代理模式合法性、TUN 管理员权限、ensure_core_serving、订阅下载与校验），
-//! 取锁后执行「持久化 → 重新生成运行时配置 → PATCH/重启 mihomo →
-//! 失败回滚 → 通知」链路，与既往行为的锁持有时序完全一致。
 
 use std::path::Path;
 
@@ -35,11 +17,7 @@ pub enum CoreOp {
 }
 
 pub struct AppController {
-    /// 事务串行锁（原 `AppState.config_tx`，语义不变）。锁的是 `()`——
-    /// 纯串行作用，不承载任何数据。所有改变 Config + Mihomo + Windows 的
     /// 入口必须在做事之前经本控制器取锁并持有到事务结束，保证
-    /// 「UI = Config = runtime-config = Mihomo = Windows」在并发入口下
-    /// 也严格成立。
     tx: tokio::sync::Mutex<()>,
 }
 
@@ -70,12 +48,7 @@ impl AppController {
         crate::core::runtime::apply_tun_locked(app, enable).await
     }
 
-    /// 应用系统代理：持久化用户意图 → 写 Windows 注册表（真实生效）→ 失败回滚。
-    ///
     /// 开启前必须确认 Core Running 且 mixed-port 实际 TCP 可连接（ensure_core_serving），
-    /// 此校验在任何持久化之前、且在取事务锁**之前**执行——它可能触发一次慢速
-    /// start()/restart()（含就绪轮询，最长 ~10s），若在锁内执行会长期占住全局
-    /// 事务锁，导致其余开关（TUN/代理模式/mixin/托盘）全部排队等待。
     pub async fn apply_system_proxy(&self, app: &AppHandle, enable: bool) -> Result<()> {
         let ensured_port = if enable {
             crate::core::runtime::ensure_core_serving(app).await?;
@@ -121,14 +94,7 @@ impl AppController {
         crate::core::runtime::apply_system_proxy_locked(app, enable).await
     }
 
-    /// 停止核心并同步系统代理（统一编排入口）。
     /// 所有停止核心的调用都必须经由本方法，避免绕过配置事务或
-    /// 与 apply_* 编排层形成两套路径。
-    ///
-    /// 执行顺序（网络安全优先）：先退出系统代理接管，再停止核心。
-    /// 若先停核心再关系统代理，关系统代理的 set_config 一旦失败，会留下
-    /// "Windows 代理仍指向已死的 127.0.0.1:7890" 的断网状态。反过来：即使
-    /// 退系统代理失败，也不停止核心，用户至少保持可上网。
     pub async fn stop_core_and_sync_proxy(&self, app: &AppHandle) -> Result<()> {
         let _tx = self.tx.lock().await;
         crate::core::runtime::apply_system_proxy_locked(app, false).await?;
@@ -222,11 +188,7 @@ impl AppController {
         self.commit_config_locked(app, &state, new_config).await
     }
 
-    /// 字段级配置事务：先持有事务锁，再读取最新配置合并 patch 并校验，
-    /// 然后走与整包事务完全相同的持久化/运行时/回滚流程。
-    ///
     /// 并发正确性：读取+合并必须发生在持锁之后——若在加锁前读取并合并当前配置，
-    /// 另一个事务可能在"读取后、加锁前"完成提交，随后被本事务的旧快照整包覆盖。
     /// 在持锁后重新读取最新配置再合并，保证不同字段的并发更新互不覆盖。
     pub async fn update_config_fields(
         &self,
@@ -252,9 +214,7 @@ impl AppController {
         self.commit_config_locked(app, &state, new_config).await
     }
 
-    /// 降级模式守卫（无确认参数的轻量设置入口使用）：配置损坏、应用以默认值降级运行时，
     /// 任何会 `set_config` 的入口都会静默覆盖损坏的原文件。普通设置必须先走
-    /// 设置页的「我确认覆盖损坏的配置文件」流程（update_config_fields）。
     fn ensure_not_degraded(state: &tauri::State<'_, crate::AppState>) -> Result<()> {
         if state
             .config_manager
@@ -421,17 +381,11 @@ impl AppController {
         };
 
         // mixed-port 变化或关闭系统代理前，必须先释放旧 ownership 并确认用户基线，
-        // 再停止/重启旧端口的 Mihomo。否则 runtime 先切到新端口的数秒内，Windows
-        // 仍指向已经无人监听的旧端口，会制造短暂断网。
         let proxy_transition = prepare_proxy_transition(app, &old, &new_config)?;
         if matches!(proxy_transition, ProxyTransition::OwnershipUnavailable) {
             new_config.general.system_proxy = false;
         }
 
-        // 2. 持久化新配置（disk-first：落盘成功才提交内存）。
-        //    若落盘失败，内存/磁盘仍为旧值；但 prepare_proxy_transition 已释放
-        //    旧端口 ownership，必须立即尝试恢复，否则出现「配置=旧意图=ON、
-        //    注册表=用户基线=OFF、journal=已清」的分裂状态。
         {
             let mut guard = state
                 .config_manager
@@ -481,7 +435,6 @@ impl AppController {
                 e
             );
 
-            // 新端口 ownership 只有在能安全释放/确认后，才允许回滚 runtime；
             // 若当前仍指向新端口但字段已被并发修改，必须保留新核心避免死代理。
             let attempted = {
                 state
@@ -681,11 +634,7 @@ async fn sync_windows_side_effects(
     }
 }
 
-/// 重建运行时配置并对运行中的核心生效（热重载，失败回退整进程重启）。
-///
 /// 错误必须向上传播：吞掉 reload 失败会留下「新配置已写盘但 Mihomo 仍用
-/// 旧值」的假成功。核心未运行时不报错：
-/// 文件已重写，下次启动自然加载新配置。
 async fn reload_running_core(state: &tauri::State<'_, crate::AppState>) -> Result<()> {
     let core_guard = state.core_manager.get();
     if let Some(core) = core_guard.as_ref() {

@@ -1,8 +1,3 @@
-//! Minimal HTTP/1.1 client codec over a Windows named pipe.
-//!
-//! Mihomo creates the named-pipe server when configured with
-//! `external-controller-pipe`; this module only connects as a client. Mihomo
-//! does not authenticate API requests received through that pipe, so callers
 //! must not treat an Authorization header as pipe access control.
 
 use std::fmt;
@@ -19,7 +14,6 @@ const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 #[cfg(windows)]
 const PIPE_BUSY_ERROR: Option<i32> = Some(231); // Win32 ERROR_PIPE_BUSY
 
-/// HTTP response returned by [`request`]. Header names are lowercase.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PipeHttpResponse {
     pub(crate) status: u16,
@@ -42,7 +36,6 @@ impl PipeHttpResponse {
     }
 }
 
-/// Errors are intentionally small and contain no request credentials or body.
 #[derive(Debug)]
 pub(crate) enum PipeHttpError {
     Io(io::Error),
@@ -239,11 +232,6 @@ impl PipeRequestBuilder {
     }
 }
 
-/// Send one HTTP/1.1 request to Mihomo's named-pipe API and read its response.
-///
-/// Each call opens a fresh pipe client and sends `Connection: close`; callers
-/// can safely issue requests concurrently without sharing HTTP framing state.
-/// `headers` are additional end-to-end headers such as Authorization. Framing
 /// and hop-by-hop headers are generated here and must not be supplied by caller.
 #[cfg(windows)]
 pub(crate) async fn request(

@@ -1,9 +1,4 @@
-//! One cross-platform rule for profile names.
-//!
-//! Profile names become `<name>.yaml` files and travel through backups between
-//! Windows, Android and iOS. The rules are therefore the union of what every
 //! target filesystem cannot handle: path separators, Windows-reserved names,
-//! trailing dots and control characters.
 
 pub const MAX_PROFILE_NAME_CHARS: usize = 64;
 
@@ -23,9 +18,7 @@ pub enum ProfileNameError {
     ReservedWindowsName(String),
 }
 
-/// Validate a name that is already stored on disk (backup entries, enabled
 /// sets): it must be identical to its sanitized form, otherwise two distinct
-/// raw names could map to one file and silently overwrite each other.
 pub fn validate_canonical_profile_name(name: &str) -> Result<(), ProfileNameError> {
     let safe = sanitize_profile_name(name)?;
     if safe != name {
@@ -96,7 +89,6 @@ mod tests {
         );
 
         // Stored names must already be canonical: trimming could collide two
-        // raw names onto one file.
         assert_eq!(sanitize_profile_name(" x ").unwrap(), "x");
         assert!(validate_canonical_profile_name(" x ").is_err());
         assert!(validate_canonical_profile_name("x\n").is_err());

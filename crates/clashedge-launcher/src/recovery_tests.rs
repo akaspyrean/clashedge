@@ -432,7 +432,6 @@ fn journal_roundtrip(c: &mut Check) {
         parsed.launcher_sha.as_deref() == Some("abc"),
     );
 
-    // Journals written by the historical C# launcher (plain JSON strings).
     let legacy = "{\n  \"state\": \"swapping\",\n  \"time\": \"2026-01-01 00:00:00\",\n  \"launcher_old\": \"C:\\\\old.exe\"\n}";
     let parsed: Journal = serde_json::from_str(legacy).unwrap();
     c.check("T-s1: legacy journal state", parsed.state == "swapping");

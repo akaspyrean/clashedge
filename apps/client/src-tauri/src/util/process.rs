@@ -1,10 +1,4 @@
-// src-tauri/src/util/process.rs
-//! 进程辅助：映像路径所有权校验、持句柄终止、监听端口占用者查询。
-//!
-//! 设计要点（审计 A1 / C2）：
-//! - 终止进程不再依赖 `taskkill`：它没有 `CREATE_NO_WINDOW`（退出时闪控制台），
 //!   且「校验映像路径」与「按 PID 终止」是两步，PID 在两步之间可能被复用。
-//!   这里先 `OpenProcess` 取得句柄，用**同一个句柄**校验映像路径再
 //!   `TerminateProcess`，消除复用窗口；
 //! - 任何一步失败一律 fail-closed（返回 false / Err），绝不误杀无关进程。
 
@@ -244,7 +238,6 @@ mod imp {
         if unsafe { libc::kill(pid as i32, 0) } == 0 {
             return true;
         }
-        // EPERM means the process exists but belongs to another user.
         std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }
 
@@ -253,10 +246,6 @@ mod imp {
         unsafe { libc::kill(target, sig) == 0 }
     }
 
-    /// Signal the whole process group only when the target leads one.
-    /// Mihomo is spawned with `process_group(0)` (pgid == pid); a leftover
-    /// core from an older build may not be a leader, and `kill(-pid)` would
-    /// then hit an unrelated group.
     fn signal_tree(pid: u32, sig: i32) -> bool {
         let is_leader = unsafe { libc::getpgid(pid as i32) == pid as i32 };
         signal(pid, sig, is_leader)

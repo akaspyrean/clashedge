@@ -17,30 +17,7 @@ pub struct ProxySubgroupInfo {
     pub is_selected: bool,
 }
 
-/// Build the complete system tray menu
-///
-/// The tray menu includes:
-/// - Fixed items: control panel, system proxy, TUN mode, autostart
-/// - Proxy mode selection (global/rule/direct/script)
-/// - Dynamic proxy groups submenu
-/// - Connections submenu
-/// - More items (dev tools, restart, force quit, quit)
-/// - Geo data update item
-///
-/// # Arguments
-///
-/// * `app` - Tauri app handle
-/// * `_core_status` - Current core (mihomo) status (reserved for future tray status/speed display)
-/// * `proxies` - List of proxy group info
-/// * `config` - Application configuration
-/// * `i18n` - Internationalization strings
-///
-/// # Returns
-///
-/// `Result<(Menu, TrayMenuMap)>` - 构建好的托盘菜单，以及本次构建生成的
 /// 「不透明 ID → (组名, 节点名)」映射。调用方必须在 `set_menu` 成功后再
-/// 用该映射调用 `replace_tray_menu_map`——先换映射后换菜单会让窗口期内
-/// 的点击查到新映射、选错节点（A2 竞态）。
 pub fn build_tray_menu(
     app: &AppHandle,
     _core_status: &CoreStatus,
@@ -71,7 +48,6 @@ pub fn build_tray_menu(
         Box::new(PredefinedMenuItem::separator(app)?),
     ];
 
-    // Proxy mode submenu
     // 注意：mihomo 仅支持 rule/global/direct；script 是 Clash Premium 遗留，
     // 菜单中不提供（否则会出现一个永远无法激活的假选项）。
     let mode_items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = vec![
@@ -125,12 +101,8 @@ pub fn build_tray_menu(
 
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
 
-    // More submenu
-    // dev_tools（打开 devtools）仅 debug 构建展示；release 不暴露调试面。
     // move_to_monitor 无真实实现（违反「已展示=必须可用」），菜单中移除；
-    // Portable Updater 由设置页和 Launcher 链路承载，托盘不重复增加入口。
     // dev_tools 是 cfg 条件条目，无法收进 vec![] 字面量：先建非空 Vec，
-    // debug 构建再把 dev_tools 插到队首，保持菜单顺序稳定。
     #[allow(unused_mut)]
     let mut more_items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = vec![
         Box::new(MenuItemBuilder::with_id("restart", i18n.t("tray.restart")).build(app)?),
@@ -249,8 +221,6 @@ fn proxy_active(config: &Config) -> bool {
     config.general.system_proxy || config.tun.enable
 }
 
-/// 托盘主体色：代理未启用 → 中性灰；启用后按代理模式区分
-/// （规则=绿、全局=琥珀、直连=蓝）。light/dark 对应任务栏明暗。
 fn tray_body_color(config: &Config, light_taskbar: bool) -> (u8, u8, u8, u8) {
     use crate::design_tokens as token;
     if !proxy_active(config) {
@@ -280,19 +250,6 @@ fn tray_glyph_color(light_taskbar: bool) -> (u8, u8, u8, u8) {
     }
 }
 
-/// 托盘图标：品牌标记按「代理状态 + 代理模式」着色。
-///
-/// 运行时解码内置 32x32 PNG 并按 RGBA 重绘，不额外引入托盘专用资源。
-/// - 主体（品牌蓝形状）：代理未启用（系统代理与 TUN 均关闭）为中性灰；
-///   启用后按模式着色（规则=绿、全局=琥珀、直连=蓝）。
-/// - 图形（源图中的近白像素）：浅色任务栏用白色，深色任务栏用深色。
-///
-/// WCAG 1.4.3/1.4.11：单一纯色不可能同时对纯黑和纯白任务栏都 ≥4.5:1，
-/// 所以 light/dark 各有一套配色（浅色任务栏用深色、深色任务栏用浅色）。
-///
-/// 像素分类用「三通道均 ≥200」识别白色图形，不用 RGB 求和阈值：
-/// 品牌蓝 r+g+b=377，旧的求和阈值 380 会把主体误判为图形；抗锯齿边缘
-/// 保留原 alpha，由通道阈值自然过渡。
 pub fn build_tray_icon(
     config: &Config,
 ) -> crate::util::error::Result<tauri::image::Image<'static>> {
@@ -424,11 +381,9 @@ mod tests {
         ] {
             assert_ne!(a, b, "each state needs its own colour");
         }
-        // TUN counts as active even when the system proxy is off.
         config.general.system_proxy = false;
         config.tun.enable = true;
         assert_eq!(tray_body_color(&config, true), direct);
-        // Light and dark taskbars use different palettes.
         assert_ne!(
             tray_body_color(&config, true),
             tray_body_color(&config, false)

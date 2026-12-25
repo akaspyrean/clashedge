@@ -1,17 +1,4 @@
-//! Inject the ClashEdge PacketTunnel app extension into Tauri's XcodeGen spec.
-//!
-//! `tauri ios init` generates apps/client/src-tauri/gen/apple/project.yml (the
-//! project itself is gitignored). This tool adds the Network Extension target
-//! that hosts the embedded Mihomo core, links the MihomoCore XCFramework,
-//! embeds the extension in the main app and wires the App Group entitlements.
-//!
-//! It is structural (YAML) and idempotent: running it twice produces the same
 //! spec. It never invents signing credentials - a missing team is left to
-//! WAITING_EXTERNAL.
-//!
-//! Usage:
-//!   inject-packet-tunnel --project-yml gen/apple/project.yml \
-//!       --xcframework apps/client/ios/Frameworks/MihomoCore.xcframework
 
 use std::path::{Path, PathBuf};
 
@@ -32,8 +19,6 @@ fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Path relative to `base`, always with `/` separators (XcodeGen on macOS).
-/// Falls back to an absolute POSIX path when there is no common root.
 fn relative(path: &Path, base: &Path) -> String {
     let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let base = base.canonicalize().unwrap_or_else(|_| base.to_path_buf());
@@ -168,7 +153,6 @@ fn settings_from(spec: &Mapping, settings: &Mapping, key: &str) -> Option<String
     None
 }
 
-/// Resolve a build setting the way XcodeGen does: base, groups, configs, templates.
 fn setting_from_target(spec: &Mapping, target: &Mapping, key: &str) -> Option<String> {
     if let Some(settings) = target.get("settings").and_then(Value::as_mapping) {
         if let Some(value) = settings_from(spec, settings, key) {
@@ -234,7 +218,6 @@ fn entitlements_path(project_dir: &Path, app: &Mapping) -> Option<PathBuf> {
     Some(absolute(&project_dir.join(path)))
 }
 
-/// Merge the App Group into the app entitlements, preserving existing keys.
 fn ensure_app_group(path: Option<&Path>, group: &str) -> Result<()> {
     const KEY: &str = "com.apple.security.application-groups";
     let path = path.context("the iOS app target has no entitlements file")?;

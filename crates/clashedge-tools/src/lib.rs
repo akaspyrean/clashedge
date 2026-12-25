@@ -17,8 +17,6 @@ pub fn unix_now() -> u64 {
 pub fn sha256_file(path: &Path) -> Result<String> {
     let mut file = std::fs::File::open(path)?;
     let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
-    // Heap-allocated: a 1 MiB stack frame overflows the default stack on some
-    // Windows runners (observed as exit 127 in prepare-assets / sha256sums).
     let mut buffer = vec![0u8; 1024 * 1024];
     loop {
         let read = file.read(&mut buffer)?;
