@@ -71,6 +71,10 @@ cargo deny --manifest-path apps/client/src-tauri/Cargo.toml check licenses bans 
 - Run `npm run tokens` to regenerate `tokens.css` and `Tokens.kt`
 - Commit generated output alongside token changes
 
+### Comments
+
+注释只保留"反常识、必须注释才能理解"的那类（安全不变量、并发纪律、workaround 及其出处），其余一律删除；完整判据与例外见 [AGENTS.md](AGENTS.md)。
+
 ## Security
 
 Do not disclose vulnerabilities in public Issues. Use **Security → Report a vulnerability** (see [SECURITY.md](SECURITY.md)).
