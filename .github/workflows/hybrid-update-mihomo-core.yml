@@ -93,28 +93,52 @@ jobs:
           fi
 
   pin-android-aar:
+    # Pin the mobile Mihomo builds (Android + iOS go.mod pins) onto a fixed
+    # candidate branch. This job never touches main: it only prepares a PR
+    # candidate, letting build-aar pre-verify it before any merge.
+    #
+    # Why one fixed branch instead of a new branch per run:
+    #   - weekly schedule retries update the same branch (idempotent);
+    #   - at most one candidate PR exists at a time (no unbounded PR churn);
+    #   - a version is never pinned twice for the same candidate branch.
     needs: resolve
     runs-on: ubuntu-latest
     permissions:
       contents: write
     if: needs.resolve.outputs.android_update_needed == 'true'
+    outputs:
+      pin_changed: ${{ steps.pin.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Pin the new Android AAR version and commit
+
+      - name: Pin the new Android/iOS Mihomo version on the candidate branch
+        id: pin
         run: |
           set -euo pipefail
+          BRANCH="mihomo/android-pin"
           # The wrapper go.mod files are the single version source for the
           # Android and iOS Mihomo builds; the AAR workflow derives from them.
           for file in packaging/android/mihomo-wrapper/go.mod packaging/ios/mihomo-wrapper/go.mod; do
             sed -i "s|github.com/metacubex/mihomo ${{ needs.resolve.outputs.android_pinned }}|github.com/metacubex/mihomo ${{ needs.resolve.outputs.new_version }}|" "$file"
           done
+          if git diff --quiet; then
+            echo "nothing to commit"; echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git diff --quiet; then echo "nothing to commit"; exit 0; fi
-          git commit -am "chore: pin mihomo Android build to ${{ needs.resolve.outputs.new_version }} [skip ci]"
-          git push origin "HEAD:${{ github.ref_name }}"
+          git checkout -B "$BRANCH"
+          git commit -am "chore: pin mihomo mobile builds to ${{ needs.resolve.outputs.new_version }}"
+          git fetch origin "$BRANCH" 2>/dev/null || true
+          if git rev-parse --verify "refs/remotes/origin/$BRANCH" >/dev/null 2>&1; then
+            # The candidate branch is robot-owned: force-update keeps exactly one
+            # PR candidate per version lineage.
+            git push --force-with-lease origin "$BRANCH"
+          else
+            git push origin "$BRANCH"
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
 
   build-aar:
     needs: [resolve, pin-android-aar]
@@ -122,8 +146,57 @@ jobs:
     uses: ./.github/workflows/hybrid-build-mihomo-aar.yml
     with:
       mihomo-version: ${{ needs.resolve.outputs.new_version }}
-      # Runs on main after the pin commit: trusted cache namespace.
-      cache-scope: trusted
+      # The pin lives on a candidate branch, not main: keep the PR cache
+      # namespace so this pre-verification can never feed release builds.
+      cache-scope: pr
+
+  open-pr:
+    # Open (or update) exactly one candidate PR after build-aar pre-verified
+    # the new pin. The PR is the only path into main: branch protection still
+    # demands the validate-merge check before a merge.
+    needs: [resolve, pin-android-aar, build-aar]
+    if: needs.resolve.outputs.android_update_needed == 'true' && needs.pin-android-aar.outputs.pin_changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Open or update the candidate PR
+        run: |
+          set -euo pipefail
+          BRANCH="mihomo/android-pin"
+          NEW_VERSION="${{ needs.resolve.outputs.new_version }}"
+          OLD_VERSION="${{ needs.resolve.outputs.android_pinned }}"
+          BODY="$(cat <<EOF"
+          Automated candidate: pin the mobile Mihomo builds (Android + iOS wrapper go.mod) from '${OLD_VERSION}' to '${NEW_VERSION}'.
+
+          - Upstream release: https://github.com/MetaCubeX/mihomo/releases/tag/${NEW_VERSION}
+          - Pre-verification: the reusable AAR workflow built and verified this exact version in the run above before this PR was opened.
+          - Desktop pin (scripts/assets.lock.json) is tracked by a separate staleness issue and is intentionally NOT part of this PR.
+
+          ## Merge gate
+
+          This PR was opened by 'github-actions[bot]' with the built-in 'GITHUB_TOKEN',
+          so GitHub does not auto-trigger the 'pull_request' validation on it.
+          Before merging, a maintainer must let **Auto · Validate ClashEdge** run on
+          this PR head (e.g. push an empty commit to the branch, or re-run the
+          workflow targeting it) so the required 'validate-merge' check can gate
+          the merge. Do not bypass branch protection to merge this PR.
+          EOF"
+          )
+          existing="$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number')"
+          if [ -n "$existing" ]; then
+            echo "Updating existing candidate PR #$existing"
+            gh pr edit "$existing" --title "chore(mihomo): pin mobile builds to $NEW_VERSION" --body "$BODY"
+          else
+            gh pr create --base main --head "$BRANCH" \
+              --title "chore(mihomo): pin mobile builds to $NEW_VERSION" \
+              --body "$BODY"
+          fi
 
   report-failure:
     needs: [resolve, build-aar]
@@ -131,21 +204,24 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        with:
-          script: |
-            await github.rest.issues.create({
-              owner: 'akaspyrean',
-              repo: 'clashedge',
-              title: `⚠️ mihomo ${{ needs.resolve.outputs.new_version }} Android AAR build failed`,
-              body: [
-                'The `Upstream update` workflow failed while rebuilding the Android AAR.',
-                '',
-                `- Target version: \`${{ needs.resolve.outputs.new_version }}\``,
-                `- Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}`,
-                '',
-                'Fix the build (usually NDK / Go version compatibility) and re-run this workflow manually.',
-              ].join('\n'),
-              labels: ['android', 'mihomo', 'automation-failed'],
-            });
+      - name: Open a failure issue for the failed version (deduplicated)
+        run: |
+          set -euo pipefail
+          NEW_VERSION="${{ needs.resolve.outputs.new_version }}"
+          title="mihomo $NEW_VERSION Android AAR build failed"
+          # Deduplicate: the weekly schedule must not pile up one issue per
+          # retry of the same failed version.
+          if [ -z "$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number')" ]; then
+            gh issue create --title "$title" --label android --label mihomo --label automation-failed --body "
+          The 'Update Mihomo Core' workflow failed while pre-building the Android AAR for mihomo '${NEW_VERSION}'.
+
+          - Target version: '${NEW_VERSION}'
+          - Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          No candidate PR was opened for this version. Fix the build (usually NDK / Go version compatibility) and re-run this workflow manually.
+          "
+          fi
+
