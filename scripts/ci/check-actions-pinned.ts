@@ -19,7 +19,6 @@ export function findUnpinnedUses(files: Array<{ file: string; content: string }>
       const match = line.match(/^\s*(?:-\s*)?uses:\s*([^\s#]+)/);
       if (!match) return;
       const value = match[1];
-      // Local composite actions and docker references are not tag-pinned.
       if (value.startsWith("./") || value.startsWith("docker://")) return;
       if (!/@[0-9a-f]{40}$/.test(value)) {
         problems.push({ file, line: index + 1, value });

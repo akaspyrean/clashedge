@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-// Merge gate (validation layer 4).
-//
-// Fails unless every job that the change classification requires succeeded.
-// A skipped job is accepted only when the job contract says it was not
-// required; a job skipped because a dependency failed is therefore a failure,
-// not a pass. Missing, failed and cancelled jobs always fail.
-//
-// Inputs (environment):
-//   GATE_EVENT          github.event_name
-//   GATE_CLASSIFICATION JSON produced by scripts/ci/classify-changes.ts
-//   GATE_RESULTS        ${{ toJSON(needs) }}
 
 import { appendFileSync } from "node:fs";
 import { GATE_JOBS, expectedJobs } from "./job-contract.ts";
