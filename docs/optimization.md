@@ -20,6 +20,8 @@
 | L-04 | 订阅生效不再重启内核 | 激活 Profile（含 6h 订阅刷新）从 `core.restart()` 改为运行中优先 `reload_config()` 热重载，失败才回退重启；避免更新订阅时中断全部连接 | `clash-edge` 编译 + clippy（运行时验证需真机） |
 | L-05 | 节点切换滞后 | 网络记忆选点增加 10% 比率阈值：挑战者必须明显优于当前节点才切换，探测噪声不再导致来回切换 | `node_health` 单测（保留当前节点 / 明显更优时切换） |
 
+| K-01 | 内核治理：候选分支 PR | `hybrid-update-mihomo-core` 的 `pin-android-aar` 不再直接推送 `main`（分支保护曾拒绝该推送并跳过 AAR 构建）；改为固定候选分支 `mihomo/android-pin` → `build-aar` 预验证（cache-scope: pr）→ 单一候选 PR（幂等更新）→ 失败 issue 查重 | 工作流逻辑核查 + 提交 `fa7dced`；PR 触发 CI 需维护者推空提交（PR body 已说明） |
+
 ## 审计发现（已核实）
 
 | 领域 | 现状 | 结论 |
