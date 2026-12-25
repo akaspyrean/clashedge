@@ -14,11 +14,7 @@ pub struct SystemProxyConfig {
 
 const KEY_PATH: &str = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
 
-/// ClashEdge 接管期间写入 Windows 的完整、可比较状态。
-///
 /// ownership 判定必须比较完整状态，而不只是 `ProxyServer`。这样用户或其他软件
-/// 在运行期间修改 ProxyOverride / PAC 后，退出路径也会认定 ownership 已丢失，
-/// 不会覆盖对方的后续修改。
 pub fn managed_proxy_config(mixed_port: u16) -> SystemProxyConfig {
     SystemProxyConfig {
         enabled: true,
@@ -58,10 +54,7 @@ fn parse_bypass_list(raw: &str) -> Vec<String> {
         .collect()
 }
 
-/// 打开 Internet Settings 注册表键。
 /// 必须带 KEY_WRITE：winreg 0.11 的 `open_subkey` 默认只以 KEY_READ 打开，
-/// 之后 `set_value` 会因拒绝访问（ERROR_ACCESS_DENIED / error 5）失败，
-/// 这正是"系统代理"开关报 error 5 的根因。
 #[cfg(windows)]
 fn open_key() -> Result<winreg::RegKey> {
     open_key_at(KEY_PATH)
@@ -98,10 +91,6 @@ fn notify_wininet_changed() {
     }
 }
 
-/// 精确恢复一份已经持久化的 Windows 代理快照。
-///
-/// 该函数会写回 ProxyServer、ProxyOverride、ProxyEnable 与 AutoConfigURL 的完整
-/// 状态（快照无 PAC 时会删除 AutoConfigURL）。它只能由已经确认 ownership 的
 /// journal 路径调用；普通“关闭”不能用它覆盖未知的用户状态。
 #[cfg(windows)]
 pub fn restore_system_proxy(snapshot: &SystemProxyConfig) -> Result<()> {
@@ -118,7 +107,6 @@ fn apply_to_key(
     auto_config_url: Option<&str>,
 ) -> Result<()> {
     if enabled {
-        // 先删 AutoConfigURL：PAC 与静态代理并存时 WinINet 行为不确定，
         // 接管期间必须保证只有我们的静态代理生效。
         let _ = key.delete_value("AutoConfigURL");
         key.set_value("ProxyServer", &address)
@@ -221,7 +209,6 @@ mod tests {
 
     #[test]
     fn test_legacy_journal_json_with_enable_loopback_still_deserializes() {
-        // 旧版本 journal 里存有已移除的 enable_loopback 字段：
         // serde 默认忽略未知字段，旧 JSON 必须继续可反序列化。
         let legacy = r#"{
             "enabled": false,
@@ -237,7 +224,6 @@ mod tests {
 
     #[test]
     fn test_missing_auto_config_url_defaults_to_none() {
-        // 旧快照没有 auto-config-url 键 → #[serde(default)] 容错为 None
         let legacy = r#"{ "enabled": true, "address": "1.2.3.4:8080", "bypass-list": ["a"] }"#;
         let config: SystemProxyConfig = serde_json::from_str(legacy).unwrap();
         assert!(config.auto_config_url.is_none());
@@ -271,7 +257,6 @@ mod tests {
         );
     }
 
-    // A：写→读往返后 bypass_list 与写入一致（注册表层在下面的冒烟测试覆盖）。
     #[test]
     fn join_then_parse_roundtrips_bypass_list() {
         let list = vec![
@@ -307,7 +292,6 @@ mod tests {
                 "localhost".to_string()
             ]
         );
-        // 反向混合同样成立。
         assert_eq!(
             parse_bypass_list("<local>,127.0.0.1;localhost"),
             vec![
@@ -318,7 +302,6 @@ mod tests {
         );
     }
 
-    // C：标准分号格式可读取。
     #[test]
     fn parse_bypass_list_reads_semicolon_form() {
         assert_eq!(
@@ -332,11 +315,9 @@ mod tests {
         );
     }
 
-    // D：空 ProxyOverride 正常处理为空列表。
     #[test]
     fn parse_bypass_list_handles_empty_string() {
         assert!(parse_bypass_list("").is_empty());
-        // 仅分隔符/空白也应被规整为空列表。
         assert!(parse_bypass_list(";,").is_empty());
         assert!(parse_bypass_list(" ; ").is_empty());
     }
@@ -353,19 +334,11 @@ mod tests {
         assert!(managed.auto_config_url.is_none());
     }
 
-    /// Windows Registry 冒烟测试：对**独立的测试子键**做真实的写→读→删，
-    /// 验证 `apply_to_key` / `read_from_key` 与 winreg 的真实往返，而不是只测
     /// 纯数据结构。绝不动用户真实的 Internet Settings 键（`KEY_PATH`）。
-    ///
-    /// 需要 HKCU 可写（正常用户上下文即可，无需管理员）。
-    /// 通过检查：写入 enabled=true→读取 enabled/address/bypass 一致；
-    /// 写入 enabled=false→ProxyEnable 清 0 且 PAC 写回。
     #[test]
     fn registry_apply_and_read_roundtrip_on_test_subkey() {
         use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
 
-        // 单层时间戳子键：delete_subkey_all 恰好删掉整棵测试键，不残留中间父层；
-        // 并行/多次运行互不冲突。
         let subkey = format!(
             r"Software\ClashEdgeTestSysProxy-{}",
             std::time::SystemTime::now()
@@ -382,7 +355,6 @@ mod tests {
         assert!(!baseline.enabled, "fresh subkey must not be enabled");
         assert!(baseline.auto_config_url.is_none());
 
-        // 1. 写入 enabled=true：ProxyServer / ProxyOverride / ProxyEnable=1
         apply_to_key(
             &key,
             true,
@@ -419,7 +391,6 @@ mod tests {
         restore_to_key(&key, &no_pac).expect("restore snapshot without PAC");
         assert_eq!(read_from_key(&key).unwrap(), no_pac);
 
-        // 2. 写入 enabled=false 且带原 PAC：ProxyEnable=0 + AutoConfigURL 写回
         apply_to_key(&key, false, "", &[], Some("http://127.0.0.1:1080/pac"))
             .expect("apply disabled with pac");
         let disabled = read_from_key(&key).expect("read disabled");
@@ -429,9 +400,6 @@ mod tests {
             Some("http://127.0.0.1:1080/pac")
         );
 
-        // 3. 写入 enabled=false 且无 PAC：ProxyEnable 清 0。AutoConfigURL 保持
-        //    上一步写入的值不变——apply_to_key 的语义是「调用方无 PAC 快照时
-        //    不碰注册表里可能存在的其他值」，因此第 2 步写入的 PAC 应保留。
         apply_to_key(&key, false, "", &[], None).expect("apply disabled no pac");
         let cleared = read_from_key(&key).expect("read cleared");
         assert!(!cleared.enabled);
@@ -442,17 +410,12 @@ mod tests {
         );
 
         // 清理：先释放 key 句柄再删除子键——Windows 上不能删除仍被句柄占用的键，
-        // winreg 的 delete_subkey_all 在句柄未 drop 时会静默失败导致测试子键泄漏。
-        // 用 expect 断言删除成功，泄漏即测试失败。
         drop(key);
         base.delete_subkey_all(&subkey)
             .expect("test subkey must be removed to avoid leaking into HKCU");
     }
 }
-// ── Non-Windows: macOS (scutil/networksetup) and Linux (GNOME gsettings) ───
 
-/// Parse `scutil --proxy` output into a snapshot (pure; unit-tested).
-/// Example lines: `HTTPEnable : 1`, `HTTPProxy : 127.0.0.1`, `HTTPPort : 7890`.
 #[cfg_attr(windows, allow(dead_code))]
 pub fn parse_scutil_proxy(text: &str) -> SystemProxyConfig {
     let mut enabled = false;
@@ -512,21 +475,16 @@ pub fn parse_scutil_proxy(text: &str) -> SystemProxyConfig {
     }
 }
 
-/// GNOME proxy mode (`gsettings get org.gnome.system.proxy mode`) is manual/auto.
 #[cfg_attr(windows, allow(dead_code))]
 pub fn parse_gsettings_mode(raw: &str) -> bool {
     matches!(raw.trim().trim_matches('\''), "manual" | "auto")
 }
 
-/// Strip the single quotes GNOME gsettings prints around string values.
 #[cfg_attr(windows, allow(dead_code))]
 pub fn parse_gsettings_string(raw: &str) -> String {
     raw.trim().trim_matches('\'').to_string()
 }
 
-/// Map a macOS default interface to its network service name (pure).
-/// `networksetup -listnetworkserviceorder` output pairs `(N) Name` headers
-/// with `(Hardware Port: ..., Device: en0)` lines.
 #[cfg_attr(windows, allow(dead_code))]
 pub fn macos_service_for_device(order_output: &str, device: &str) -> Option<String> {
     let mut current: Option<String> = None;

@@ -16,15 +16,8 @@ fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
     trimmed
 }
 
-/// 参考包 参考包启动器布局：数据目录由环境变量 `CLASH_EDGE_DATA_DIR` 显式指定。
-///
-/// 0.8.5 参考包（`docs/ClashEdge-portable-0.8.5.zip`）的根 `ClashEdge.exe` 是一个
-/// 参考包启动器：它把 `CLASH_EDGE_DATA_DIR` 指向包根 `Data/`，同时把 `HOME`/
-/// `APPDATA`/`LOCALAPPDATA` 也重定向进 `Data/`，再启动 `App\ClashEdge\ClashEdge.exe`
 /// （Tauri 应用本体）。因此内层 exe 不能靠 `current_exe` 旁边的 `portable.dat`
 /// 判断数据目录（它在 `App\ClashEdge\` 子目录里），必须优先读环境变量。
-///
-/// 当前源码同时支持这套布局与原生便携布局（`App/portable.dat`），二者不互斥。
 fn env_data_dir() -> Option<PathBuf> {
     crate::util::elevation::relaunch_data_dir()
         .map(PathBuf::from)
@@ -91,10 +84,6 @@ pub fn portable_indicators(exe_dir: Option<&Path>) -> (bool, Option<PathBuf>, bo
         return (true, Some(app_dir), false);
     }
 
-    // App/ 目录本身存在 → 仍视为便携。即使 portable.dat 与内核都缺失
-    // （部分解压、杀软拦截 34MB 内核、或新旧包文件混用），也走便携分支，
-    // 报「App/clash-edge-core.exe 缺失」的明确提示；否则会误判为安装版、
-    // 去查 sidecar 目录，报出「Expected sidecar...」的困惑文案（用户实际踩中）。
     if app_dir.is_dir() {
         return (true, Some(app_dir), false);
     }
@@ -103,7 +92,6 @@ pub fn portable_indicators(exe_dir: Option<&Path>) -> (bool, Option<PathBuf>, bo
 }
 
 pub fn get_app_data_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf> {
-    // 参考包布局：启动器已把数据目录用环境变量指向包根 Data/。
     // 内层 exe 在 App\ClashEdge\ 子目录，无法靠自身位置推断，必须优先用环境变量。
     if let Some(dir) = env_data_dir() {
         std::fs::create_dir_all(&dir)?;
@@ -307,8 +295,6 @@ pub fn open_in_explorer<P: AsRef<Path>>(path: P) -> Result<()> {
     Ok(())
 }
 
-/// 校验并净化 Profile 名称：规则由共享业务核统一定义（跨 Windows / Android /
-/// iOS 与备份格式一致）。所有 profile 命令的 `profiles/<name>.yaml`
 /// 路径构造都必须先过此校验（防路径穿越）。
 pub fn sanitize_profile_name(name: &str) -> Result<String> {
     clashedge_core::profile_name::sanitize_profile_name(name)
@@ -319,7 +305,6 @@ pub fn sanitize_profile_name(name: &str) -> Result<String> {
 mod tests {
     use super::*;
 
-    /// 每个用例独立临时目录（cargo test 并行跑，共用一个进程 PID，
     /// 必须用 tag 区分避免互相踩踏）。
     fn temp_root(tag: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
@@ -345,7 +330,6 @@ mod tests {
 
     #[test]
     fn portable_indicators_self_heal_without_marker() {
-        // 复制/改名后 portable.dat 丢失，但内核在 App/ 里 → 仍判定便携
         let root = temp_root("self-heal");
         let app = root.join("App");
         std::fs::create_dir_all(&app).unwrap();
@@ -380,7 +364,6 @@ mod tests {
 
     #[test]
     fn portable_indicators_app_dir_present_counts_as_portable() {
-        // 有 App/ 目录但无 marker 也无内核（部分解压/杀软拦截）→ 仍判定便携，
         // 避免误判安装版报 sidecar 困惑文案；缺内核由便携分支给明确提示。
         let root = temp_root("app-no-core");
         let app = root.join("App");
@@ -392,7 +375,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// `env_data_dir` 解析参考包启动器设置的环境变量（指向包根 Data/）。
     #[test]
     fn env_data_dir_parses_launcher_layout() {
         let data = temp_root("env-data").join("Data");
@@ -400,9 +382,7 @@ mod tests {
             std::env::set_var("CLASH_EDGE_DATA_DIR", &data);
         }
         assert_eq!(env_data_dir(), Some(data.clone()));
-        // portable_root 取 data 的父目录（包根）
         assert_eq!(portable_root(), Some(data.parent().unwrap().to_path_buf()));
-        // 环境变量存在即视为便携
         assert!(is_portable_mode());
         unsafe {
             std::env::remove_var("CLASH_EDGE_DATA_DIR");
@@ -411,7 +391,6 @@ mod tests {
     }
 
     /// 尾点在 Windows 上会被剥离（"foo." 与 "foo" 同文件），必须拒绝；
-    /// 尾空格已被 trim 规范化，无需拒绝。
     #[test]
     fn sanitize_profile_name_rejects_trailing_dot() {
         assert!(sanitize_profile_name("foo.").is_err());
@@ -422,7 +401,6 @@ mod tests {
         assert!(sanitize_profile_name("foo ").is_ok());
     }
 
-    /// 日志脱敏：用户主目录替换为 `~`；非主目录下路径原样保留。
     #[test]
     fn redact_path_for_log_strips_home_prefix() {
         let home =
@@ -441,7 +419,6 @@ mod tests {
         );
         let root_redacted = redact_path_for_log(&home);
         assert_eq!(root_redacted, "~");
-        // 用户主目录外的路径不应被修改
         let external = PathBuf::from(r"D:\Program Files\ClashEdge\Data");
         assert_eq!(redact_path_for_log(&external), external.to_string_lossy());
     }

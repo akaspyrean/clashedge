@@ -124,7 +124,6 @@ pub fn generate_product_data(out_dir: &Path, product_json: &Path) -> io::Result<
     }
     out.push_str("];\n");
 
-    // Rule-set behavior: only `domain` sets can be shipped as Mihomo MRS.
     let behaviors = doc
         .get("rule_set_behaviors")
         .and_then(|v| v.as_object())

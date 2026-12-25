@@ -1,9 +1,3 @@
-//! Windows platform primitives for the portable launcher.
-//!
-//! Only the launcher needs these: junctions, the package-root mutex, process
-//! inspection and durable file replacement. They are deliberately kept out of
-//! the shared core (which stays platform-independent).
-
 #![cfg(windows)]
 
 use anyhow::{bail, Context, Result};
@@ -40,7 +34,6 @@ const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
 const SYNCHRONIZE: u32 = 0x0010_0000;
 const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 
-/// RAII wrapper for a Win32 handle (`HANDLE` is a pointer in windows-sys 0.61).
 pub(crate) struct OwnedHandle(pub HANDLE);
 
 impl OwnedHandle {
@@ -268,7 +261,6 @@ pub(crate) fn move_file(source: &Path, destination: &Path, replace: bool) -> Res
     Ok(())
 }
 
-/// Opens a file with read access only and `FILE_SHARE_READ` (no writers), so a
 /// local attacker cannot swap the staged ZIP between hash check and extraction.
 pub(crate) fn open_read_locked(path: &Path) -> Result<File> {
     let name = wide(path.as_os_str());

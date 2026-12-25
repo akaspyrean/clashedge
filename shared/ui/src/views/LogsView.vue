@@ -32,7 +32,6 @@ const {
   jumpToLatest,
   counts,
 } = useLogStream();
-// `listEl` 只通过模板 ref="listEl" 绑定（vue-tsc 看不到这种使用）。
 void listEl;
 
 type LevelId = "debug" | "info" | "warning" | "error";
@@ -56,7 +55,6 @@ const levelCounts = computed(() => ({
   error: counts.value?.error ?? 0,
 }));
 
-/** Search plain text by default: user-supplied regular expressions can block the UI. */
 const matcher = computed<(s: string) => boolean>(() => {
   const q = query.value.trim().toLowerCase();
   return q ? (s) => s.toLowerCase().includes(q) : () => true;
@@ -251,7 +249,6 @@ async function onClear() {
   color: var(--ce-accent-fg);
 }
 
-/* 级别形状：DEBUG 无形状 / INFO 圆 / WARN 菱形 / ERROR 横杠。 */
 .mark {
   display: inline-block;
   flex: none;

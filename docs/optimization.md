@@ -20,6 +20,8 @@
 | L-04 | 订阅生效不再重启内核 | 激活 Profile（含 6h 订阅刷新）从 `core.restart()` 改为运行中优先 `reload_config()` 热重载，失败才回退重启；避免更新订阅时中断全部连接 | `clash-edge` 编译 + clippy（运行时验证需真机） |
 | L-05 | 节点切换滞后 | 网络记忆选点增加 10% 比率阈值：挑战者必须明显优于当前节点才切换，探测噪声不再导致来回切换 | `node_health` 单测（保留当前节点 / 明显更优时切换） |
 
+| K-01 | 内核治理：候选分支 PR | `hybrid-update-mihomo-core` 的 `pin-android-aar` 不再直接推送 `main`（分支保护曾拒绝该推送并跳过 AAR 构建）；改为固定候选分支 `mihomo/android-pin` → `build-aar` 预验证（cache-scope: pr）→ 单一候选 PR（幂等更新）→ 失败 issue 查重 | 工作流逻辑核查 + 提交 `fa7dced`；PR 触发 CI 需维护者推空提交（PR body 已说明） |
+
 ## 审计发现（已核实）
 
 | 领域 | 现状 | 结论 |
@@ -34,6 +36,12 @@
 | 节点池去重 | 指纹 + `HashMap`/`HashSet`，线性复杂度 | 已实现，无需改动 |
 | 代理组 | `build_runtime_config` 已做规则去重、节点池去重 | 已优化，不再重复 |
 | DNS / TUN | TUN 已配置 `dns-hijack`（any:53 + tcp）、`auto-route`；IPv6 按宿主能力自适应；系统代理故障时指针仍指向本地端口（失败关闭，不直连） | 静态审计未发现泄漏路径；IPv6 字面地址绕过、DNS 回退等需真机抓包验证 |
+
+
+| K-02 | CI 分类器与合并门禁 | `scripts/ci/*.test.ts` 44 项全部通过；`classify-changes` 对 `packaging/*/mihomo-wrapper/` 触发 `mihomo` 标志与 Android 真品构建；`mihomo-aar` 作业契合 `android_product` | `node --test scripts/ci/*.test.ts` 全绿 |
+| K-03 | 内核完整性校验 | `integrity.rs` 编译期嵌入 `assets.lock.json`，运行时 SHA-256 校验，不匹配拒绝运行；macOS/Linux 无桌面核心资产明确报错而非静默错配 | `cargo test -p clashedge-core` 102 项全绿（含 integrity 单测） |
+| K-04 | 退出/自愈骨架 | `cleanup_on_exit` 恢复系统代理 + TUN 关闭 + 所有权校验的进程清杀；`supervisor` circuit breaker + 退避 + 健康检查；`apply_proxy_mode`/`activate_profile` 优先 `reload_config` 热重载，失败才回滚重启 | 代码核查（环境缺 MinGW，壳层 lib 无法编译；核心 crate 已绿） |
+| K-05 | 安全渠道 | `SECURITY.md` 指向 GitHub 私有漏洞报告（Security tab）+ 邮件；email 为示例占位符，建议替换为真实可用地址 | 文档核查 |
 
 ## 基准测量（clashedge-bench）
 
@@ -53,6 +61,16 @@ Get-Content tests/fixtures/subscription/01_basic_ss_vmess.yaml -Raw \
 | 合成 1000 节点（111 KB） | 1000 | 173 KB | 15 119 µs | 9 074 µs | 2 181 µs | 3 304 µs | 170 µs |
 
 结论：订阅→运行时配置管线在 1000 节点规模约 15 ms，解析与序列化是主要成本；对冷启动目标而言不是主要瓶颈，后续优化应优先测量完整应用（WebView + Mihomo）而不是在这里做无收益微优化。
+
+| K-06 | 智能选点（P4） | 网络记忆（30 天 TTL、按网络指纹隔离、≤500 节点/≤50 会话、自动清理）+ 10% 切换迟滞 + 多数可用性门槛；前端 `useAdaptiveProbe`（30s 下限、按年龄调度）+`useNodeRetest`（并发去重）+`select` 手动优先；无 AI 模型、无额外运行时 | `node_health.rs` 代码核查；`cargo test -p clashedge-core` 全绿 |
+
+| K-07 | 前端质量门（P3 基线） | `pnpm typecheck` 通过；vitest 30 文件 195 用例全绿；`vite build` 1.17s 生成 dist 32 文件约 419 KB（与 docs 审计一致，非包体瓶颈） | 实测通过 |
+| K-08 | i18n 键（P5） | `common.confirm`/`common.cancel` 存在于 en-US.yaml 与 zh-CN.yaml；vitest 的 intlify 提示为 jsdom harness artifact（backend 短接口未模拟），非生产缺陷 | 测试未失败，生产键存在 |
+| K-09 | 设计 Token 单一真源（P6） | `design/generated/native-tokens.json` 明确标注由 `design/tokens.json` 通过 `scripts/tokens/build.ts` 生成，do not edit | 文件头注释 + build.ts 核查 |
+| K-10 | 状态语义准确性（P5） | `CoreStatus`：Stopped/Starting/Running/Stopping/Error/Recovering，区分“核心运行”与“网络连接正常”，支撑准确 UI 状态 | manager.rs 代码核查 |
+| K-11 | Cargo.lock 重复依赖（P6） | 35 个名多版本，均为 tauri 生态的 semver 不兼容传递依赖（如 windows-sys 多版本）；机械合并会破坏构建，保持不动 | Cargo.lock 核查（KEEP） |
+
+| K-12 | 工程收敛：文档与实现一致（P6） | 工具链已移除 PowerShell（baed6e3），但注释仍引用已删除的 scripts/windows/*.ps1、scripts/ci/quality.ps1；已修正 manual-release-clashedge.yml 两处注释与 .cargo/config.toml，全库零 .ps1 残留 | grep 全库 .ps1：0 个文件 |
 
 ## 待办（按预期收益排序）
 

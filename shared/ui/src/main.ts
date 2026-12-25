@@ -58,8 +58,6 @@ async function bootstrap() {
     });
   });
 
-  // 托盘右键修改的配置（代理模式/系统代理/TUN/配置混合）须同步回 UI：
-  // 后端统一编排层 apply_* 已持久化并 emit 对应事件，这里监听后重载配置，
   // 保证「界面状态 = 应用状态」（否则托盘改了设置，设置页仍显示旧值）。
   const reloadConfig = () => void useConfigStore().load();
 

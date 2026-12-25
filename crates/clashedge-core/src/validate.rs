@@ -1,4 +1,3 @@
-// T08: 统一订阅/节点/服务器校验逻辑到共享业务核。
 // 这些纯函数在 Windows / Android / iOS 间必须字节兼容，禁止在平台壳层复制实现。
 
 #![forbid(unsafe_code)]
@@ -233,10 +232,7 @@ pub fn validate_subscription_content(text: &str) -> Result<(), ValidationError> 
     Ok(())
 }
 
-/// 严格校验（用于手动创建 / 编辑 profile，以及归一化后的最终文本）：
-/// 在 `validate_subscription_content` 之上增加节点名约束——
 /// 必须是字符串、不得重复、不得与内置分组 / mihomo 保留策略重名。
-/// 这些冲突若放行，会在 mihomo 启动时才以晦涩错误暴露并触发回滚。
 /// 此外必须包含非空 `proxies` 序列；纯 URI-list / 无 proxies 的 YAML 直接拒绝。
 pub fn validate_profile_strict(text: &str) -> Result<(), ValidationError> {
     validate_subscription_content(text)?;
@@ -274,8 +270,6 @@ pub fn validate_profile_strict(text: &str) -> Result<(), ValidationError> {
     Ok(())
 }
 
-/// Node names that would collide with mihomo built-ins or ClashEdge's own
-/// policy groups. The group names come from `shared/product.json` through the
 /// generated `product_data` module: never duplicate those literals here.
 pub const RESERVED_NODE_NAMES: &[&str] = &[
     "DIRECT",
@@ -475,15 +469,7 @@ pub fn parse_host_ip(host: &str) -> Option<IpAddr> {
         .ok()
 }
 
-/// 全球可路由公网地址白名单：只有"全球可路由公网地址"才允许。
-///
-/// 这是全平台唯一的 SSRF 地址判定实现（Windows shell、Android FFI 共用）。
-/// 语义与 IANA IPv4/IPv6 Special-Purpose Address Registry 中
-/// "Globally Reachable = False" 的段一致，并按 std `is_global` 同款逻辑
-/// 手写实现——stable 工具链上 `is_global()` 仍属 nightly-only 的 `ip` feature。
-///
 /// 关键点：IPv4-mapped（::ffff:a.b.c.d）必须解包按内嵌 V4 判定，否则可用
-/// `http://[::ffff:127.0.0.1]:9090/` 绕过。
 pub fn is_globally_routable(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_globally_routable_v4(v4),
@@ -511,8 +497,6 @@ fn is_globally_routable_v4(v4: Ipv4Addr) -> bool {
 
 fn is_globally_routable_v6(v6: Ipv6Addr) -> bool {
     let seg = v6.segments();
-    // ::/96：前 6 组为 0（含 :: 与 ::1，以及 ::a.b.c.d）；
-    // IPv4-mapped 的第 6 组是 0xffff，不受影响。
     if seg[0] == 0 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0 && seg[4] == 0 && seg[5] == 0 {
         return false;
     }

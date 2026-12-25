@@ -94,9 +94,7 @@ pub fn finalize(
     let mut warnings = warnings;
 
     // Renaming a reserved node must not collide with a node that already has
-    // the generated name (e.g. "DIRECT" + "DIRECT (node)"). Track every name
     // and pick the first free suffix; otherwise mihomo receives duplicate
-    // proxy names and rejects the config.
     let mut names: HashSet<String> = proxies
         .iter()
         .filter_map(|node| node.get("name").and_then(|v| v.as_str()))

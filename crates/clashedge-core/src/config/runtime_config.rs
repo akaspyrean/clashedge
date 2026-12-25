@@ -26,7 +26,6 @@ fn profile_section_val() -> &'static Value {
         .get_or_init(|| serde_norway::from_str(PROFILE_SECTION_YAML).expect("PROFILE_SECTION_YAML"))
 }
 
-/// 序列化失败统一映射为结构化配置错误（普通配置数据不会失败；
 /// 一旦失败说明模型出现了非法值，必须明确报错而非静默跳过）。
 fn ser<T: serde::Serialize>(value: &T) -> Result<Value, ApplicationError> {
     serde_norway::to_value(value).map_err(|e| {
@@ -50,10 +49,7 @@ pub fn build_runtime_config(
     build_runtime_config_with_proxies(app, profile_proxies, external_controller_pipe)
 }
 
-/// Parse the `proxies` list out of one subscription body.
-///
 /// An empty `proxies:` list is treated as "not provided" so it cannot mask
-/// nodes imported explicitly through `extra`.
 fn parse_profile_proxies(
     profile_content: Option<&str>,
 ) -> Result<Option<Vec<Value>>, ApplicationError> {
@@ -80,12 +76,7 @@ fn parse_profile_proxies(
         .cloned())
 }
 
-/// Override for one built-in rule provider (e.g. a Mihomo MRS file).
-///
-/// `extra_path` points at a classical provider holding the rules the primary
 /// file cannot represent (a domain MRS file carries only domain patterns;
-/// IP-CIDR lines from the same YAML master go here) and is consulted right
-/// after the primary provider in the rule chain with the same target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleSetProvider {
     pub behavior: String,
@@ -94,8 +85,6 @@ pub struct RuleSetProvider {
     pub extra_path: Option<String>,
 }
 
-/// Build the runtime config with explicit rule-provider overrides keyed by
-/// built-in rule set name. Empty overrides produce the default file providers.
 pub fn build_runtime_config_with_providers(
     app: &ApplicationConfig,
     profile_proxies: Option<Vec<Value>>,
@@ -186,7 +175,6 @@ fn build_runtime_config_inner(
 
     let mut dns_val = ser(&app.dns)?;
     if let Some(dns_map) = dns_val.as_mapping_mut() {
-        // App-only fields: consumed by the Rust fetch guard, unknown to Mihomo.
         dns_map.remove(Value::String("disable-doh".to_string()));
         dns_map.remove(Value::String("doh-endpoints".to_string()));
         if app.dns.disable_doh {
@@ -233,8 +221,6 @@ fn build_runtime_config_inner(
     put!("global-client-fingerprint", Value::from("chrome"));
     // Pin the low-memory geodata paths explicitly: upstream defaults are
     // `memconservative` + `succinct` today, and a default flip must not
-    // silently multiply the core's memory. ClashEdge owns geodata updates
-    // (signed manifest), so the core's own updater stays off.
     put!("geodata-loader", Value::from("memconservative"));
     put!("geosite-matcher", Value::from("succinct"));
     put!("geo-auto-update", Value::from(false));
@@ -266,8 +252,6 @@ fn build_runtime_config_inner(
             .iter()
             .filter_map(|p| p.get("name").and_then(|n| n.as_str()).map(str::to_string))
             .collect();
-        // (group injection below works on borrowed names; the node list is
-        // moved into the runtime map afterwards instead of being cloned)
         if !node_names.is_empty() {
             for group in groups.iter_mut() {
                 let Some(gmap) = group.as_mapping_mut() else {
@@ -308,8 +292,6 @@ fn build_runtime_config_inner(
     }
 
     let mut drop_auto_group = false;
-    // Move (not clone) the unified node list into the runtime map: it was the
-    // largest single duplicated allocation in the config pipeline.
     if let Some(proxies) = effective_proxies {
         put!("proxies", Value::Sequence(proxies));
     }
@@ -366,13 +348,9 @@ fn build_runtime_config_inner(
             }
         }
     }
-    // Groups are already YAML values: move them instead of serialize+clone.
     put!("proxy-groups", Value::Sequence(groups));
 
-    // Duplicate rules are semantically dead (first match wins, so a later copy
     // can never fire) but Mihomo keeps every entry. Keep the first occurrence.
-    // An override with split-out rules (extra_path) adds its companion provider
-    // on the very next rule with the same target: same action, same priority.
     let mut seen_rules = std::collections::HashSet::new();
     let mut rules: Vec<String> = Vec::with_capacity(app.rules.len());
     for rule in &app.rules {
@@ -672,7 +650,6 @@ mod tests {
                 .unwrap();
             assert_eq!(first, GROUP_MANUAL, "{scenario} must default to manual");
         }
-        // 人工智能 / 影音视听不再有专属的「· 自动优选」子组，只剩内置主组本身。
         let scenario_groups: Vec<&str> = groups
             .iter()
             .filter_map(|g| g.get("name").and_then(Value::as_str))
@@ -697,7 +674,6 @@ mod tests {
             .as_sequence()
             .unwrap();
         // The removed fallback group must not come back under any name or be
-        // referenced by another group (the old code both created and rewired it).
         assert!(!groups
             .iter()
             .any(|g| g.get("name").and_then(Value::as_str) == Some("人工兜底")));
@@ -888,11 +864,9 @@ mod tests {
             extra.get("path").and_then(Value::as_str),
             Some("./rules/direct-extra.yaml")
         );
-        // No extra provider for a set without split-out rules.
         assert!(rule_providers.get("ad-extra").is_none());
         let ad = rule_providers.get("ad").unwrap().as_mapping().unwrap();
         assert_eq!(ad.get("format").and_then(Value::as_str), Some("mrs"));
-        // Untouched built-in provider keeps the default YAML path.
         let proxy = rule_providers.get("proxy").unwrap().as_mapping().unwrap();
         assert_eq!(
             proxy.get("behavior").and_then(Value::as_str),

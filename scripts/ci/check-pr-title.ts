@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // PR titles are the merge commits on main: they must be English
-// Conventional Commits. The subject is restricted to printable ASCII so a
 // Chinese title cannot slip through.
 
 import { pathToFileURL } from "node:url";

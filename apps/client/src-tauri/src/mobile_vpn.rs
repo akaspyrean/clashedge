@@ -16,10 +16,7 @@ const STATUS_POLL: Duration = Duration::from_millis(300);
 
 static VPN_OP: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 
-/// Serialize mobile VPN lifecycle operations: rapid start/stop taps or a
 /// profile/config transaction can otherwise race the plugin and restart (or
-/// duplicate) the embedded core. The VpnService/PacketTunnel remains the sole
-/// owner of the core; this only serializes the Rust commands feeding it.
 fn lifecycle_lock() -> &'static tokio::sync::Mutex<()> {
     VPN_OP.get_or_init(|| tokio::sync::Mutex::new(()))
 }
@@ -201,7 +198,6 @@ pub fn status_json(app: &AppHandle) -> Result<serde_json::Value> {
     }))
 }
 
-/// One real chain probe after startup, in the background: fills the link
 /// health cache that the patrol cannot compute on Android (it needs a child
 /// process). Adds a single request, never blocks the start command.
 fn spawn_link_probe(app: AppHandle) {

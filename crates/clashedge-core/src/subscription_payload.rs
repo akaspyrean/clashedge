@@ -43,8 +43,6 @@ impl std::fmt::Display for PayloadError {
 
 impl std::error::Error for PayloadError {}
 
-/// A proxy provider declared in the subscription that needs platform I/O
-/// (HTTP fetch or file read) before its nodes can join the pool.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExternalProvider {
     pub name: String,
@@ -52,11 +50,6 @@ pub struct ExternalProvider {
     pub spec: Mapping,
 }
 
-/// Parsed subscription content that is not finalized yet.
-///
-/// The platform shell expands [`external_providers`](Self::external_providers)
-/// with its own SSRF-guarded client, then hands everything to
-/// [`finish_payload`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct PayloadParts {
     pub proxies: Vec<Value>,
@@ -65,10 +58,6 @@ pub struct PayloadParts {
     had_provider_section: bool,
 }
 
-/// Decode a subscription document into normalized pieces without finalizing.
-///
-/// Pure parsing, limits and inline-provider expansion happen here. Remote
-/// (`type: http`) and `type: file` providers are returned for the shell to
 /// expand; they are never fetched by the shared core.
 pub fn split_payload(text: &str) -> Result<PayloadParts, PayloadError> {
     if text.len() > MAX_PAYLOAD_BYTES {
@@ -96,10 +85,6 @@ pub fn split_payload(text: &str) -> Result<PayloadParts, PayloadError> {
     }
 }
 
-/// Append externally expanded provider nodes, then finalize the subscription.
-///
-/// `expanded` holds `(provider-name, nodes)` pairs; each node name receives the
-/// provider prefix exactly like inline providers do.
 pub fn finish_payload(
     parts: PayloadParts,
     expanded: Vec<(String, Vec<Value>)>,
@@ -124,12 +109,6 @@ pub fn finish_payload(
     .map_err(PayloadError::Normalize)
 }
 
-/// Decode a subscription body into normalized Mihomo proxy mappings.
-///
-/// Remote (`type: http`) and `type: file` providers are intentionally *not*
-/// expanded here: the platform shell fetches them with its own SSRF-guarded
-/// client and appends the nodes. Inline providers are expanded, matching the
-/// Windows normalizer, so Android supports the same local-only shape.
 pub fn parse_payload(text: &str) -> Result<NormalizedSubscription, PayloadError> {
     let mut parts = split_payload(text)?;
     for provider in std::mem::take(&mut parts.external_providers) {
@@ -214,13 +193,7 @@ fn uri_parts(text: &str) -> Result<PayloadParts, PayloadError> {
 
 pub type SharedPayload = Result<std::sync::Arc<NormalizedSubscription>, PayloadError>;
 
-/// Decode a batch of subscription bodies, parsing each distinct content once.
-///
-/// Multi-subscription merges call `parse_payload` for every enabled profile;
-/// byte-identical bodies (the same subscription imported under two names, a
 /// copied local profile) must not be decoded twice. The result keeps input
-/// order and equal payloads share one `Arc`, so callers can also tell cheaply
-/// whether two sources are the same content.
 pub fn parse_payloads<'a>(payloads: impl IntoIterator<Item = &'a str>) -> Vec<SharedPayload> {
     let mut cache: std::collections::HashMap<&'a str, SharedPayload> =
         std::collections::HashMap::new();

@@ -1,9 +1,3 @@
-// src-tauri/src/config/persistence.rs
-//! 配置文件读写与 ConfigManager
-//! 负责：读取 Data/config.yaml、原子写入、旧版配置迁移、对外命令的数据源
-//!
-//! 单一数据源：`ConfigManager` 持有一个 `Arc<RwLock<Config>>`，
-//! `CoreManager`（mihomo 运行时）共享同一个 Arc。所有读取/修改都走同一把锁，
 //! 任何修改必须同时完成"内存修改 + 原子落盘"（见 `set_config` 等）。
 
 use std::path::{Path, PathBuf};
@@ -158,9 +152,6 @@ impl Default for ConfigManager {
     }
 }
 
-/// 去除 UTF-8 BOM。Windows 记事本及部分编辑器保存 UTF-8 时会写 BOM
-/// （0xEFBBBF），serde_norway 不认 BOM 开头，会解析失败进而触发迁移、
-/// 最终导致启动 panic（退出码 101）。读取时统一剥离。
 pub fn strip_utf8_bom(content: &str) -> &str {
     content.trim_start_matches('\u{feff}')
 }
@@ -269,13 +260,7 @@ pub fn find_corrupt_backup(config_path: &Path) -> Option<String> {
     backups.last().map(|p| p.to_string_lossy().to_string())
 }
 
-/// 原子写入配置文件：先写临时文件再重命名
-///
 /// 注意：`config.yaml` 是**应用配置**（AppConfig），完整保留应用级字段
-/// （`profile` 激活名、`locale`、`geodata-mode`、`mixin-enabled` 等）。
-/// mihomo 实际加载的是由 `core::config::build_runtime_config` 生成的
-/// 独立运行时配置（runtime-config.yaml），应用配置不再直接喂给 mihomo，
-/// 因此这里不再剔除任何字段——剔除应用级字段属于运行时配置生成阶段。
 pub fn write_config(config_path: &Path, config: &Config) -> Result<()> {
     let yaml = serde_norway::to_string(config)?;
     atomic_write(config_path, yaml.as_bytes())?;
@@ -291,9 +276,7 @@ mod tests {
 
     static COUNTER: AtomicU32 = AtomicU32::new(0);
 
-    /// config.yaml 是完整应用配置（AppConfig）：应用级字段
     /// geodata-mode / profile 必须原样落盘（真实激活依赖 profile 持久化），
-    /// 同时保留 external-controller / secret / tun / dns 默认值，且能读回。
     #[test]
     fn write_config_keeps_full_app_config() {
         let mut config = Config::default();
@@ -429,8 +412,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// UTF-8 BOM 会令 serde_norway 解析失败并触发迁移（迁移重读仍带 BOM，
-    /// 再解析失败）导致启动 panic 退出码 101。read_config 必须剥离 BOM。
+    /// read_config 必须剥离 BOM：否则 BOM 会被当作 YAML 内容，解析失败后以退出码 101 启动 panic。
     #[test]
     fn read_config_handles_utf8_bom() {
         let mut config = Config::default();
@@ -458,7 +440,6 @@ mod tests {
     }
 
     /// H1：重置走 set_config 统一兜底——占位密钥必须被轮换为随机密钥
-    /// （否则重置后控制器仍可被默认密钥接管）。
     #[test]
     fn reset_rotates_placeholder_secret() {
         let dir = std::env::temp_dir().join(format!(
@@ -486,7 +467,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// H1：导入缺 secret 的 YAML——缺失键回落到占位值，
     /// 落盘前必须被兜底轮换为非占位随机密钥。
     #[test]
     fn import_without_secret_rotates() {
@@ -706,7 +686,6 @@ mod tests {
     }
 
     /// disk-first：set_config 落盘失败时内存必须保持旧值。
-    /// 通过把 config.yaml 替换成目录来制造写入失败（rename 到目录路径必然失败）。
     #[test]
     fn set_config_disk_failure_keeps_memory_consistent() {
         let dir = std::env::temp_dir().join(format!(

@@ -49,16 +49,7 @@ impl CoreManager {
         detect_bind_conflict_in(&self.data_dir, offset)
     }
 
-    /// 子进程监督循环（CoreSupervisor）：
-    ///
     /// - 单 watcher 保证：每个 start() 只 spawn 一个携带 generation 的 watcher，
-    ///   任何 start()/stop() 都会递增 generation 使旧 watcher 在下一次轮询时退出；
-    /// - 崩溃处理链：状态置 Error → 关闭指向死端口的系统代理（防断网）→
-    ///   circuit breaker 判定 → 退避后自动重启 → /version + mixed-port 健康检查
-    ///   → 全部通过才恢复系统代理（若用户意图为开）；
-    /// - 崩溃熔断：STABLE_RUN_DURATION 内的崩溃记入 CRASH_WINDOW 时间窗，
-    ///   窗口内达到 MAX_CRASHES_IN_WINDOW 次即放弃重启；稳定运行超过阈值后的
-    ///   崩溃清空窗口（长期正常服务后的偶发崩溃不受历史连坐）。
     pub(super) fn spawn_watcher(&self, generation: u64) {
         let status_arc = self.status.clone();
         let child_handle = self.child.clone();
@@ -227,9 +218,6 @@ impl CoreManager {
                     ) {
                         warn!("Could not show core recovery notification: {}", error);
                     }
-                    // 半开重试：冷却后清空崩溃窗口，只做一次探针式恢复。
-                    // 探测失败会重新累计并在阈值后再次熔断，形成有界的
-                    // 「熔断 → 冷却 → 探测」循环，而不是永久放弃或无限快重试。
                     tokio::time::sleep(CIRCUIT_COOLDOWN).await;
                     if !gen_valid(&gen_counter, generation) {
                         break;
@@ -287,7 +275,6 @@ impl CoreManager {
                             break;
                         }
                     };
-                // 本次恢复尝试从现在起算稳定运行时间：若就绪探测失败，
                 // 下一次崩溃不能被误判为「稳定运行后的偶发崩溃」而清空熔断窗口。
                 *started_at
                     .lock()
@@ -335,9 +322,7 @@ impl CoreManager {
                                     "core-status-changed",
                                     serde_json::json!({ "status": "running" }),
                                 );
-                                // 恢复 Windows 系统代理。崩溃时已临时关闭；
                                 // 自愈成功后必须按用户意图与真实端口恢复，否则出现
-                                // 「UI=开、配置=开、注册表=关」的三态分裂。
                                 if let Some(expected) = proxy_restore_target.as_ref() {
                                     let port = config.read().general.mixed_port;
                                     match crate::proxy::journal::acquire_system_proxy_if_unchanged(
@@ -362,9 +347,6 @@ impl CoreManager {
                                         }
                                     }
                                 } else if sys_proxy_intent {
-                                    // release 失败时可能是注册表读取/验证的瞬时错误。
-                                    // 核心恢复后复读：仍是完整 managed 状态则保持 ON；
-                                    // 否则仅把配置意图落回 false，不覆盖未知 Windows 状态。
                                     let port = config.read().general.mixed_port;
                                     let managed =
                                         crate::proxy::system_proxy::managed_proxy_config(port);
@@ -428,11 +410,7 @@ impl CoreManager {
         });
     }
 
-    /// 自愈重启后系统代理恢复失败的收尾。
-    ///
-    /// 前提：崩溃恢复确认 ownership 已释放或重新接管失败，但配置意图仍为 true。
     /// 此时绝不能让 UI 继续把系统代理当作 ON——
-    /// ownership helper 已负责安全恢复/保留 journal；这里仅把配置意图改回 false
     /// 并推送事件，绝不再直接写注册表形成第四套恢复逻辑。
     async fn give_up_system_proxy_after_restore_failure(app_handle: &AppHandle, err: &Error) {
         let state = app_handle.state::<crate::AppState>();

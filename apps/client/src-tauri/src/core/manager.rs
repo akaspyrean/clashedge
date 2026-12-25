@@ -1,21 +1,4 @@
-// src-tauri/src/core/manager.rs
-//! CoreManager: mihomo 进程生命周期管理 + 外部控制器 API 客户端
-//!
-//! 单一数据源：`CoreManager` 与 `ConfigManager` 共享同一个
-//! `Arc<parking_lot::RwLock<Config>>`，所有读取/修改走同一把锁。
-//!
-//! 运行架构：
-//! - mihomo 以 `-d <data_dir> -f <data_dir>/runtime-config.yaml` 启动；
-//!   runtime-config.yaml 由 `core::config::build_runtime_config`
-//!   （AppConfig + 激活 Profile）生成，应用级字段不进入运行时配置。
 //! - 启动后轮询 REST `/version` 就绪才置 Running，避免"启动假成功"；
-//! - 子进程崩溃由 watcher 检测并置 Error + emit；
-//! - 运行中重载走 REST `PUT /configs?force=true`（YAML payload），失败回退重启。
-//!
-//! 本文件只保留：类型定义（CoreStatus / CoreManager 结构体）、构造、
-//! 状态/元数据访问器与 REST 转发外观。按单一职责拆分的实现模块：
-//! - `core::lifecycle`  —— start/stop/restart/reload 进程生命周期；
-//! - `core::supervisor` —— watcher 监督任务、自动重启、崩溃熔断、PID 缓存。
 //!
 //! 注意：所有 `std::sync::Mutex` guard 都不得跨 `.await` 持有。
 
@@ -76,7 +59,6 @@ pub struct CoreManager {
     pub(super) child: Arc<Mutex<Option<Child>>>,
     pub(super) config: Arc<RwLock<Config>>,
     pub(super) status: Arc<Mutex<CoreStatus>>,
-    /// 已获取的版本缓存（运行期间不再反复 `-v` 子进程）。
     /// Arc 供 watcher 任务共享：自愈重启成功后必须失效（新进程版本可能不同）。
     pub(super) version_cache: Arc<Mutex<Option<String>>>,
     pub(super) mihomo_path: PathBuf,
@@ -87,11 +69,7 @@ pub struct CoreManager {
     pub(super) controller_override: Arc<RwLock<Option<String>>>,
     pub(super) app_handle: AppHandle,
     pub(super) user_stopped: Arc<std::sync::atomic::AtomicBool>,
-    /// supervisor generation：每次 start()/stop() 递增。
-    /// watcher 捕获自己启动时的 generation，处理事件前先比对——不一致说明
     /// 已有新的 start/stop 流程接管，本 watcher 立即退出。保证任意时刻
-    /// 至多一个有效 watcher（否则 stop→start 快速交替时旧 watcher 会盯上
-    /// 新 child，崩溃时多个 watcher 同时重启）。
     pub(super) generation: Arc<std::sync::atomic::AtomicU64>,
     pub(super) crash_times: Arc<Mutex<Vec<std::time::Instant>>>,
     pub(super) started_at: Arc<Mutex<Option<std::time::Instant>>>,
@@ -192,7 +170,6 @@ impl CoreManager {
         crate::core::spawn::runtime_config_path(&self.data_dir)
     }
 
-    /// 获取版本信息：运行中优先 REST `/version`（缓存），否则 `mihomo -v` 兜底
     pub async fn version(&self) -> Result<String> {
         if self.is_running() {
             if let Some(v) = self.version_cache.lock().unwrap().clone() {

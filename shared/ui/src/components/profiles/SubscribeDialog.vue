@@ -39,7 +39,6 @@ watch(visible, (v) => {
 });
 
 async function submit() {
-  // 实时校验
   urlError.value = validateUrl(url.value);
   if (urlError.value) return;
 

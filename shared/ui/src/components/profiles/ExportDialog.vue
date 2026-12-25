@@ -7,7 +7,7 @@ import { useAction } from "@/composables/useAction";
 import { useProfilesStore } from "@/stores/profiles";
 
 const visible = defineModel<boolean>({ required: true });
-const props = defineProps<{ /** 从某张卡片的「导出」进入时预选该配置 */ initial?: string | null }>();
+const props = defineProps<{  initial?: string | null }>();
 const { t } = useI18n();
 const profiles = useProfilesStore();
 const { busy, run } = useAction();

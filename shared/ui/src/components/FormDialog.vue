@@ -10,11 +10,9 @@ const props = withDefaults(
   defineProps<{
     modelValue: boolean;
     title: string;
-    /** 提交按钮文案；缺省"保存" */
     submitLabel?: string;
     submitting?: boolean;
     submitDisabled?: boolean;
-    /** 不需要提交（只读展示）时隐藏提交按钮 */
     hideSubmit?: boolean;
   }>(),
   { submitLabel: undefined, submitting: false, submitDisabled: false, hideSubmit: false },

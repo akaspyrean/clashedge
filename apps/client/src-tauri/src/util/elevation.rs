@@ -42,7 +42,6 @@ pub fn has_cap_net_admin(cap_eff_hex: &str) -> bool {
 
 #[cfg(not(windows))]
 pub fn is_elevated() -> bool {
-    // Direct syscall instead of spawning `id -u`: no helper process per check.
     if unsafe { libc::geteuid() } == 0 {
         return true;
     }
@@ -62,13 +61,7 @@ pub fn is_elevated() -> bool {
     false
 }
 
-/// 提权重启时携带的数据目录参数前缀（`--clash-edge-data-dir=`）。
-///
 /// **便携数据目录必须显式透传**：参考包 参考包启动器靠 `CLASH_EDGE_DATA_DIR`
-/// （以及 `HOME`/`APPDATA`/`LOCALAPPDATA`）把内层应用的数据目录指向包根
-/// `Data/`。`ShellExecuteExW("runas")` 走 shell 提权，**不会**可靠继承当前
-/// 进程的环境块；若不显式携带，新实例会退化成“安装版”判定、写到
-/// `%APPDATA%`，表现为**配置与订阅全部丢失**（原 `Data/` 仍在，只是没被读到）。
 pub const RELAUNCH_DATA_DIR_ARG: &str = "--clash-edge-data-dir=";
 const RELAUNCH_IMAGE_ARG: &str = "--clash-edge-elevated-image=";
 const RELAUNCH_CREATION_TIME_ARG: &str = "--clash-edge-elevated-created=";
@@ -294,10 +287,6 @@ mod tests {
     }
 
     /// 回归：提权重启必须显式携带数据目录参数。
-    ///
-    /// 曾经的真实故障：参考包启动器靠 `CLASH_EDGE_DATA_DIR` 指向包根 `Data/`，
-    /// 而 `ShellExecuteExW("runas")` 提权不继承环境变量 → 提权实例退化成
-    /// 安装版判定、写到 `%APPDATA%`，用户看到"配置与订阅全部丢失"。
     /// 本测试锁定参数名与解析规则，防止后续再引入同类问题。
     #[test]
     fn relaunch_data_dir_arg_is_parsed() {
@@ -388,11 +377,8 @@ mod unix_privilege_tests {
 
     #[test]
     fn capability_mask_detects_net_admin() {
-        // Bit 12 set.
         assert!(has_cap_net_admin("0000000000001000"));
-        // No capabilities.
         assert!(!has_cap_net_admin("0000000000000000"));
-        // Invalid hex is a conservative false.
         assert!(!has_cap_net_admin("zzz"));
     }
 }

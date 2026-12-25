@@ -1,11 +1,3 @@
-//! One semantic-version implementation for update checks, integrity pins and
-//! rules-manifest minimum versions.
-//!
-//! [`Version`] follows SemVer 2.0 precedence: `1.2.3-beta.1 < 1.2.3-rc.1 <
-//! 1.2.3`, and build metadata (`+sha`) is ignored. Inputs are lenient about a
-//! leading `v` and a missing patch (`1.2` == `1.2.0`), and strict about a
-//! fourth core segment (`1.2.3.4` is rejected) and non-numeric core fields.
-
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -104,7 +96,6 @@ impl PartialOrd for Version {
 fn compare_prerelease(a: &[Identifier], b: &[Identifier]) -> Ordering {
     match (a.is_empty(), b.is_empty()) {
         (true, true) => Ordering::Equal,
-        // A release outranks any of its pre-releases.
         (true, false) => Ordering::Greater,
         (false, true) => Ordering::Less,
         (false, false) => {
@@ -122,7 +113,6 @@ fn compare_prerelease(a: &[Identifier], b: &[Identifier]) -> Ordering {
 fn compare_identifier(a: &Identifier, b: &Identifier) -> Ordering {
     match (a, b) {
         (Identifier::Numeric(x), Identifier::Numeric(y)) => x.cmp(y),
-        // Numeric identifiers always have lower precedence than alphanumeric.
         (Identifier::Numeric(_), Identifier::Alpha(_)) => Ordering::Less,
         (Identifier::Alpha(_), Identifier::Numeric(_)) => Ordering::Greater,
         (Identifier::Alpha(x), Identifier::Alpha(y)) => x.cmp(y),

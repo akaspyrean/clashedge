@@ -19,7 +19,6 @@ const configStore = useConfigStore();
 
 const cfg = computed(() => configStore.config as ClashConfig);
 
-// 即时生效的开关各自带在途守卫（loading）与统一失败提示。
 const autostart = useAction();
 const locale = useAction();
 const dataDir = useAction();
@@ -32,7 +31,6 @@ const themeOptions = computed(() => [
 ]);
 watch(theme, (v) => setTheme(v), { immediate: true });
 
-// 语言下拉显示本地化名称，不显示 locale 代码。
 const localeNames: Record<string, string> = { "zh-CN": "简体中文", "en-US": "English", en: "English" };
 const localeLabel = (loc: string): string => localeNames[loc] ?? loc;
 

@@ -75,9 +75,6 @@ pub async fn run(app: tauri::AppHandle) {
     }
 }
 
-/// Back off while the pool is healthy: every patrol is a real controller call
-/// plus a JSON parse, so an idle app should not pay for it every two minutes.
-/// A degraded or unreachable core is re-checked quickly instead.
 fn next_patrol_delay(healthy_streak: u32, controller_unreachable: bool) -> Duration {
     if controller_unreachable {
         return PATROL_INTERVAL_DEGRADED;
@@ -86,7 +83,6 @@ fn next_patrol_delay(healthy_streak: u32, controller_unreachable: bool) -> Durat
     (PATROL_INTERVAL * factor).min(PATROL_INTERVAL_MAX)
 }
 
-/// 连续失败达到阈值且冷却已过才重启；纯函数便于断言边界。
 fn should_restart_hung_core(
     consecutive_failures: u32,
     since_last_restart: Option<Duration>,
@@ -112,7 +108,6 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
             Ok(proxies) => proxies,
             Err(error) => {
                 // 子进程还在但控制器读不到：链路必须显示为异常，不能沿用
-                // 上一次的 Healthy；主循环据此累计并最终重启挂起的内核。
                 debug!("Unable to read /proxies from the running core: {}", error);
                 state.link_health.set(LinkHealth::Degraded);
                 return Ok(PatrolOutcome::ControllerUnreachable);
@@ -244,8 +239,6 @@ fn healthy_node_names(proxies: &Json) -> Vec<String> {
         .collect()
 }
 
-/// 路由组生效节点解析：`now` 可能指向子组（扶梯出行 → 自动优选 → 节点），
-/// 沿链最多追 [`clashedge_core::config::constants::MAX_GROUP_HOPS`] 层到叶子节点；返回叶子的名字（不要求已测过）。
 fn resolve_effective_now<'a>(
     map: &'a serde_json::Map<String, Json>,
     group: &str,
@@ -411,7 +404,6 @@ mod tests {
     #[test]
     fn pool_death_ratio_triggers_recovery() {
         // 5 测 4 死（80%）：典型订阅过期形态，比例路径必须触发。
-        // （自动优选已指向唯一的存活节点，路由组路径不触发——验证比例路径独立生效。）
         let r = analyze(&fixture(&[
             ("A", 0),
             ("B", 0),
@@ -427,7 +419,6 @@ mod tests {
 
     #[test]
     fn ratio_below_threshold_does_not_trigger() {
-        // 10 测 7 死（70%）：低于阈值；且自动优选指向存活节点，不触发。
         let r = analyze(&fixture(&[
             ("A", 0),
             ("B", 0),
@@ -447,7 +438,6 @@ mod tests {
 
     #[test]
     fn all_routing_groups_broken_triggers_recovery() {
-        // 只有 1 个已测节点且已死；自动优选 / 扶梯出行 / 人工智能 的生效
         // 节点全部解析到它：比例路径不满足（tested=1 < 3），路由组路径必须触发。
         let proxies = fixture(&[("Only", 0)]);
         let r = analyze(&proxies);
@@ -460,9 +450,6 @@ mod tests {
 
     #[test]
     fn partially_broken_routing_does_not_trigger() {
-        // 自动优选 → 存活节点 A；扶梯出行/人工智能 → 自动优选 → A：
-        // 路由组全部健康（人工优选手动选中的 B 已死，但它不在路由判定集）；
-        // 比例 2/3 也低于阈值。两条路径都不触发。
         let proxies = fixture(&[("A", 120), ("B", 0), ("C", 0)]);
         let r = analyze(&proxies);
         assert_eq!(r.routing_broken, 0);

@@ -47,9 +47,7 @@ pub fn extract_subscribe_user_agent(content: &str) -> Option<String> {
     header_value(content, SUBSCRIBE_USER_AGENT).map(str::to_string)
 }
 
-/// Remove every ClashEdge subscription header line, leaving the raw payload.
 /// Base64 payloads cannot contain comment lines, so the header must be gone
-/// before decoding.
 pub fn strip_subscribe_header(content: &str) -> String {
     content
         .lines()

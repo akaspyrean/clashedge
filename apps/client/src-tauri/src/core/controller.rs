@@ -209,14 +209,7 @@ impl ControllerClient {
         }
     }
 
-    /// 读取运行中核心的实际 TUN 状态（GET /configs → tun.enable）。
-    ///
-    /// 「确认实际结果」的核心：PATCH /configs 返回 200 不代表新配置真正生效，
     /// mihomo 可能静默跳过非法字段或 listen 失败。必须回读当前运行配置核对
-    /// `tun.enable`，与编排层 `apply_tun` 的所需目标值比对。
-    ///
-    /// 厂商约定：mihomo 运行时配置始终携带 `tun` 段（我们 build_runtime_config
-    /// 无条件写 `tun`），`tun.enable` 缺省/异常时视为 false（= 内核未启用 TUN）。
     pub(crate) async fn get_tun_enable(&self) -> Result<bool> {
         let url = self.api_url(&["configs"], None)?;
         let resp = self
@@ -239,8 +232,6 @@ impl ControllerClient {
         Ok(parse_tun_enable(&live))
     }
 
-    /// 获取代理组列表（GET /proxies）。
-    /// mihomo 返回的类型名是大写（Selector / URLTest / Fallback / LoadBalance / Relay），
     /// 类型匹配必须按实际返回的大小写处理，不得假设全小写。
     pub(crate) async fn get_proxy_groups(&self) -> Result<Vec<serde_json::Value>> {
         let url = self.api_url(&["proxies"], None)?;
@@ -443,8 +434,6 @@ impl ControllerClient {
     }
 
     pub(crate) async fn recover_after_network_change(&self) -> Result<()> {
-        // mihomo 只注册了 POST /cache/fakeip/flush；用 DELETE 会得到 405，
-        // 缓存实际不会被清理（换网后旧 fake-IP 映射继续生效）。
         let flush_url = self.api_url(&["cache", "fakeip", "flush"], None)?;
         let flush = self
             .api_client
@@ -493,17 +482,7 @@ impl ControllerClient {
         Ok(())
     }
 
-    /// TUN enabled-after lightweight connectivity probe (diagnostic only, does
-    /// not block the transaction).
-    ///
-    /// Probes the Windows NCSI probe domain via the built-in auto-select group:
-    /// the domain is allow-listed in fake-ip-filter (real resolution), so one
-    /// probe covers the whole chain "DNS resolution → route → node exit".
-    /// Common TUN-break causes — auto-detect-interface picking a wrong adapter,
     /// DoH upstream blocked, captive portal not authenticated — all make this
-    /// probe fail.
-    ///
-    /// Returns Ok(false) when the auto group is missing or not URLTest, meaning
     /// the probe cannot run; silently skipped in that case.
     pub(crate) async fn probe_tun_connectivity(&self) -> Result<bool> {
         let group = crate::config::model::product_data::GROUP_AUTO;
@@ -599,7 +578,6 @@ impl ControllerClient {
     ) -> Result<Vec<serde_json::Value>> {
         let test_url =
             url.unwrap_or_else(|| "https://www.msftconnecttest.com/connecttest.txt".to_string());
-        // C2 SSRF 防护：该 URL 会作为参数传给 mihomo 由内核去拉取（非本地 client），
         // 同样必须通过禁段校验，防止被当作跳板探测内网。
         let fake = {
             let cfg = self.config.read();

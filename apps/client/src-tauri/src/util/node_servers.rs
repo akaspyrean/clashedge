@@ -11,9 +11,7 @@ type Cached = (PathBuf, SystemTime, Arc<HashMap<String, String>>);
 
 static CACHE: Lazy<Mutex<Option<Cached>>> = Lazy::new(|| Mutex::new(None));
 
-/// Name → server for the current runtime config. The map is shared through
 /// an `Arc`: callers (tray refreshes, UI group reads) must not copy every
-/// node name on each call.
 pub fn load(path: &Path) -> Arc<HashMap<String, String>> {
     let Ok(meta) = std::fs::metadata(path) else {
         return Arc::new(HashMap::new());

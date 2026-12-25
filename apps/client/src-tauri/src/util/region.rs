@@ -215,7 +215,6 @@ mod tests {
     }
 
     /// 别名不得跨地区重复（否则识别结果取决于表顺序，不可预期）。
-    /// 构建期（build.rs）与运行期测试双重把关。
     #[test]
     fn aliases_are_unique_across_regions() {
         let mut seen: HashMap<&str, &str> = HashMap::new();
@@ -232,7 +231,6 @@ mod tests {
     }
 
     /// 机场三字码若与别名重合，必须归属同一地区——否则括号路径的结果
-    /// 取决于「先查别名再查机场码」的实现顺序，会造成不可预期歧义。
     #[test]
     fn airport_codes_match_alias_regions_when_conflicting() {
         for (code, display) in AIRPORT_CODES {
@@ -246,8 +244,6 @@ mod tests {
     }
 
     /// 策略 1 回归：emoji 国旗必须独立生效——名称文本里没有任何地区
-    /// 关键词时，仅靠国旗也能识别（此前的等值比较使该路径静默失效，
-    /// 全靠关键词兜底得到相同结果）。
     #[test]
     fn emoji_flag_matches_without_name_text() {
         assert_eq!(detect_region("🇺🇸 Premium-01"), Some("美国"));

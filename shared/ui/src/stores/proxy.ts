@@ -8,7 +8,6 @@ export const useProxyStore = defineStore("proxy", {
     groups: [] as ProxyGroup[],
     delays: {} as Record<string, number | null>,
     nodeDelays: {} as Record<string, number | undefined | null>,
-    /** 节点名 -> 本地滚动可用率/延迟摘要 */
     nodeHealth: {} as Record<string, NodeHealthSummary>,
     testing: false,
     groupsStale: false,

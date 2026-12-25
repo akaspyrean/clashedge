@@ -134,7 +134,6 @@ fn validate(backup: &Backup) -> Result<(), BackupError> {
     Ok(())
 }
 
-/// Serialize a backup after validating it.
 pub fn encode(backup: &Backup) -> Result<String, BackupError> {
     validate(backup)?;
     serde_json::to_string_pretty(backup)

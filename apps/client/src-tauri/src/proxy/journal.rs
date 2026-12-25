@@ -1,16 +1,5 @@
-// src-tauri/src/proxy/journal.rs
-//! 系统代理 Recovery Journal（proxy-session.json）
-//!
 //! 覆盖正常退出恢复无法处理的场景：End Task / TerminateProcess / 断电 /
-//! 系统崩溃。应用在「成功把 Windows 系统代理指向自己」时写一份极小的
-//! journal；干净关闭（用户关闭开关或退出还原）后删除。
-//!
-//! 启动时若发现上次 session 异常结束（journal 残留）且当前注册表代理
-//! 仍指向 ClashEdge 的端口，则把系统代理恢复为 journal 里记录的用户
 //! 原始状态——ClashEdge 崩溃不能把 Windows 网络环境留坏。
-//!
-//! journal 只含非敏感字段：session id、进程 PID、mixed-port、原始代理
-//! 配置、owned 标志。
 
 use std::path::PathBuf;
 
@@ -48,12 +37,9 @@ fn journal_path(data_dir: &std::path::Path) -> PathBuf {
     data_dir.join(JOURNAL_FILE)
 }
 
-/// 写入 journal（原子写）。
-///
 /// journal 是崩溃恢复的唯一凭据——必须先于"改注册表"持久化成功，
 /// 否则进程在改完注册表后崩溃、journal 不在，下次启动无法恢复用户原代理。
 /// 因此本函数失败必须返回 Err，由调用方决定是否拒绝开启系统代理
-/// （若静默放行 → 注册表已改但 journal 缺失 → 崩溃后死代理）。
 pub fn write_journal(data_dir: &std::path::Path, journal: &ProxyJournal) -> Result<()> {
     let json = serde_json::to_string_pretty(journal)
         .map_err(|e| Error::Other(format!("Failed to serialize proxy session journal: {}", e)))?;
@@ -486,7 +472,6 @@ mod tests {
     #[test]
     fn write_failure_is_reported_not_silently_swallowed() {
         // journal 写失败必须返回 Err（调用方据此拒绝开启系统代理）。
-        // 用一个不存在（也不可创建）的父目录模拟磁盘故障。
         let missing_parent = std::env::temp_dir().join(format!(
             "clashedge-journal-no-parent-{}",
             std::time::SystemTime::now()
@@ -516,7 +501,6 @@ mod tests {
     #[test]
     fn clear_journal_is_ok_when_missing() {
         let dir = temp_data_dir("clear");
-        // 不存在时 clear_journal 静默成功、不 panic
         clear_journal(&dir);
         assert!(!dir.join(JOURNAL_FILE).exists());
         let _ = std::fs::remove_dir_all(&dir);
@@ -713,18 +697,13 @@ mod tests {
         assert!(result.is_err());
     }
 
-    // ---- 退出解耦验收 ----
-    // 退出路径：确认 ownership → 恢复系统代理 → 复读验证 → 清除 journal →
     // 停止 Mihomo。journal 只负责系统代理 ownership；Mihomo 的停止成败不得
-    // 影响已清除的 journal。E/G/I 已由上方 Cell 版测试覆盖；此处用真实 journal
     // 文件补充两个 Cell 版无法表达的新增解耦场景：F（Mihomo 停止失败不重建
-    // journal）与 J（journal 损坏且系统仍指向 ClashEdge 时降级关闭代理）。
 
     fn journal_file_exists(dir: &std::path::Path) -> bool {
         dir.join(JOURNAL_FILE).exists()
     }
 
-    // F：proxy restore 成功后，即使后续 Mihomo stop 失败，journal 仍保持已清除。
     //    释放成功即清 journal；Mihomo 停止失败只记录错误，绝不重建/保留 journal。
     #[test]
     fn exit_journal_stays_cleared_when_mihomo_stop_fails() {
@@ -749,12 +728,6 @@ mod tests {
         .unwrap();
         assert!(!journal_file_exists(&dir), "journal cleared after restore");
 
-        // 模拟 cleanup_on_exit 中 Mihomo 停止失败：此处既不 clear_journal
-        // （已清除）也不 write_journal（不重建）。journal 必须仍为已清除。
-        let mihomo_stop_ok = false;
-        if !mihomo_stop_ok {
-            // 仅记录错误；不触碰 journal。
-        }
         assert!(
             !journal_file_exists(&dir),
             "journal must stay cleared after Mihomo stop failure"

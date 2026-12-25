@@ -169,10 +169,6 @@ fn expand_file_provider(
 mod tests {
     use super::*;
 
-    // ---- Golden files driven test (D4: shared fixtures) ----
-
-    /// 离线归一化：直接走共享 core 的两阶段入口；外部 provider 需要网络/AppHandle，
-    /// 离线测试不展开。
     fn normalize_offline(body: &str) -> Result<NormalizedSubscription> {
         let parts = clashedge_core::subscription_payload::split_payload(body)
             .map_err(|error| Error::Subscription(error.to_string()))?;
@@ -182,7 +178,6 @@ mod tests {
 
     #[test]
     fn golden_fixtures_match() {
-        // 仓库根目录: CARGO_MANIFEST_DIR = apps/client/src-tauri
         let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let fixtures_dir = manifest_dir
             .join("..")
@@ -209,7 +204,6 @@ mod tests {
         for entry in entries {
             let path = entry.path();
             let name = path.file_name().unwrap().to_string_lossy();
-            // 只测试输入文件（.yaml / .txt），不测 .expected.json
             if !matches!(
                 path.extension().and_then(|s| s.to_str()),
                 Some("yaml" | "txt")
@@ -234,7 +228,6 @@ mod tests {
             let res = normalize_offline(&body);
             match res {
                 Ok(norm) => {
-                    // 对比：把 serde_norway::Value -> serde_json::Value（键自动按字母序），再比较
                     let actual_json: Vec<serde_json::Value> = norm
                         .proxies
                         .iter()

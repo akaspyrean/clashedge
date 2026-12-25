@@ -1,12 +1,3 @@
-// src-tauri/src/util/logging.rs
-//! 日志初始化，使用 tracing + tauri-plugin-log（v2 API）
-//!
-//! tauri-plugin-log 2.x：`Target` / `TargetKind`，级别用 `log::LevelFilter`。
-//! 需在 Cargo.toml 启用 `tracing` feature，将 `tracing` 宏桥接到 log 层。
-//!
-//! 数据分离：便携模式下日志属于用户数据，写入 `<exe_dir>/Data/logs` 随包迁移，
-//! 而不是 OS 日志目录 `%APPDATA%`（否则整体复制/换电脑后日志散落在用户目录）。
-
 use log::LevelFilter;
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 

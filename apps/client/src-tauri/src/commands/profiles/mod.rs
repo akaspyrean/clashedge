@@ -1,22 +1,4 @@
-// src-tauri/src/commands/profiles/mod.rs
-//! 配置文件命令：列表、新建、删除、重命名、激活、编辑、导入、导出
-//!
 //! 安全：所有 `profiles/<name>.yaml` 路径构造必须先过
-//! `util::paths::sanitize_profile_name`（防路径穿越），
-//! 否则 `name = "..\\..\\config.yaml"` 会越权读写任意文件。
-//! 一致性：激活走统一编排层 `core::app_controller::AppController::activate_profile`
-//! （校验 → 持久化 → 重生成运行时配置 → 热重载核心 → 失败回滚），
-//! 删除/重命名激活中的 Profile 时同步修正激活标记。
-//! rename / update_profile_content / 订阅提交的「文件变更 + 激活」复合事务
-//! 主体在 `*_locked` 函数中，由 AppController 持有事务锁后调用。
-//!
-//! 模块拆分（按单一职责）：
-//! - `validate`     —— 订阅内容资源限制与协议字段校验；
-//! - `files`        —— profile 文件路径/临时文件/事务式替换/激活回滚；
-//! - `subscription` —— 订阅 URL 提取/脱敏、下载、归一化、静默刷新。
-//!
-//! 公开路径（`crate::commands::profiles::<command>` 与
-//! `auto_refresh_stale_subscriptions` / `refresh_subscription`）保持不变。
 
 use std::path::Path;
 
@@ -492,7 +474,6 @@ pub async fn set_profile_user_agent(
         .await
 }
 
-/// Replace app-only subscription metadata under the profile transaction lock. This
 /// deliberately avoids a core reload because a 304 response leaves proxy YAML intact.
 pub(crate) fn update_profile_metadata_locked(file_path: &Path, content: &str) -> Result<()> {
     let current = std::fs::read_to_string(file_path)?;

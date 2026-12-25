@@ -1,17 +1,5 @@
 #!/usr/bin/env node
-// Change-impact classification for CI (validation layer 1).
-//
-// Reads the GitHub event payload (or explicit --base/--head), diffs the changed
-// files with rename detection, and maps every path to an explicit set of
-// scopes. A path that matches no rule is "unknown" and forces full validation:
 // the classifier must never silently ignore a real change.
-//
-// Outputs written to GITHUB_OUTPUT:
-//   ui/core/android/vpn/ios/windows - legacy flags, identical to the previous
-//                                    dorny/paths-filter semantics (PR A keeps
-//                                    the existing jobs running on them).
-//   classification                 - compact JSON consumed by validate-merge.
-// GITHUB_STEP_SUMMARY gets the impact table and per-path reasons.
 
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
@@ -58,9 +46,7 @@ const endsWith = (value: string): PathPredicate => (path) => path.endsWith(value
 const oneOf = (...values: string[]): PathPredicate => (path) => values.includes(path);
 const matches = (pattern: RegExp): PathPredicate => (path) => pattern.test(path);
 
-// Every rule is evaluated for every path and the scopes are unioned, so rule
 // order never hides an impact. `packaging/**` and `scripts/**` are deliberately
-// split: a wrapper change is not a desktop packaging change.
 export const SCOPE_RULES: ScopeRule[] = [
   {
     name: "docs",
@@ -214,9 +200,7 @@ export const SCOPE_RULES: ScopeRule[] = [
   },
 ];
 
-// Exact reproduction of the previous dorny/paths-filter patterns. PR A keeps
 // every existing job on these flags so that the merge gate can be introduced
-// without changing what runs; PR B replaces them with `impact`.
 const LEGACY_UI: PathPredicate[] = [
   startsWith("shared/ui/"),
   startsWith(".github/workflows/"),
@@ -266,8 +250,6 @@ export function legacyForPath(path: string): LegacyFlags {
 
 function deriveImpact(scopes: Set<string>, full: boolean, assumeValidated = false): Record<string, boolean> {
   if (assumeValidated) {
-    // The merged tree is identical to a PR head that already passed
-    // validate-merge: nothing has to run again.
     return Object.fromEntries(
       ["basic", "docs", "ci", "ui", "rust", "windows", "windows_native", "macos", "linux", "android", "android_product", "ios_core", "ios_build", "go", "mihomo", "packaging", "release_contract"].map(
         (key) => [key, false],
@@ -412,7 +394,6 @@ export function resolveRange(
     if (!group?.base_sha || !group?.head_sha) return full();
     return { base: group.base_sha, head: group.head_sha, mode: "two-dot", full: false };
   }
-  // schedule / workflow_dispatch / anything unknown: validate everything.
   return full();
 }
 

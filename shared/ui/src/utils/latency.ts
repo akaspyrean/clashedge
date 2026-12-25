@@ -1,4 +1,3 @@
-// src/utils/latency.ts - 延迟分级（全局统一，阈值可在设置中调整）。无 Vue / Tauri 依赖。
 
 export type LatencyKind = "good" | "mid" | "bad" | "timeout" | "testing" | "none";
 

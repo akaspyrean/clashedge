@@ -32,9 +32,7 @@ fn bundled_core_metadata() -> Result<(String, String)> {
     select_bundled_core(&lock, platform, arch)
 }
 
-/// The bundled desktop core is a platform/architecture-specific executable.
 /// Mobile targets bundle the core as a library (AAR / XCFramework) and never
-/// reach this check; macOS/Linux desktop have no bundled core asset.
 fn target_platform() -> Result<(&'static str, &'static str)> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("windows", "x86_64") => Ok(("windows", "amd64")),
@@ -44,9 +42,6 @@ fn target_platform() -> Result<(&'static str, &'static str)> {
     }
 }
 
-/// Select the Mihomo asset for one platform/architecture instead of assuming
-/// the single Windows entry - the old lookup silently verified the wrong
-/// binary on every other target.
 fn select_bundled_core(
     lock: &serde_json::Value,
     platform: &str,

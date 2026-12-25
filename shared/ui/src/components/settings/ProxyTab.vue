@@ -16,16 +16,13 @@ const configStore = useConfigStore();
 const cfg = computed(() => configStore.config as ClashConfig);
 const confirm = useConfirm();
 
-// 即时生效的开关各自带在途守卫（loading）与统一失败提示。
 const mode = useAction();
 const systemProxy = useAction();
 
-// mihomo 官方模板仅这三值；script 是 Clash Premium 遗留，后端会拒绝。
 const proxyModes = ["rule", "global", "direct"];
 
 const lanAdvancedOpen = ref(false);
 
-/** 局域网 CIDR 白名单：输入框逗号/换行分隔文本 <-> string[]。 */
 const lanAllowedIpsText = computed({
   get: () => cfg.value["lan-allowed-ips"]?.join(", ") ?? "",
   set: (v: string) => {
@@ -46,7 +43,6 @@ const onMode = (v: string) => mode.run(() => configStore.setProxyMode(v), { succ
 const onSystemProxy = (v: boolean | string | number) =>
   systemProxy.run(() => configStore.setSystemProxy(Boolean(v)), { success: true });
 
-/** 允许局域网：从关到开时先确认安全风险，取消则保持关闭。 */
 async function onAllowLan(val: boolean | string | number) {
   if (!val) {
     cfg.value["allow-lan"] = false;
@@ -139,7 +135,6 @@ async function onAllowLan(val: boolean | string | number) {
 </template>
 
 <style scoped>
-/* 从属块（allow-lan 高级限制）：弱背景 + 标签在上、输入在下。 */
 .lan-advanced {
   margin: 0 0 var(--ce-space-1);
   border-top: none;

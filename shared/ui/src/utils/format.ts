@@ -179,8 +179,6 @@ export function formatNodeDisplay(rawName: string, region?: string | null): {
 
   if (!clean) clean = rawName;
 
-  // 4. 生成主展示名：若已经包含地区词（如 "香港 01"），直接保留；
-  // 否则若有外部识别出的地区（如 "美国"），组合成 "美国 · c37s1"
   let displayName = clean;
   if (region && !clean.includes(region)) {
     displayName = `${region} · ${clean}`;

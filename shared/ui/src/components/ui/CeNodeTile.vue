@@ -16,14 +16,10 @@ const props = defineProps<{
   good?: number;
   bad?: number;
   selected?: boolean;
-  /** 节点地区（由后端按节点名推断；识别不到则为 undefined，不显示） */
   region?: string;
-  /** 最近滚动健康评分（0..100）；未知时不显示 */
   healthScore?: number;
   healthTitle?: string;
-  /** 节点不可用（延迟失败等）：文字弱化为 disabled 色，仍可点选 */
   unavailable?: boolean;
-  /** 只读：自动测速组由内核自动选择 */
   readonly?: boolean;
 }>();
 const emit = defineEmits<{ select: []; retest: [] }>();
@@ -55,7 +51,6 @@ function onSelect() {
       <span v-if="name !== formatted.displayName" class="ce-tile__subname" :title="name">{{ name }}</span>
       <span v-if="protocol" class="ce-tile__proto">{{ protocol }}</span>
     </button>
-    <!-- 地区与延迟同行：地区在延迟标签左侧 -->
     <div class="ce-tile__meta">
       <span v-if="displayRegion" class="ce-tile__badge ce-tile__region" :title="region" aria-hidden="true">{{ displayRegion }}</span>
       <span
@@ -128,7 +123,6 @@ function onSelect() {
   cursor: pointer;
 }
 
-/* 覆盖整格的点击区域；延迟标签用 z-index 抬到其上。 */
 .ce-tile__main::after {
   content: "";
   position: absolute;
@@ -196,7 +190,6 @@ function onSelect() {
 
 .ce-tile.is-selected .ce-tile__name {
   color: var(--ce-accent-fg);
-  /* 让位给右上角 16px 勾选徽标（right 12 + 16 + 间隙 4） */
   padding-right: 32px;
 }
 
@@ -209,7 +202,7 @@ function onSelect() {
 /* 地区 + 延迟固定在卡片底部同一行：地区占左侧剩余宽度、延迟靠右对齐。
    两者都必须参与 flex 流；任何一方再绝对定位都会互相覆盖并压住节点名。 */
 .ce-tile__meta {
-  position: relative; /* 保持在 .ce-tile__main::after 点击遮罩之上 */
+  position: relative;
   z-index: 1;
   display: flex;
   align-items: center;
@@ -228,7 +221,6 @@ function onSelect() {
   font-variant-numeric: tabular-nums;
 }
 
-/* 延迟标签作为 meta 行的右侧项参与布局（无地区时也能贴右）。 */
 .ce-tile__lat {
   flex: none;
   margin-left: auto;

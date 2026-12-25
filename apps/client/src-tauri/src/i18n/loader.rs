@@ -116,7 +116,6 @@ mod tests {
     use super::*;
 
     /// 内嵌 YAML 必须能解析且非空：同层重复键会让 serde_norway 报错，
-    /// 进而整张消息表为空、界面全部显示原始键名。
     #[test]
     fn embedded_yaml_parses_and_non_empty() {
         for (locale, yaml) in [

@@ -1,5 +1,3 @@
-// src/composables/useLogStream.ts - 日志页的数据层：事件监听、环形缓冲、自动跟随、可见性暂停。
-//
 // 后端 core::logs 连接控制器 SSE，逐行转发 `log-line` 事件。本 composable 必须在组件 setup
 // 内调用：挂载时启动流、卸载时停止，保证不残留后台连接。
 
@@ -62,7 +60,6 @@ export function useLogStream() {
   let idSeq = 0;
   let pausedByHidden = false;
   let unlisteners: UnlistenFn[] = [];
-  // 连接代际：每次发起新的 connect() 都递增，旧连接的迟到事件（尤其是 log-error）
   // 不得覆盖新连接的 connected / errorMsg 状态（“旧连接不能覆盖新连接状态”）。
   let connectGeneration = 0;
 

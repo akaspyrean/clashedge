@@ -28,7 +28,6 @@ onMounted(() => {
   void profiles.list();
 });
 
-// ---- 对话框可见性 + 当前操作对象 ----
 const subscribeOpen = ref(false);
 const newOpen = ref(false);
 const importOpen = ref(false);
@@ -48,8 +47,6 @@ function open(kind: "rename" | "edit" | "ua", name: string, ua?: string | null) 
   else uaOpen.value = true;
 }
 
-// 订阅更新：按配置名粒度的在途集合，连点同一张卡不重复拉取；
-// 失败集合仅在本次会话内记忆，用于卡片上的「更新失败」状态标签。
 const refreshing = ref(new Set<string>());
 const failed = ref(new Set<string>());
 const failedMessages = ref(new Map<string, string>());
@@ -68,7 +65,6 @@ async function onActivate(name: string) {
   }
 }
 
-/** 启用/停用一个订阅：多订阅可同时参与统一节点池。 */
 async function onToggleEnabled(name: string, enabled: boolean) {
   try {
     await profiles.setEnabled(name, enabled);

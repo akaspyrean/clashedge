@@ -2,7 +2,6 @@
 <script setup lang="ts">
 import CeButton from "@/components/ui/CeButton.vue";
 defineProps<{
-  /** 显示右对齐的主按钮"保存"行 */
   saveLabel?: string;
 }>();
 defineEmits<{ (e: "save"): void }>();
@@ -22,7 +21,6 @@ defineEmits<{ (e: "save"): void }>();
   width: 100%;
 }
 
-/* 相邻行（含插槽里渲染的 PrefRow 根节点）之间的分隔线 */
 .pref-list :deep(.pref-row + .pref-row) {
   border-top: 1px solid var(--ce-border);
 }

@@ -60,7 +60,6 @@ pub fn enabled_profiles(data_dir: &Path, active: &str) -> BTreeSet<String> {
             state.enabled
         }
         Some(mut state) => {
-            // Unknown future version: keep only names that still exist so a
             // downgrade cannot enable arbitrary entries.
             state.enabled.retain(|name| existing.contains(name));
             state.enabled

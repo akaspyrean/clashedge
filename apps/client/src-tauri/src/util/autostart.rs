@@ -1,19 +1,3 @@
-// src-tauri/src/util/autostart.rs
-//! Windows 注册表自启动管理
-//!
-//! 自启动值固定为 `"<launcher>\ClashEdge.exe" --clash-edge-autostart`：
-//! - 参考包 参考包启动器布局：launcher = 包根 `ClashEdge.exe`（负责设置
-//!   `CLASH_EDGE_DATA_DIR`/`HOME`/`APPDATA` 并拉起内层应用）；
-//! - 原生便携布局：launcher = 应用本体自身。
-//!
-//! `repair_autostart` 会在便携包移动/改名后把 Run 键路径自愈重写为当前位置。
-//!
-//! 写注册表 `HKCU\...\Run` 时，值固定为 `"<root>\ClashEdge.exe" --clash-edge-autostart`。
-//! 同时还维护 `HKCU\...\Explorer\StartupApproved\Run`（12 字节 REG_BINARY，
-//! 首字节 0x02=启用 / 0x03=禁用）——Windows 启动管理器会用 StartupApproved
-//! 覆盖 Run 键的启用状态，只写 Run 键不写 StartupApproved，用户在任务管理器
-//! 里禁用后再由本程序启用会失效。
-
 use crate::util::error::{Error, Result};
 #[cfg(windows)]
 use std::ffi::OsString;
@@ -33,19 +17,12 @@ const VALUE_NAME: &str = "ClashEdge";
 #[cfg(windows)]
 const AUTOSTART_ARG: &str = "--clash-edge-autostart";
 
-/// 解析注册表 Run 键的自启值，提取可执行文件路径。
-///
-/// 格式形如 `"<path>\ClashEdge.exe" --clash-edge-autostart`，
-/// 需去除外层引号并取第一个空格分隔的 token（可执行文件路径）。
 /// 裸路径含空格时只取第一个 token（Windows Run 键对含空格路径必须加引号，
-/// 因此未加引号的裸路径视为异常数据，能做多好做多好）。
-/// 返回 `None` 表示值不是合法的引导路径（空、空引号、引号未闭合）。
 pub fn parse_launcher_path(value: &std::ffi::OsStr) -> Option<PathBuf> {
     let s = value.to_string_lossy();
     let s = s.trim();
 
     if let Some(stripped) = s.strip_prefix('"') {
-        // 引号未闭合 → 非法，不猜测
         let inner_end = stripped.find('"')?;
         let inner = &stripped[..inner_end];
         if inner.is_empty() {
@@ -114,20 +91,11 @@ pub fn repair_autostart() -> Result<()> {
     run.set_value(VALUE_NAME, &new_value)?;
 
     // 注意：**不**触碰 StartupApproved。任务管理器里用户对「ClashEdge」的启用/禁用
-    // 状态按值名存储在 StartupApproved\Run（REG_BINARY，不含启动路径），与 Run 值
-    // 的路径内容无关；只重写路径不会改变该开关，用户手动关闭的自启不会被重新打开。
 
     Ok(())
 }
 
-/// 获取根启动器路径（开机自启 Run 键应指向它，而不是内层应用 exe）。
-///
-/// - 参考包 参考包启动器布局（`CLASH_EDGE_DATA_DIR` 已设置，包根 `Data/` 的父目录
 ///   存在 `ClashEdge.exe`）：返回包根 `<root>\ClashEdge.exe`。开机自启时必须走
-///   启动器，否则 `CLASH_EDGE_DATA_DIR`/`HOME`/`APPDATA` 不会被设置，内层 exe
-///   会误判数据目录。
-/// - 原生便携布局（`App/portable.dat`，exe 自身就是应用本体）：返回 exe 自身。
-/// - 非便携模式：返回 exe 自身。
 #[cfg(windows)]
 fn root_launcher_path() -> PathBuf {
     use crate::util::paths;
@@ -140,9 +108,6 @@ fn root_launcher_path() -> PathBuf {
     std::env::current_exe().unwrap_or_else(|_| PathBuf::from("ClashEdge.exe"))
 }
 
-/// 读取启动批准状态。
-/// 返回 `None` 表示没有 StartupApproved 记录（视为未受覆盖）。
-/// 返回 `Some(true)` = 已批准（首字节 0x02）；`Some(false)` = 被用户禁用（0x03）。
 #[cfg(windows)]
 fn approved_state() -> Option<bool> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
@@ -178,7 +143,6 @@ pub fn get_autostart() -> Result<bool> {
     Ok(true)
 }
 
-/// 写入 StartupApproved 状态（12 字节 REG_BINARY，首字节 0x02 启用 / 0x03 禁用）。
 #[cfg(windows)]
 fn set_approved_state(enable: bool) -> Result<()> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
@@ -288,7 +252,6 @@ mod tests {
     #[test]
     fn missing_run_value_reports_not_found() {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-        // CI/精简用户配置下 Run 键可能不存在；此时 get_autostart 走键 NotFound 分支同样返回 Ok(false)，
         // 与「值不存在」语义一致，直接视为回归通过，避免对环境做硬性假设。
         let run = match hkcu.open_subkey_with_flags(RUN_KEY_PATH, KEY_READ) {
             Ok(k) => k,
@@ -305,16 +268,10 @@ mod tests {
         assert_eq!(launcher_path("   "), None);
     }
 }
-// ── Non-Windows autostart: macOS LaunchAgent / Linux XDG desktop entry ─────
-// Both formats point at the current executable with the same autostart flag
-// the Windows Run key uses, so the shell's "--clash-edge-autostart" handling is
-// identical on every platform.
 
-/// Autostart argument shared by every platform's launcher entry.
 #[cfg_attr(windows, allow(dead_code))]
 pub const AUTOSTART_ARG_ALL: &str = "--clash-edge-autostart";
 
-/// Minimal XML text escaping for a plist string.
 #[cfg_attr(windows, allow(dead_code))]
 pub fn xml_escape(value: &str) -> String {
     value
@@ -324,7 +281,6 @@ pub fn xml_escape(value: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// macOS LaunchAgent property list (pure; unit-tested on every host).
 #[cfg_attr(windows, allow(dead_code))]
 pub fn launch_agent_plist(exe: &Path) -> String {
     format!(
@@ -349,10 +305,8 @@ pub fn launch_agent_plist(exe: &Path) -> String {
     )
 }
 
-/// Linux XDG autostart desktop entry (pure; unit-tested on every host).
 #[cfg_attr(windows, allow(dead_code))]
 pub fn xdg_desktop_entry(exe: &Path) -> String {
-    // Desktop entries are double-quoted; backslash and quote are escaped.
     let exec = exe
         .to_string_lossy()
         .replace('\\', "\\\\")
@@ -362,7 +316,6 @@ pub fn xdg_desktop_entry(exe: &Path) -> String {
     )
 }
 
-/// Where this platform stores the autostart entry.
 #[cfg(not(windows))]
 fn autostart_path() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
@@ -379,7 +332,6 @@ fn autostart_path() -> Option<PathBuf> {
     }
 }
 
-/// The entry content for this platform.
 #[cfg(not(windows))]
 fn autostart_content(exe: &Path) -> String {
     #[cfg(target_os = "macos")]
@@ -394,7 +346,6 @@ fn autostart_content(exe: &Path) -> String {
 
 #[cfg(not(windows))]
 pub fn repair_autostart() -> Result<()> {
-    // Only rewrite an enabled entry whose recorded path no longer matches.
     let Some(path) = autostart_path() else {
         return Ok(());
     };

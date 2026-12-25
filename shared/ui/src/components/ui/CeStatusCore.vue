@@ -13,9 +13,7 @@ export type CoreState = "stopped" | "starting" | "running" | "error";
 
 const props = defineProps<{
   state: CoreState;
-  /** 覆盖默认状态文字（如「核心运行中，尚未接管流量」） */
   label?: string;
-  /** 错误详情（error 状态下显示） */
   errorMessage?: string;
 }>();
 const emit = defineEmits<{ toggle: [] }>();
@@ -66,7 +64,6 @@ const showErrorDetail = computed(() => props.state === "error" && props.errorMes
       <slot name="actions" :statusText="statusText" v-if="hasActionsSlot" />
     </div>
 
-    <!-- 错误详情：error 状态且有错误信息时显示 -->
     <div v-if="showErrorDetail" class="ce-core__error-detail" role="alert">
       <AlertCircle :size="16" :stroke-width="1.75" aria-hidden="true" />
       <span>{{ errorMessage }}</span>
@@ -103,28 +100,23 @@ const showErrorDetail = computed(() => props.state === "error" && props.errorMes
     border-color var(--ce-dur-base) var(--ce-ease-standard);
 }
 
-/* ---- hover：四态各自反馈 ---- */
 
-/* stopped：底色轻微加深 + 文字提亮 */
 .ce-core__button:hover:not(:disabled):not(.is-running):not(.is-error) {
   background: var(--ce-fill-hover);
   color: var(--ce-text-primary);
   border-color: var(--ce-text-tertiary);
 }
 
-/* running：品牌色加深 + 外环收紧 */
 .ce-core__button.is-running:hover {
   background: var(--ce-accent-bg-hover);
   box-shadow: 0 0 0 6px var(--ce-accent-soft);
 }
 
-/* error：边框加粗 + 背景加重 */
 .ce-core__button.is-error:hover {
   border-width: 2px;
   background: color-mix(in srgb, var(--ce-danger-soft) 70%, var(--ce-bg-surface));
 }
 
-/* starting 禁用，无 hover */
 
 .ce-core__button:active:not(:disabled) {
   transform: scale(0.97);
@@ -156,7 +148,6 @@ const showErrorDetail = computed(() => props.state === "error" && props.errorMes
   color: var(--ce-danger-fg);
 }
 
-/* 中部信息区：两行文本，左对齐 */
 .ce-core__middle {
   flex: 1;
   min-width: 0;
@@ -170,7 +161,6 @@ const showErrorDetail = computed(() => props.state === "error" && props.errorMes
   line-height: 1.4;
 }
 
-/* 右侧文字 + 操作区：竖向居中，与左侧按钮圆心对齐。 */
 .ce-core__text {
   display: flex;
   flex-direction: column;
@@ -194,14 +184,12 @@ const showErrorDetail = computed(() => props.state === "error" && props.errorMes
   color: var(--ce-pending-fg);
 }
 
-/* 操作按钮区（actions 插槽）：与状态胶囊同一水平中线，统一 8px 间距。 */
 .ce-core__text :slotted(.ce-core__actions) {
   display: flex;
   align-items: center;
   gap: var(--ce-space-2);
 }
 
-/* 错误详情：紧凑的红色提示行 */
 .ce-core__error-detail {
   display: flex;
   align-items: center;
@@ -227,7 +215,6 @@ const showErrorDetail = computed(() => props.state === "error" && props.errorMes
   }
 }
 
-/* 响应式：窄屏堆叠 */
 @media (max-width: 599px) {
   .ce-core {
     flex-wrap: wrap;

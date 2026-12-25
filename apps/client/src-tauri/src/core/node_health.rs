@@ -100,7 +100,6 @@ impl NodeHealthHistory {
         };
         if file.version != HISTORY_VERSION {
             // Older layouts (profile-scoped or bare node keys) cannot be mapped
-            // onto the unified pool safely; rebuild the short rolling history.
             file = HistoryFile::default();
         }
         for sessions in file.nodes.values_mut() {
@@ -336,11 +335,6 @@ fn summarize(node: &str, sessions: &VecDeque<ProbeSession>) -> NodeHealthSummary
     }
 }
 
-/// 自适应检测间隔（秒）：
-/// - 稳定（可用率 ≥ 90% 且波动 ≤ 0.2）→ 300s，减少后台探测；
-/// - 异常（可用率 ≤ 50% 或最近两次都失败）→ 30s，快速确认恢复；
-/// - 其余 → 120s；
-/// - 无历史 → 60s，先建立基线。
 fn recommended_interval(
     availability: f64,
     jitter_ratio: Option<f64>,
@@ -391,8 +385,6 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_data_dir() -> PathBuf {
-        // Windows clocks can be coarse enough that parallel tests observe the
-        // same nanosecond timestamp; a process-wide counter keeps each test's
         // directory unique so one test cannot delete another's files.
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -476,7 +468,6 @@ mod tests {
         }
         history.record("B", Some(&wifi), points(None)).unwrap(); // 9/10 = 0.9
         let available = vec!["A".to_string(), "B".to_string()];
-        // A is nominally first, but B is within the 10% margin: keep B.
         assert_eq!(
             history
                 .best_node_for_network(&wifi, &available, Some("B"))
@@ -486,7 +477,6 @@ mod tests {
         for _ in 0..3 {
             history.record("B", Some(&wifi), points(None)).unwrap(); // 9/13 ~= 0.69
         }
-        // A clearly better challenger wins.
         assert_eq!(
             history
                 .best_node_for_network(&wifi, &available, Some("B"))

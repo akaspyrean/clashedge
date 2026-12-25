@@ -32,29 +32,14 @@ fn no_redirect_policy() -> Policy {
     Policy::none()
 }
 
-/// 直连优先、代理兜底地发起 GET 请求。
-///
-/// 流程：
-/// 1. 先用直连 client（`no_proxy`）请求目标 URL；
-/// 2. 直连失败（连接失败/超时/非 2xx）则改用应用自身 mihomo 混合端口
-///    （`socks5://127.0.0.1:{mixed_port}`）作本地解析的 SOCKS5 代理重试一次；
-/// 3. 返回最终 response（调用方负责消费 body / 检查状态码）。
-///
 /// 返回的 response 状态码不保证是 2xx——调用方需自行判定；
-/// 但若直连已拿到 2xx，则不会发起代理重试。
-///
 /// SSRF + TOCTOU：目标 URL 必须先通过 `validate_url`（含 DNS 白名单检查，
-/// 解析失败即拒绝）；校验返回的已验地址用 `resolve()` 钉定到客户端，
 /// 避免连接时重新解析。重定向到新主机名时逐跳做完整异步校验再钉定。
 pub async fn get_direct_first(app: &AppHandle, url: &str) -> Result<reqwest::Response> {
     get_direct_first_impl(app, url, Some(TIMEOUT), None, None).await
 }
 
-/// 大文件下载变体：`total_timeout=None` 时不设总超时（reqwest 的 `timeout()`
-/// 覆盖整个请求周期含 body 读取，30s 会掐死几十 MB 的 geoip.dat 下载）。
-/// 仅保留连接超时与读取超时（读取超时只约束单次 read 间隔，不限制总时长）；
 /// 调用方必须自行以「大小上限 + 整体 deadline」兜底，防止慢速/恶意源把
-/// 下载任务无限挂起。
 pub async fn get_direct_first_streaming(app: &AppHandle, url: &str) -> Result<reqwest::Response> {
     get_direct_first_impl(app, url, None, None, None).await
 }
@@ -118,7 +103,6 @@ async fn get_direct_first_impl(
 ) -> Result<reqwest::Response> {
     let fake = fake_ip_range(app);
     // SSRF 防护：目标 URL 必须通过校验（含 DNS 白名单检查，返回已验地址）。
-    // 返回空列表 = TUN + fake-ip 下的"未解析域名"，只能走本地代理（见 A3）。
     let resolved = validate_url_with(url, fake.as_ref()).await?;
     ensure_resolved_target_allowed(url, &resolved)?;
     let proxy_url = local_proxy_url(app);
@@ -175,7 +159,6 @@ async fn get_direct_first_impl(
     .await
 }
 
-/// `socks5://` -> `socks5h://`（由代理端解析域名）。仅用于 fake-ip 场景：此时
 /// 本机解析结果是假地址，必须把域名交给 mihomo 解析。
 fn ensure_resolved_target_allowed(url: &str, resolved: &[SocketAddr]) -> Result<()> {
     if resolved.is_empty() {
@@ -301,7 +284,6 @@ async fn send_and_follow(
     let deadline = total_timeout.map(|t| Instant::now() + t);
     let mut current_url = start_url.to_string();
     for _hop in 0..=MAX_REDIRECTS {
-        // 每跳剩余时间：deadline 已耗尽（或不足最小阈值）直接判总超时
         let remaining = deadline.map(|d| d.saturating_duration_since(Instant::now()));
         if let Some(r) = remaining {
             if r < MIN_HOP_REMAINING {
@@ -534,8 +516,6 @@ mod tests {
     }
 
     /// integration：SOCKS5 fallback 必须同时满足：
-    /// 1) SOCKS connect 目标是 validate_url 已验证的 IP（代理端不做 DNS）；
-    /// 2) TLS ClientHello SNI 仍是原 hostname（证书 hostname 校验不被破坏）。
     #[tokio::test]
     async fn socks5_fallback_pins_ip_but_preserves_tls_sni() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -620,12 +600,6 @@ mod tests {
     }
 
     /// 重定向链共享总 deadline：任何一跳（含首跳）都不得越过整链总预算。
-    ///
-    /// 测试设计说明：第二跳重定向目标若用伪造主机名，`validate_url` 的真实
-    /// DNS 查询会先行失败（`.test` TLD 无解析），连接根本到不了本地 listener；
-    /// 因此用「首跳慢速」验证共享 deadline 的 per-hop 代码路径（与重定向跳
-    /// 同一条逻辑：剩余时间检查 → client 超时 → tokio timeout 包裹），并用
-    /// remaining 阈值分支与 None（streaming）模式补齐行为断言。
     #[tokio::test]
     async fn redirect_chain_enforces_shared_total_deadline() {
         use tokio::io::AsyncReadExt;
@@ -654,7 +628,6 @@ mod tests {
         .unwrap();
 
         // 场景 A：总 deadline = 1s —— 必须在 ~1s（容忍 +500ms）内返回
-        // 含超时语义的错误，而不是挂死。
         let start = Instant::now();
         let result = send_and_follow(
             &client,
@@ -696,7 +669,6 @@ mod tests {
             pending
         );
 
-        // 场景 C：剩余时间不足阈值（100ms）——发送前直接判总超时，立即返回。
         let start = Instant::now();
         let result = send_and_follow(
             &client,

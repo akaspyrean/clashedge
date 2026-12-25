@@ -1,20 +1,4 @@
-//! Portable updater transaction: journal, crash recovery, safe apply and
-//! launcher self-update.
-//!
 //! The state machine is shared with the historical launcher and must stay
-//! compatible with journals written by older versions:
-//!
-//! ```text
-//! pending      staging has pending.json, not verified yet
-//! verified     ZIP hash + signature re-verified, structure validated
-//! swapping     new App copied to App.new-<txid>, journal durable
-//! committed    swap done, backup deleted
-//! launcher-stage      new launcher copied to ClashEdge.exe.new-<txid>
-//! launcher-swap-old   journal records launcher_old/launcher_new
-//! launcher-replace    atomic ReplaceFile in progress
-//! launcher-commit     new launcher in place, only cleanup left
-//! ```
-//!
 //! Hard invariants: the journal is persisted before every destructive step,
 //! once `swapping` is entered an error must finish the new version or restore
 //! the old one, and `Data/` is never replaced by an update.

@@ -1,12 +1,4 @@
-//! Stable node identity and cross-subscription de-duplication.
-//!
-//! Two proxy entries describe the same logical node only when every field that
-//! affects the connection is equivalent. The fingerprint is a SHA-256 over a
-//! canonicalized mapping (sorted keys, normalized host/port spellings, display
 //! name removed), so it never exposes credentials and stays stable across
-//! subscription refreshes and YAML field order.
-//!
-//! De-duplication is deliberately conservative: unknown fields are part of the
 //! fingerprint, and nodes that cannot be proven equivalent are kept separate.
 
 use std::collections::{HashMap, HashSet};
@@ -113,7 +105,6 @@ pub struct NodePool {
 }
 
 impl NodePool {
-    /// Consume the pool into the Mihomo proxy list (no second copy).
     pub fn into_proxies(self) -> Vec<Value> {
         self.nodes.into_iter().map(|node| node.proxy).collect()
     }

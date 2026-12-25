@@ -1,22 +1,6 @@
-//! 统一编排层：apply_proxy_mode / apply_tun / apply_system_proxy
-//!
-//! 前端命令（commands/proxy.rs）与托盘事件（tray/events.rs）都调用这里，
-//! 消除两套重复的"改配置 + 动核心"逻辑，确保
-//! 「界面状态 = 应用状态 = Mihomo 实际状态 = Windows 实际状态」。
-//!
-//! 每个入口统一遵循：
 //! 1. 校验输入（proxy mode 必须是 mihomo 合法值）；
-//! 2. 持久化到共享配置 Arc（内存 + 原子落盘，单一数据源）；
-//! 3. 重新生成 runtime-config.yaml（下次启动/重载即生效）；
-//! 4. 实时应用（运行中：REST PATCH / configs；失败回退重启或回滚）；
-//! 5. 失败则回滚配置；
-//! 6. 推送事件给前端，并刷新托盘菜单（勾选状态来自真实状态）。
 //!
-//! 锁纪律：事务串行锁由 `core::app_controller::AppController` 私有持有，
-//! 每个 mutating 入口（本文件的 `*_locked` 函数）由控制器在取锁后调用，
 //! 调用方无法绕过。`config_manager` 是 std Mutex（不得跨 `.await` 持有），
-//! `core_manager` 是 tokio Mutex（可跨 `.await` 持有）。代码中任何一段
-//! 都不同时在两个锁上等待。
 
 use tauri::{AppHandle, Emitter, Manager};
 use tracing::{error, info, warn};
@@ -64,17 +48,11 @@ pub(crate) fn sync_doh_endpoints(app: &AppHandle) {
     crate::util::fetch::set_doh_endpoints(endpoints);
 }
 
-/// 确认 mihomo 正在运行且 mixed-port 真实可连接。
-///
 /// 开启系统代理前必须调用——绝不能让 Windows 指向无人监听的代理端口（死代理）。
-/// 核心未运行或端口不可连时，按方案优先级先尝试自动启动一次核心；
-/// 启动失败或启动后端口仍不可连，返回明确错误（调用方拒绝开启系统代理）。
 pub(crate) async fn ensure_core_serving(app: &AppHandle) -> Result<()> {
     let state = app.state::<crate::AppState>();
     let port = { state.config_manager.lock().unwrap().mixed_port() };
 
-    // 已运行且端口可连 → 直接通过；否则自动启动/重启一次。
-    // start()/restart() 内部含就绪探测与 bind 冲突检测，失败会返回 Err。
     let ensured = {
         let guard = state.core_manager.get();
         match guard.as_ref() {
@@ -164,7 +142,6 @@ pub(crate) async fn apply_proxy_mode_locked(app: &AppHandle, mode: &str) -> Resu
     };
 
     // 3. 失败回滚。回滚持久化失败不得静默吞掉——否则 config.yaml 停在
-    //    新值而运行时是旧值，违反五态一致。返回合并错误让调用方与用户感知。
     if let Err(e) = applied {
         let mut cfg_mgr = state.config_manager.lock().unwrap();
         let mut cfg = cfg_mgr.get_config();
@@ -332,8 +309,6 @@ pub(crate) async fn apply_system_proxy_locked(app: &AppHandle, enable: bool) -> 
     let data_dir = crate::util::paths::get_app_data_dir(app)?;
     let mixed_port = state.config_manager.lock().unwrap().mixed_port();
 
-    // 系统代理开启前密钥兜底：若当前配置仍是占位/空/旧遗留密钥，立即轮换。
-    // 系统代理开启后，本机所有流量（含局域网可到达路径）都可能触达本地控制器，
     // 已知默认密钥意味着控制器可被未授权接管——必须先轮换再继续。
     // 轮换复用 ensure_secure_secret 逻辑（经 set_config 落盘生效）。
     if enable {
@@ -406,8 +381,6 @@ pub(crate) async fn apply_system_proxy_locked(app: &AppHandle, enable: bool) -> 
 pub(crate) async fn activate_profile_locked(app: &AppHandle, name: &str) -> Result<()> {
     let state = app.state::<crate::AppState>();
 
-    // 0. 校验名称（sanitize 防路径穿越）。
-    //    "DIRECT" 是内置预设（无对应文件，build_runtime_config 用内置骨架），
     //    其余名字必须存在对应文件。
     let safe = sanitize_profile_name(name)?;
     let is_builtin = safe.eq_ignore_ascii_case("DIRECT");
@@ -438,9 +411,6 @@ pub(crate) async fn activate_profile_locked(app: &AppHandle, name: &str) -> Resu
     let applied = {
         let core_guard = state.core_manager.get();
         match core_guard.as_ref() {
-            // A subscription/profile refresh only changes proxies, groups and
-            // rules: hot-reload keeps existing connections alive. Restarting
-            // is the fallback when the reload itself fails.
             Some(core) if core.is_running() => match core.reload_config().await {
                 Ok(()) => Ok(()),
                 Err(reload_error) => {

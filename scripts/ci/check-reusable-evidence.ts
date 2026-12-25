@@ -1,12 +1,5 @@
 #!/usr/bin/env node
-// Post-merge evidence reuse (validation layer 1).
-//
-// A push to main may skip re-validation only when the merged tree is
-// byte-identical to a pull-request head whose `validate-merge` check already
-// succeeded. Anything unprovable falls back to normal validation.
-//
 // Runs only on push events, inside the `changes` job. Never fails the job:
-// any error yields reuse=false.
 
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
@@ -26,7 +19,6 @@ export interface EvidenceDecision {
   reason: string;
 }
 
-// Pure so the decision rules are testable without GitHub.
 export function canReuseValidation(facts: EvidenceFacts): EvidenceDecision {
   if (!facts.prMerged) return { reuse: false, reason: "the pull request is not merged" };
   if (facts.prBaseRef !== "main") {

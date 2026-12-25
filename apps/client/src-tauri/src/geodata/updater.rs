@@ -1,20 +1,3 @@
-// src-tauri/src/geodata/updater.rs
-//! GeoData 更新（GeoIP.dat / GeoSite.dat）与"更新规则 + GeoData"总入口
-//!
-//! 重要修正（审计 B3）：mihomo 以 `-d <Data>` 启动，只会读取 **Data 根目录**下的
-//! `GeoIP.dat` / `GeoSite.dat`。旧实现把文件写到 `Data/geodata/geoip.dat`——mihomo
-//! 永远读不到，更新实际上是空操作。现在直接写入 Data 根目录，替换成功后强制重载核心。
-//!
-//! 流程：
-//! 1. 先尝试签名规则清单（`geodata::rules`，同时覆盖规则集与清单中列出的 geodata：
-//!    GeoIP.dat / GeoSite.dat / Country.mmdb 均从 external release 资产按 sha256 增量下载）；
-//!    清单不可用只记 warn，不阻断后续；
-//! 2. 对于清单**未覆盖**的 geodata，逐个 URL 下载 GeoIP / GeoSite（自定义源优先，
-//!    MetaCubeX release 资产 + jsDelivr 兜底；任何一个 URL 无论连接失败还是**响应体
-//!    中途读取失败**，都会继续尝试下一个镜像）；清单已覆盖的文件跳过未签名源；
-//! 3. 全部下载并通过结构校验后，两个文件**事务式一起替换**，任一步失败整体回滚；
-//! 4. 替换成功强制重载核心使新数据生效。
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

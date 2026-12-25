@@ -1,19 +1,8 @@
-// src-tauri/src/commands/connections.rs
-//! 连接命令：获取活动连接、关闭全部连接
-//!
-//! `get_connections` 同时把 mihomo 的逐连接累计计数喂给
-//! `clashedge_core::quota::TrafficLedger`，在原始响应上追加
-//! `nodeTrafficDelta`（本次快照增量）与 `nodeTrafficTotal`（会话累计）：
 //! 前端现有的连接页面不受影响，而订阅流量分配可以复用同一份真实计数。
 use crate::util::error::Result;
 use clashedge_core::quota::ConnectionSample;
 use tauri::{command, Manager};
 
-/// Extract the accounting fields from mihomo's `/connections` payload.
-///
-/// `chains[0]` is the leaf proxy that actually carried the connection; a
-/// connection without an id, a chain or numeric counters is skipped instead of
-/// being counted as zero.
 fn connection_samples(value: &serde_json::Value) -> Vec<ConnectionSample> {
     value
         .get("connections")
@@ -111,7 +100,6 @@ mod tests {
                     "chains": []
                 },
                 {
-                    // No id: mihomo needs a stable identity to diff counters.
                     "upload": 3,
                     "download": 4,
                     "chains": ["Node B"]
