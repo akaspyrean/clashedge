@@ -1,4 +1,5 @@
 //! - 启动后轮询 REST `/version` 就绪才置 Running，避免"启动假成功"；
+//!
 //! 注意：所有 `std::sync::Mutex` guard 都不得跨 `.await` 持有。
 
 use std::fmt;

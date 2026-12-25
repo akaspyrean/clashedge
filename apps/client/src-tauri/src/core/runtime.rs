@@ -1,4 +1,5 @@
 //! 1. 校验输入（proxy mode 必须是 mihomo 合法值）；
+//!
 //! 调用方无法绕过。`config_manager` 是 std Mutex（不得跨 `.await` 持有），
 
 use tauri::{AppHandle, Emitter, Manager};
