@@ -37,6 +37,12 @@
 | 代理组 | `build_runtime_config` 已做规则去重、节点池去重 | 已优化，不再重复 |
 | DNS / TUN | TUN 已配置 `dns-hijack`（any:53 + tcp）、`auto-route`；IPv6 按宿主能力自适应；系统代理故障时指针仍指向本地端口（失败关闭，不直连） | 静态审计未发现泄漏路径；IPv6 字面地址绕过、DNS 回退等需真机抓包验证 |
 
+
+| K-02 | CI 分类器与合并门禁 | `scripts/ci/*.test.ts` 44 项全部通过；`classify-changes` 对 `packaging/*/mihomo-wrapper/` 触发 `mihomo` 标志与 Android 真品构建；`mihomo-aar` 作业契合 `android_product` | `node --test scripts/ci/*.test.ts` 全绿 |
+| K-03 | 内核完整性校验 | `integrity.rs` 编译期嵌入 `assets.lock.json`，运行时 SHA-256 校验，不匹配拒绝运行；macOS/Linux 无桌面核心资产明确报错而非静默错配 | `cargo test -p clashedge-core` 102 项全绿（含 integrity 单测） |
+| K-04 | 退出/自愈骨架 | `cleanup_on_exit` 恢复系统代理 + TUN 关闭 + 所有权校验的进程清杀；`supervisor` circuit breaker + 退避 + 健康检查；`apply_proxy_mode`/`activate_profile` 优先 `reload_config` 热重载，失败才回滚重启 | 代码核查（环境缺 MinGW，壳层 lib 无法编译；核心 crate 已绿） |
+| K-05 | 安全渠道 | `SECURITY.md` 指向 GitHub 私有漏洞报告（Security tab）+ 邮件；email 为示例占位符，建议替换为真实可用地址 | 文档核查 |
+
 ## 基准测量（clashedge-bench）
 
 命令（release 构建，单次运行；P50/P95 需要重复采样）：
