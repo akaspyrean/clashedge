@@ -24,7 +24,6 @@ const config = useConfigStore();
 const connections = useConnectionsStore();
 const updateStatus = useUpdateStatusStore();
 
-// 流量轮询：沿用 connections store 的自适应间隔；核心未运行时不请求。
 usePolling(
   async () => {
     if (core.status.running) await connections.refresh();
@@ -32,7 +31,6 @@ usePolling(
   () => pollIntervalFor(connections.count),
 );
 
-// 自动更新状态：随轮询刷新（60s 一次；usePolling 会在挂载时立即拉一次）。
 usePolling(
   async () => {
     await updateStatus.refresh();
@@ -40,7 +38,6 @@ usePolling(
   () => 60_000,
 );
 
-/** 相对时间（unix 秒 → "3 小时前"）。0 / 非法值 → 空串。 */
 function agoText(unixSecs: number): string {
   if (!unixSecs || unixSecs <= 0) return "";
   const secs = Math.max(0, Math.floor(Date.now() / 1000 - unixSecs));
@@ -50,7 +47,6 @@ function agoText(unixSecs: number): string {
   return t("dashboard.autoupdate_ago_day", { n: Math.floor(secs / 86400) });
 }
 
-/** 单条更新记录 → 展示文本。 */
 function recordLine(
   rec: { attempt: number; success: number; ok: boolean; error: string } | undefined,
   enabled: boolean,
@@ -76,7 +72,6 @@ const geoUpdateLine = computed(() => {
   return recordLine(s.geo, s.geo_enabled);
 });
 
-/** 订阅自动刷新：取"最近一次尝试"的那条作为总体状态。 */
 const subscriptionUpdateLine = computed(() => {
   const s = updateStatus.status;
   if (!s) return "";
@@ -86,7 +81,6 @@ const subscriptionUpdateLine = computed(() => {
   return recordLine(latest, s.subscription_enabled);
 });
 
-/** 失败态（用于把文字染成 danger 色 + 悬停显示原因）。 */
 const geoUpdateFailed = computed(() => {
   const s = updateStatus.status;
   return !!s?.geo_enabled && !!s?.geo?.attempt && !s.geo.ok;
@@ -111,9 +105,7 @@ const subUpdateError = computed(() => {
 
 const running = computed(() => core.status.running);
 
-// ---- 状态核心 ----
 const coreError = computed(() => (core.status.status ?? "").startsWith("error:"));
-/** Android/iOS 由 VPN 通道承载流量；桌面端是系统代理 / TUN。 */
 const vpnSupported = computed(() => core.status.vpn_supported === true);
 const vpnRunning = computed(() => core.status.vpn_running === true);
 const carrying = computed(() => config.systemProxy || config.tunEnabled || vpnRunning.value);
@@ -125,7 +117,6 @@ const coreState = computed<CoreState>(() => {
   if (status === "starting" || status.startsWith("recovering")) return "starting";
   return running.value ? "running" : "stopped";
 });
-/** 核心错误详情（从状态字符串中提取） */
 const coreErrorMessage = computed(() => {
   if (!coreError.value) return undefined;
   const status = core.status.status ?? "";
@@ -133,9 +124,7 @@ const coreErrorMessage = computed(() => {
   const idx = status.indexOf(prefix);
   return idx >= 0 ? status.slice(idx + prefix.length) : undefined;
 });
-/** 后端巡检发现节点池整体失活 / 当前选路全部失效（已有自愈在跟进）。 */
 const linkDegraded = computed(() => core.status.link === "degraded");
-/** 「已连接」= 核心运行且系统代理或 TUN 至少开启一个；运行但没接管流量时如实说明。 */
 const coreLabel = computed(() => {
   if (coreState.value !== "running") return undefined;
   if (linkDegraded.value) return t("dashboard.status_link_degraded");
@@ -143,7 +132,6 @@ const coreLabel = computed(() => {
 });
 const mixedPort = computed(() => config.config?.["mixed-port"] ?? "—");
 
-// 动作守卫：restart/reload 无自带 starting 状态，用统一 busy 防连点；start/stop 由 store 兜底。
 const coreActionBusy = ref(false);
 const coreAction = useAction(coreActionBusy);
 const startStop = useAction();
@@ -154,16 +142,13 @@ const onReload = () => coreAction.run(() => core.reload());
 
 const systemProxy = useAction();
 const tun = useAction();
-/** 代理模式分段：与代理页工具栏同一个 setProxyMode 动作，可就地快速切换。 */
 const modeAction = useAction();
 const modeOptions = computed(() =>
   ["rule", "global", "direct"].map((m) => ({ value: m, label: t(`tray.mode_${m}`) })),
 );
 const onModeChange = (mode: string) => modeAction.run(() => config.setProxyMode(mode));
-/** 系统代理开关：走统一编排层（持久化意图 + 写注册表 + 托盘图标变色）。 */
 const onSystemProxyChange = (val: boolean | string | number) =>
   systemProxy.run(() => config.setSystemProxy(Boolean(val)));
-/** TUN 开关：与设置 › TUN 同一个 action；非管理员开启走 UAC 提权重启（确认后自动开启）。 */
 const tunElevation = useTunElevation();
 const onTunChange = (val: boolean | string | number) => {
   const on = Boolean(val);
@@ -173,7 +158,6 @@ const onTunChange = (val: boolean | string | number) => {
   });
 };
 
-// ---- 实时流量 ----
 const downRate = computed(() => splitRate(connections.rateDown[connections.rateDown.length - 1] ?? 0));
 const upRate = computed(() => splitRate(connections.rateUp[connections.rateUp.length - 1] ?? 0));
 const sessionLine = computed(() =>
@@ -188,7 +172,6 @@ const sessionLine = computed(() =>
 <template>
   <div class="page">
     <div class="dash-grid">
-      <!-- 状态核心 -->
       <section class="ce-card core-card" :aria-label="$t('dashboard.core_status')">
         <CeStatusCore :state="coreState" :label="coreLabel" :error-message="coreErrorMessage" @toggle="onToggleCore">
           <template #info>
@@ -282,14 +265,12 @@ const sessionLine = computed(() =>
 </template>
 
 <style scoped>
-/* 两列 2:1 栅格；窗口宽度 < 960 时单列。 */
 .dash-grid {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: var(--ce-space-4);
 }
 
-/* 实时流量卡片：右列。 */
 .traffic-card {
   min-width: 0;
 }
@@ -339,7 +320,6 @@ const sessionLine = computed(() =>
   }
 }
 
-/* ---- 状态核心 ---- */
 .core-card {
   display: flex;
   flex-direction: column;
@@ -370,7 +350,6 @@ const sessionLine = computed(() =>
   font-variant-numeric: tabular-nums;
 }
 
-/* 状态胶囊：颜色跟随核心状态（running / idle / error），文字保持可读。 */
 .core-status-label {
   display: inline-flex;
   align-items: center;
@@ -425,7 +404,6 @@ const sessionLine = computed(() =>
   background: var(--ce-divider);
 }
 
-/* 底部三控件栅格：模式分段占首列（较宽），系统代理/TUN 次之；窄屏自动换行。 */
 .core-controls {
   display: grid;
   flex-basis: 100%;
@@ -448,7 +426,6 @@ const sessionLine = computed(() =>
   min-width: 0;
 }
 
-/* 移动端：系统代理/TUN 不适用，说明 VPN 由主开关管理。 */
 .vpn-hint {
   grid-column: 1 / -1;
   margin: 0;
@@ -456,7 +433,6 @@ const sessionLine = computed(() =>
   color: var(--ce-text-secondary);
 }
 
-/* 代理模式只读展示当前模式（切换入口在代理页工具栏）。 */
 .mode-value {
   font: var(--ce-type-body-strong);
   color: var(--ce-accent-fg);
@@ -467,7 +443,6 @@ const sessionLine = computed(() =>
   color: var(--ce-text-primary);
 }
 
-/* ---- 实时流量 ---- */
 .traffic-card {
   display: flex;
   flex-direction: column;
@@ -475,7 +450,6 @@ const sessionLine = computed(() =>
   min-width: 0;
 }
 
-/* 顶部一行：左侧实时速率，右侧本次会话汇总（与图表 X 轴同宽对齐）。 */
 .traffic-top {
   display: flex;
   flex-wrap: wrap;
@@ -521,7 +495,6 @@ const sessionLine = computed(() =>
   color: var(--ce-text-secondary);
 }
 
-/* 首页紧凑趋势图：右下角，与参考图一致；详细坐标轴在连接页。 */
 .traffic-spark {
   margin-top: auto;
   margin-left: auto;

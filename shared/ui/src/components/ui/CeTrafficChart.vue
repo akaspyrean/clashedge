@@ -8,15 +8,11 @@ import { formatRate } from "@/utils/format";
 
 const props = withDefaults(
   defineProps<{
-    /** 下载速率（字节/秒），最旧在前、最新在后 */
     down: number[];
     up: number[];
-    /** 窗口秒数 */
     window?: number;
     height?: number;
-    /** 是否显示图例（下载/上传标签+色点） */
     showLegend?: boolean;
-    /** 是否显示"查看数据表"切换按钮 */
     showTableToggle?: boolean;
   }>(),
   { window: 60, height: 168, showLegend: true, showTableToggle: true },
@@ -30,7 +26,6 @@ let observer: ResizeObserver | null = null;
 onMounted(() => {
   if (!wrap.value) return;
   width.value = wrap.value.clientWidth || width.value;
-  // 无 ResizeObserver 的环境（测试 / 极旧 WebView）退回初始宽度。
   if (typeof ResizeObserver === "undefined") return;
   observer = new ResizeObserver(() => {
     width.value = wrap.value?.clientWidth || width.value;
@@ -88,7 +83,6 @@ const ariaLabel = computed(() =>
   t("ui.chart.aria", { down: formatRate(latestDown.value), up: formatRate(latestUp.value) }),
 );
 
-// ---- 悬停 ----
 const hover = ref<number | null>(null);
 
 function onMove(e: MouseEvent) {
@@ -117,7 +111,6 @@ const rows = computed(() =>
   props.down.map((d, i) => ({ time: timeText(i), down: d, up: props.up[i] ?? 0 })).reverse(),
 );
 
-// Expose for external control
 defineExpose({
   showTable,
   toggleTable: () => { showTable.value = !showTable.value; },

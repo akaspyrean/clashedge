@@ -15,9 +15,7 @@ import { formatBytes, maskUrl, parseUserinfo } from "@/utils/format";
 const props = defineProps<{
   profile: ProfileInfo;
   busy?: boolean;
-  /** 本次会话内上一次更新失败 */
   failed?: boolean;
-  /** 更新失败的错误信息（用于 tooltip） */
   errorMessage?: string;
 }>();
 const emit = defineEmits<{
@@ -56,7 +54,6 @@ const expireText = computed(() => {
   return info.value.expire === 0 ? t("profiles.traffic_never") : "";
 });
 
-/** 状态标签：颜色 + 文字（soft 底 + fg 字，不用实心底）。 */
 const tags = computed(() => {
   const out: { text: string; tone: string }[] = [];
   if (props.profile.active) out.push({ text: t("profiles.active"), tone: "accent" });
@@ -187,7 +184,6 @@ function onPrimary() {
   color: var(--ce-text-primary);
 }
 
-/* 与 StatusPill 同族：22px 胶囊 + soft 底 + fg 字。 */
 .tag {
   flex: none;
   display: inline-flex;
@@ -221,7 +217,6 @@ function onPrimary() {
 
 .url {
   margin: 0;
-  /* 单行省略：随卡片宽度自适应；地址经 maskUrl 脱敏，只露 host */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -282,7 +277,6 @@ function onPrimary() {
   color: var(--ce-danger-fg);
 }
 
-/* 操作按钮与标题同行、靠右；窄卡片放不下时整组换行，仍然右对齐。 */
 .actions {
   display: flex;
   align-items: center;
@@ -296,7 +290,6 @@ function onPrimary() {
 </style>
 
 <style>
-/* 更新失败提示：紧凑的红色提示行 */
 .update-failed-hint {
   display: inline-flex;
   align-items: center;

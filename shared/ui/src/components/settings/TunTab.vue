@@ -26,7 +26,6 @@ const onTun = (v: boolean | string | number) => {
   const on = Boolean(v);
   return tun.run(() => configStore.setTunMode(on), {
     success: on ? t("dashboard.tun_enabled") : t("dashboard.tun_disabled"),
-    // 非管理员开启 → 权限预检错误 → 弹「以管理员身份重启」确认，同意则走 UAC 提权
     onError: on ? elevation.handleError : undefined,
   });
 };

@@ -1,5 +1,3 @@
-// src/api/profiles.ts
-// 配置文件命令的类型化封装。
 // 注意：Rust 参数虽为 snake_case，但 Tauri 2 的 invoke 按 camelCase 匹配前端 key
 // （oldName / newName）——这里必须传驼峰 key，否则报 missing required key。
 

@@ -6,11 +6,8 @@
 import { useId } from "vue";
 
 defineProps<{
-  /** 标题（已本地化文本） */
   title: string;
-  /** 副文本（可选） */
   hint?: string;
-  /** 宽控件（如 URL 输入框）：吃满行内剩余宽度 */
   wide?: boolean;
 }>();
 
@@ -42,8 +39,6 @@ const hintId = `pref-${uid}-hint`;
   min-height: var(--ce-row-h);
 }
 
-/* 设置搜索命中：整行淡底高亮（由 SettingsView 添加 class）。
- * 负边距与卡片内边距（.ce-card padding = space-5）等宽，高亮铺满整卡宽度。 */
 .pref-row.pref-hit {
   margin: 0 calc(var(--ce-space-5) * -1);
   padding-right: var(--ce-space-5);

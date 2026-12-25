@@ -44,10 +44,8 @@ async function load() {
 }
 
 onMounted(load);
-// 核心从停止 → 运行（含冷启动期间进入本页）后重新加载；停止后清空。
 watch(() => core.status.running, load);
 
-/** 带原始序号的行，过滤后序号仍指向规则在配置里的真实位置。 */
 const indexed = computed(() => rules.value.map((r, i) => ({ ...r, n: i + 1 })));
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();

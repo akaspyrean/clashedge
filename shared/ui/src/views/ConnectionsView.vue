@@ -43,13 +43,11 @@ const rows = computed(() => {
   });
   return filtered.map((c) => ({
     ...c,
-    // mihomo 的 chains 以最终出口节点开头，反转后按「入口组 → … → 节点」阅读。
     chain: [...c.chains].reverse().join(" → "),
     kind: c.type ? `${c.network} · ${c.type}` : c.network,
   }));
 });
 
-/** start 为 Unix 毫秒时间戳或 mihomo 的 RFC3339 字符串 → 显示连接已持续的时长（mm:ss / hh:mm:ss）。 */
 function formatStart(start: number | string): string {
   const ms = typeof start === "number" ? start : Date.parse(start);
   if (!Number.isFinite(ms) || ms <= 0) return "—";
@@ -242,7 +240,6 @@ async function onCloseAll() {
   color: var(--ce-text-secondary);
 }
 
-/* 会话摘要按钮：可点击展开/收起数据表 */
 .session-summary {
   background: none;
   border: none;
@@ -303,7 +300,6 @@ async function onCloseAll() {
   font: var(--ce-type-body);
 }
 
-/* 「全部断开…」：danger 文字按钮（EP text + danger 色），确认走 useConfirm。 */
 .close-all {
   color: var(--ce-danger-fg);
 }

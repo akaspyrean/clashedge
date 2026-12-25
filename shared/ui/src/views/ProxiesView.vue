@@ -42,7 +42,6 @@ const visibleGroups = computed<ProxyGroup[]>(() => {
 });
 
 const selectedName = ref<string | null>(null);
-/** 默认落地人工优选（可交互的真实节点格）；无该组时回退列表首组。 */
 const current = computed(
   () =>
     visibleGroups.value.find((g) => g.name === selectedName.value) ??
@@ -53,9 +52,6 @@ const isAuto = (g: ProxyGroup) => resolveGroupId(g.name) === "auto" || g.type ==
 const isLeaf = (g: ProxyGroup) => ["manual", "auto"].includes(resolveGroupId(g.name));
 const readonlyGroup = computed(() => (current.value ? isAuto(current.value) : false));
 
-// ---- 自适应探测 ----
-// 页面可见且内核运行时，按后端健康摘要给出的间隔探测当前生效节点：
-// 稳定节点 300s、正常 120s、异常 30s。自动优选组由 Mihomo 自己测速，不重复探测。
 const pageVisible = ref(document.visibilityState === "visible");
 const proxyReady = ref(false);
 const probeTarget = computed(() => {
@@ -89,7 +85,6 @@ function delayFor(name: string): number | null | undefined {
   return name in proxyStore.delays ? proxyStore.delays[name] : undefined;
 }
 
-// ---- 搜索 ----
 const query = ref("");
 const searchInput = ref<HTMLInputElement | null>(null);
 
@@ -123,7 +118,6 @@ const availableRegions = computed(() => {
     }));
 });
 
-// ---- 排序：延迟（默认）/ 健康评分 / 名称 ----
 const sortMode = ref<"delay" | "health" | "name">("delay");
 const sortTitle = computed(() =>
   t(
@@ -183,7 +177,6 @@ const tiles = computed(() => {
     });
 });
 
-/** 选中节点：带 in-flight 守卫 + 失败提示。 */
 const onSelectNode = (name: string) => {
   const g = current.value;
   return g && select.run(() => proxyStore.select(g.name, name));
@@ -206,10 +199,6 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-// ---- 首次启动：人工优选默认选中延迟最低节点（一次性） ----
-// 规格：人工优选默认=全网延迟最低节点、可手动改。仅首次导入/启动后自动跑一次
-// 全量测速并选到最低延迟者；完成后打持久化标记，此后永不覆盖用户手动选择。
-// P2 修复：标记按 profile 作用域存储，切换 profile 后可各自初始化一次。
 function manualDefaultKey(profileName: string): string {
   return `ce:manual-default:v1:${profileName}`;
 }
@@ -239,7 +228,6 @@ async function initManualDefault() {
     await proxyStore.loadGroups();
     const fresh = proxyStore.groups.find((g) => resolveGroupId(g.name) === "manual");
     if (configStore.activeProfile !== profileName || !fresh) return;
-    // A user selection supersedes automatic initialization.
     if (fresh.now !== before) {
       completed = true;
       return;
@@ -339,7 +327,6 @@ watch(
           @click="selectedName = g.name"
         >
           <span class="group-name">{{ g.name }}</span>
-          <!-- 当前节点同行右侧：不设 max-width 吃满剩余栏宽，超长省略号 + title 悬停看全名 -->
           <span v-if="g.now" class="group-now" :title="g.now">{{ g.now }}</span>
         </button>
       </nav>
@@ -363,7 +350,6 @@ watch(
           </span>
         </div>
 
-        <!-- 地区快捷筛选药丸栏 -->
         <div v-if="availableRegions.length > 1" class="region-pills" role="tablist">
           <button
             type="button"
@@ -527,7 +513,6 @@ watch(
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* 不设 max-width：吃满组行剩余宽度，长节点名以省略号自适应收尾 */
 }
 
 .is-active .group-now {

@@ -25,8 +25,6 @@ const notify = useNotify();
 const cfg = computed(() => configStore.config as ClashConfig);
 const coreStore = useCoreStore();
 
-// Android-only per-app VPN routing. The backend normalizes invalid package
-// ids away; this control only edits the shared config.
 const perAppModes = ["off", "allow", "disallow"];
 const perAppPackages = computed({
   get: () => (cfg.value["per-app"]?.packages ?? []).join("\n"),
@@ -42,11 +40,8 @@ const perAppPackages = computed({
 });
 
 const logLevels = ["debug", "info", "warning", "error"];
-// geodata-mode 合法值 = 应用级（manual/use-external/remote，不写给 mihomo）
 // + mihomo 语义值（metax/v2ray）。默认值是 manual，选项必须包含它，
-// 否则 select 找不到匹配项显示空白（界面状态 ≠ 应用状态）。
 const geodataModes = ["manual", "use-external", "remote", "metax", "v2ray"];
-// mihomo 官方模板：find-process-mode 只有 always / strict / off 三值。
 const findProcessModes = ["off", "strict", "always"];
 
 const geoSize = (f?: { exists: boolean; size: number }) => (f?.exists ? formatBytes(f.size) : "—");
@@ -60,7 +55,6 @@ async function onUpdateGeo() {
   }
 }
 
-// Full backup: subscriptions + settings + enabled set, not just the runtime config.
 const backupBusy = ref(false);
 const confirm = useConfirm();
 
@@ -95,7 +89,6 @@ async function onRestoreBackup() {
   }
 }
 
-// 托盘触发 geo 更新时，本页的文件大小要跟随刷新。
 let unlisten: UnlistenFn | undefined;
 onMounted(async () => {
   void geoStore.refresh();
@@ -189,7 +182,6 @@ onUnmounted(() => unlisten?.());
 </template>
 
 <style scoped>
-/* 整组控件右对齐（状态信息也在组内，随组靠右）；窄屏换行。 */
 .geo-row {
   display: flex;
   align-items: center;

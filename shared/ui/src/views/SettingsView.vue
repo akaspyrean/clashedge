@@ -26,7 +26,6 @@ onMounted(async () => {
   await appStore.loadAutostart();
 });
 
-// 分组：顺序即页面顺序；宽屏左列高频三组（常规/代理/TUN），右列低频（高级/关于）。
 const left = [
   { id: "general", title: "settings.tabs.general", comp: GeneralTab },
   { id: "proxy", title: "settings.tabs.proxy", comp: ProxyTab },
@@ -37,7 +36,6 @@ const right = [
   { id: "about", title: "settings.tabs.about", comp: AboutTab },
 ];
 
-// ---- 搜索：命中的偏好行加 .pref-hit 高亮，并滚动到第一个命中项 ----
 const query = ref("");
 const hitCount = ref(0);
 const searched = computed(() => query.value.trim().length > 0);
@@ -146,7 +144,6 @@ watch(query, applySearch);
   font: var(--ce-type-body);
 }
 
-/* 宽屏两列；< 960 单列。 */
 .columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

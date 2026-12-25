@@ -1,7 +1,4 @@
-// src/stores/config.ts
-// 配置中心：加载 / 保存 ClashConfig，提供 kebab-case 键的 getter。
 // 注意：后端 Config 使用 `#[serde(rename_all = "kebab-case")]` + general 展开，
-// 因此 JSON 键是 kebab-case（如 "mixed-port"、"allow-lan"）。
 
 import { defineStore } from "pinia";
 import { configApi, type ClashConfig } from "@/api/config";
@@ -32,9 +29,6 @@ export const useConfigStore = defineStore("config", {
     async load() {
       this.config = await configApi.get();
       // 深拷贝基线。不能用 structuredClone：config 是 Pinia reactive proxy，
-      // 结构化克隆算法明确拒绝 Proxy（DataCloneError），load() 会抛错被调用方
-      // 吞掉 → 托盘/UI 联动第二次失效（刷新不到新值）。config 是纯 JSON 数据，
-      // JSON 往返深拷贝足够且语义明确。
       this.baseline = JSON.parse(JSON.stringify(this.config));
       return this.config;
     },

@@ -24,7 +24,6 @@ const notify = useNotify();
 
 const discarding = useAction();
 
-/** 检查更新。silent=true（由后台事件触发）时不弹成功 / 失败提示。 */
 async function onCheck(silent = false) {
   try {
     const s = await update.check();
@@ -50,13 +49,12 @@ async function onDiscard() {
 async function onRestartApply() {
   if (!(await confirm(t("about.restart_apply_confirm")))) return;
   try {
-    await update.restartAndApply(); // 成功时本进程即将退出
+    await update.restartAndApply();
   } catch (e) {
     notify.fail(e);
   }
 }
 
-// 启动后的静默检查发现新版本：刷新本页更新状态（后端已缓存验签材料）。
 let unlisten: UnlistenFn | undefined;
 onMounted(async () => {
   void update.loadStaged();
@@ -74,7 +72,6 @@ onUnmounted(() => unlisten?.());
     <PrefRow :title="t('about.core_version')">
       <span class="about-value">{{ coreStore.status.version ?? "—" }}</span>
     </PrefRow>
-    <!-- 仅内置了更新公钥的构建显示；开发构建整行隐藏 -->
     <PrefRow v-if="update.chainReady" :title="t('about.check_update')" :hint="t('about.check_update_hint')">
       <template #info>
         <div v-if="update.availableVersion" class="pref-hint" role="status">

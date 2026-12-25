@@ -9,10 +9,8 @@ const props = defineProps<{
   ms?: number | null;
   testing?: boolean;
   timeout?: boolean;
-  /** 自定义阈值（来自设置） */
   good?: number;
   bad?: number;
-  /** 节点名，仅用于「重新测速：{name}」的读屏文案 */
   name?: string;
   clickable?: boolean;
 }>();
@@ -114,7 +112,6 @@ button.ce-lat:focus-visible {
   height: 8px;
 }
 
-/* 良好：圆 */
 .ce-lat--good {
   background: var(--ce-success-soft);
   color: var(--ce-success-fg);
@@ -124,7 +121,6 @@ button.ce-lat:focus-visible {
   background: var(--ce-success-solid);
 }
 
-/* 一般：菱形 */
 .ce-lat--mid {
   background: var(--ce-warning-soft);
   color: var(--ce-warning-fg);
@@ -136,7 +132,6 @@ button.ce-lat:focus-visible {
   background: var(--ce-warning-solid);
 }
 
-/* 较差：横杠 */
 .ce-lat--bad {
   background: var(--ce-danger-soft);
   color: var(--ce-danger-fg);
@@ -148,7 +143,6 @@ button.ce-lat:focus-visible {
   background: var(--ce-danger-solid);
 }
 
-/* 超时：无形状 */
 .ce-lat--timeout {
   background: var(--ce-fill-soft);
   color: var(--ce-text-secondary);
@@ -159,7 +153,6 @@ button.ce-lat:focus-visible {
   display: none;
 }
 
-/* 测速中：转圈 */
 .ce-lat--testing {
   background: var(--ce-pending-soft);
   color: var(--ce-pending-fg);
@@ -172,7 +165,6 @@ button.ce-lat:focus-visible {
   animation: ce-lat-spin 0.9s linear infinite;
 }
 
-/* 未测：虚线描边 */
 .ce-lat--none {
   background: transparent;
   color: var(--ce-text-tertiary);
