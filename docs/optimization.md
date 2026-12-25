@@ -64,6 +64,12 @@ Get-Content tests/fixtures/subscription/01_basic_ss_vmess.yaml -Raw \
 
 | K-06 | 智能选点（P4） | 网络记忆（30 天 TTL、按网络指纹隔离、≤500 节点/≤50 会话、自动清理）+ 10% 切换迟滞 + 多数可用性门槛；前端 `useAdaptiveProbe`（30s 下限、按年龄调度）+`useNodeRetest`（并发去重）+`select` 手动优先；无 AI 模型、无额外运行时 | `node_health.rs` 代码核查；`cargo test -p clashedge-core` 全绿 |
 
+| K-07 | 前端质量门（P3 基线） | `pnpm typecheck` 通过；vitest 30 文件 195 用例全绿；`vite build` 1.17s 生成 dist 32 文件约 419 KB（与 docs 审计一致，非包体瓶颈） | 实测通过 |
+| K-08 | i18n 键（P5） | `common.confirm`/`common.cancel` 存在于 en-US.yaml 与 zh-CN.yaml；vitest 的 intlify 提示为 jsdom harness artifact（backend 短接口未模拟），非生产缺陷 | 测试未失败，生产键存在 |
+| K-09 | 设计 Token 单一真源（P6） | `design/generated/native-tokens.json` 明确标注由 `design/tokens.json` 通过 `scripts/tokens/build.ts` 生成，do not edit | 文件头注释 + build.ts 核查 |
+| K-10 | 状态语义准确性（P5） | `CoreStatus`：Stopped/Starting/Running/Stopping/Error/Recovering，区分“核心运行”与“网络连接正常”，支撑准确 UI 状态 | manager.rs 代码核查 |
+| K-11 | Cargo.lock 重复依赖（P6） | 35 个名多版本，均为 tauri 生态的 semver 不兼容传递依赖（如 windows-sys 多版本）；机械合并会破坏构建，保持不动 | Cargo.lock 核查（KEEP） |
+
 ## 待办（按预期收益排序）
 
 | 编号 | 项目 | 目标 | 状态 |
