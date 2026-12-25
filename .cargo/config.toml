@@ -1,6 +1,6 @@
 # The Cargo workspace lives at the repository root, but the Windows product's
-# build artifacts keep their historical location: scripts/windows/*.ps1, the
-# Tauri dev sidecar staging script and the CI caches all consume
+# build artifacts keep their historical location: the Tauri dev sidecar staging
+# script (scripts/windows/stage-dev-sidecar.ts) and the CI caches all consume
 # apps/client/src-tauri/target. Keeping the target directory here preserves
 # the existing packaging paths without restoring a nested workspace or lock.
 [build]

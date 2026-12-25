@@ -63,9 +63,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Single ZIP name for the whole flow (matches scripts/windows/build-portable.ps1
-  # and crates/clashedge-tools ZIP_ASSET). Manifest, signature,
-  # attestation and upload must all reference exactly this name.
+  # Single ZIP name for the whole flow (matches crates/clashedge-tools ZIP_ASSET.
+  # Manifest, signature, attestation and upload must all reference this name.
   ZIP_NAME: ClashEdge-portable-win64.zip
 
 jobs:
@@ -128,8 +127,8 @@ jobs:
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
           echo "Resolved $tag (version=$version, prerelease=$prerelease, sha=$sha)"
 
-  # CI and Release share the same quality gate (scripts/ci/quality.ps1):
-  # fmt/clippy/test/audit/build + launcher compile & recovery tests.
+  # CI and Release share the same quality gate (inline below): cargo fmt/clippy/test
+  # on the Windows shell and crates/clashedge-core, plus pnpm typecheck for the UI.
   # There is exactly one gate, not two.
   quality:
     needs: prepare

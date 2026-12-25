@@ -70,6 +70,8 @@ Get-Content tests/fixtures/subscription/01_basic_ss_vmess.yaml -Raw \
 | K-10 | 状态语义准确性（P5） | `CoreStatus`：Stopped/Starting/Running/Stopping/Error/Recovering，区分“核心运行”与“网络连接正常”，支撑准确 UI 状态 | manager.rs 代码核查 |
 | K-11 | Cargo.lock 重复依赖（P6） | 35 个名多版本，均为 tauri 生态的 semver 不兼容传递依赖（如 windows-sys 多版本）；机械合并会破坏构建，保持不动 | Cargo.lock 核查（KEEP） |
 
+| K-12 | 工程收敛：文档与实现一致（P6） | 工具链已移除 PowerShell（baed6e3），但注释仍引用已删除的 scripts/windows/*.ps1、scripts/ci/quality.ps1；已修正 manual-release-clashedge.yml 两处注释与 .cargo/config.toml，全库零 .ps1 残留 | grep 全库 .ps1：0 个文件 |
+
 ## 待办（按预期收益排序）
 
 | 编号 | 项目 | 目标 | 状态 |
