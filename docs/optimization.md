@@ -62,6 +62,8 @@ Get-Content tests/fixtures/subscription/01_basic_ss_vmess.yaml -Raw \
 
 结论：订阅→运行时配置管线在 1000 节点规模约 15 ms，解析与序列化是主要成本；对冷启动目标而言不是主要瓶颈，后续优化应优先测量完整应用（WebView + Mihomo）而不是在这里做无收益微优化。
 
+| K-06 | 智能选点（P4） | 网络记忆（30 天 TTL、按网络指纹隔离、≤500 节点/≤50 会话、自动清理）+ 10% 切换迟滞 + 多数可用性门槛；前端 `useAdaptiveProbe`（30s 下限、按年龄调度）+`useNodeRetest`（并发去重）+`select` 手动优先；无 AI 模型、无额外运行时 | `node_health.rs` 代码核查；`cargo test -p clashedge-core` 全绿 |
+
 ## 待办（按预期收益排序）
 
 | 编号 | 项目 | 目标 | 状态 |
