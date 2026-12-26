@@ -6,6 +6,7 @@ use tauri::{AppHandle, Emitter};
 
 const MAX_LINE_BUFFER: usize = 1024 * 1024;
 const MAX_TOTAL_BUFFER: usize = 4 * 1024 * 1024;
+const MAX_LOG_MESSAGE_BYTES: usize = 16 * 1024;
 
 const RECONNECT_BACKOFF_INITIAL: Duration = Duration::from_secs(2);
 const RECONNECT_BACKOFF_MAX: Duration = Duration::from_secs(30);
@@ -133,6 +134,9 @@ pub fn spawn_log_stream(
 }
 
 fn parse_line(line: &[u8]) -> Option<serde_json::Value> {
+    if line.len() > MAX_LINE_BUFFER {
+        return None;
+    }
     let text = String::from_utf8_lossy(line).trim().to_string();
     if text.is_empty() || text.starts_with(':') {
         return None;
@@ -146,11 +150,18 @@ fn parse_line(line: &[u8]) -> Option<serde_json::Value> {
         .and_then(|t| t.as_str())
         .unwrap_or("info")
         .to_string();
-    let message = v
+    let mut message = v
         .get("payload")
         .and_then(|p| p.as_str())
         .unwrap_or("")
         .to_string();
+    if message.len() > MAX_LOG_MESSAGE_BYTES {
+        let mut end = MAX_LOG_MESSAGE_BYTES;
+        while !message.is_char_boundary(end) {
+            end -= 1;
+        }
+        message.truncate(end);
+    }
     Some(serde_json::json!({ "level": level, "message": message }))
 }
 
@@ -171,5 +182,31 @@ fn emit_error(app: &AppHandle, down: &mut bool, error: &str) {
     if !*down {
         *down = true;
         let _ = app.emit(EVENT_LOG_ERROR, serde_json::json!({ "error": error }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_line_rejects_oversized_records() {
+        assert!(parse_line(&vec![b'x'; MAX_LINE_BUFFER + 1]).is_none());
+    }
+
+    #[test]
+    fn parse_line_caps_messages_without_splitting_utf8() {
+        let message = "界".repeat(MAX_LOG_MESSAGE_BYTES);
+        let line = serde_json::to_vec(&serde_json::json!({
+            "type": "info",
+            "payload": message,
+        }))
+        .unwrap();
+
+        let parsed = parse_line(&line).expect("valid log record");
+        let message = parsed["message"].as_str().expect("message");
+        assert!(message.len() <= MAX_LOG_MESSAGE_BYTES);
+        assert!(message.is_char_boundary(message.len()));
+        assert_eq!(message, "界".repeat(MAX_LOG_MESSAGE_BYTES / "界".len()));
     }
 }

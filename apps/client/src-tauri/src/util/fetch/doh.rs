@@ -3,6 +3,7 @@
 //! 结果只用于校验（mihomo 连接时仍会自行解析，TOCTOU 窗口比"完全不校验"小得多）。
 //! - 缓存值不得用于连接钉定（fake-ip 路径本来就返回空列表走 socks5h，不受影响）。
 
+use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -18,6 +19,7 @@ const DEFAULT_DOH_ENDPOINTS: &[&str] = &[
 ];
 const DOH_TIMEOUT: Duration = Duration::from_secs(2);
 const CACHE_TTL: Duration = Duration::from_secs(60);
+const MAX_CACHE_ENTRIES: usize = 1024;
 
 pub(super) fn parse_answers(body: &serde_json::Value) -> Vec<IpAddr> {
     body.get("Answer")
@@ -34,8 +36,8 @@ pub(super) fn parse_answers(body: &serde_json::Value) -> Vec<IpAddr> {
 
 type CacheEntry = (Instant, Vec<IpAddr>);
 
-static DOH_CACHE: Lazy<Mutex<std::collections::HashMap<String, CacheEntry>>> =
-    Lazy::new(|| Mutex::new(std::collections::HashMap::new()));
+static DOH_CACHE: Lazy<Mutex<HashMap<String, CacheEntry>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
 
 static DOH_ENDPOINTS: Lazy<Mutex<Vec<String>>> = Lazy::new(|| {
     Mutex::new(
@@ -135,7 +137,14 @@ async fn resolve_with_endpoints_timeout(
         match res {
             Ok(addrs) if !addrs.is_empty() => {
                 let mut cache = DOH_CACHE.lock().unwrap();
-                cache.insert(host.to_string(), (Instant::now(), addrs.clone()));
+                insert_cache_entry(
+                    &mut cache,
+                    host.to_string(),
+                    addrs.clone(),
+                    Instant::now(),
+                    MAX_CACHE_ENTRIES,
+                    CACHE_TTL,
+                );
                 return Ok(addrs);
             }
             Ok(_) => {
@@ -147,15 +156,43 @@ async fn resolve_with_endpoints_timeout(
     Err(last.unwrap_or_else(|| Error::Other("no DoH endpoint available".into())))
 }
 
-#[cfg(test)]
-fn clear_cache() {
-    DOH_CACHE.lock().unwrap().clear();
+fn insert_cache_entry(
+    cache: &mut HashMap<String, CacheEntry>,
+    host: String,
+    addrs: Vec<IpAddr>,
+    now: Instant,
+    max_entries: usize,
+    ttl: Duration,
+) {
+    if max_entries == 0 {
+        return;
+    }
+    if let Some(entry) = cache.get_mut(&host) {
+        *entry = (now, addrs);
+        return;
+    }
+    cache.retain(|_, (cached_at, _)| now.saturating_duration_since(*cached_at) < ttl);
+    if cache.len() >= max_entries {
+        if let Some(oldest) = cache
+            .iter()
+            .min_by_key(|(_, (cached_at, _))| cached_at)
+            .map(|(host, _)| host.clone())
+        {
+            cache.remove(&oldest);
+        }
+    }
+    cache.insert(host, (now, addrs));
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use std::time::Duration;
+    use super::{
+        insert_cache_entry, parse_answers, resolve_with_endpoints, resolve_with_endpoints_timeout,
+        CacheEntry,
+    };
+    use std::collections::HashMap;
+    use std::net::IpAddr;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn parses_a_and_aaaa_and_ignores_cname() {
@@ -178,9 +215,49 @@ mod tests {
         assert!(parse_answers(&serde_json::json!({"Status": 3})).is_empty());
     }
 
+    #[test]
+    fn cache_insert_evicts_oldest_entry_at_capacity() {
+        let now = std::time::Instant::now();
+        let mut cache: HashMap<String, CacheEntry> = HashMap::from([
+            ("old.test".into(), (now - Duration::from_secs(2), vec![])),
+            ("new.test".into(), (now - Duration::from_secs(1), vec![])),
+        ]);
+        insert_cache_entry(
+            &mut cache,
+            "fresh.test".into(),
+            vec!["1.2.3.4".parse::<IpAddr>().unwrap()],
+            now,
+            2,
+            Duration::from_secs(60),
+        );
+        assert_eq!(cache.len(), 2);
+        assert!(!cache.contains_key("old.test"));
+        assert!(cache.contains_key("new.test"));
+        assert!(cache.contains_key("fresh.test"));
+    }
+
+    #[test]
+    fn cache_insert_removes_expired_entries() {
+        let now = std::time::Instant::now();
+        let mut cache: HashMap<String, CacheEntry> = HashMap::from([(
+            "expired.test".into(),
+            (now - Duration::from_secs(61), vec![]),
+        )]);
+        insert_cache_entry(
+            &mut cache,
+            "fresh.test".into(),
+            vec!["1.2.3.4".parse::<IpAddr>().unwrap()],
+            now,
+            2,
+            Duration::from_secs(60),
+        );
+        assert_eq!(cache.len(), 1);
+        assert!(!cache.contains_key("expired.test"));
+        assert!(cache.contains_key("fresh.test"));
+    }
+
     #[tokio::test]
     async fn endpoint_parallel_a_aaaa() {
-        clear_cache();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
@@ -223,7 +300,7 @@ mod tests {
 
         let mock_endpoint = format!("http://{addr}/dns-query");
         let start = Instant::now();
-        let res = resolve_with_endpoints("example.com", &[mock_endpoint]).await;
+        let res = resolve_with_endpoints("endpoint-parallel.test", &[mock_endpoint]).await;
         let elapsed = start.elapsed();
 
         server.abort();
@@ -239,7 +316,6 @@ mod tests {
 
     #[tokio::test]
     async fn cache_hit_skips_network() {
-        clear_cache();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let hit_count = std::sync::Arc::new(std::sync::Mutex::new(0usize));
@@ -281,7 +357,6 @@ mod tests {
 
     #[tokio::test]
     async fn failure_not_cached() {
-        clear_cache();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let hit_count = std::sync::Arc::new(std::sync::Mutex::new(0usize));
@@ -345,7 +420,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_only_success_path() {
-        clear_cache();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
@@ -392,7 +466,6 @@ mod tests {
 
     #[tokio::test]
     async fn both_endpoints_unreachable_timeout_bound() {
-        clear_cache();
         let listener1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr1 = listener1.local_addr().unwrap();

@@ -217,64 +217,125 @@ fn build_proxy_group_items(
     Ok((items, id_map))
 }
 
-fn proxy_active(config: &Config) -> bool {
-    config.general.system_proxy || config.tun.enable
-}
-
-fn tray_body_color(config: &Config, light_taskbar: bool) -> (u8, u8, u8, u8) {
+fn tray_status_color(
+    config: &Config,
+    core_status: &CoreStatus,
+    light_taskbar: bool,
+) -> (u8, u8, u8, u8) {
     use crate::design_tokens as token;
-    if !proxy_active(config) {
-        return if light_taskbar {
-            token::TRAY_IDLE_LIGHT
-        } else {
-            token::TRAY_IDLE_DARK
-        };
-    }
-    let (light, dark) = match config.general.proxy_mode.as_str() {
-        "global" => (token::TRAY_GLOBAL_LIGHT, token::TRAY_GLOBAL_DARK),
-        "direct" => (token::TRAY_DIRECT_LIGHT, token::TRAY_DIRECT_DARK),
-        _ => (token::TRAY_RULE_LIGHT, token::TRAY_RULE_DARK),
-    };
-    if light_taskbar {
-        light
+    let (idle, rule, global, direct) = if light_taskbar {
+        (
+            token::TRAY_INDICATOR_IDLE_LIGHT,
+            token::TRAY_INDICATOR_RULE_LIGHT,
+            token::TRAY_INDICATOR_GLOBAL_LIGHT,
+            token::TRAY_INDICATOR_DIRECT_LIGHT,
+        )
     } else {
-        dark
+        (
+            token::TRAY_INDICATOR_IDLE_DARK,
+            token::TRAY_INDICATOR_RULE_DARK,
+            token::TRAY_INDICATOR_GLOBAL_DARK,
+            token::TRAY_INDICATOR_DIRECT_DARK,
+        )
+    };
+    if !matches!(core_status, CoreStatus::Running) {
+        return idle;
+    }
+    match config.general.proxy_mode.as_str() {
+        "global" => global,
+        "direct" => direct,
+        _ => rule,
     }
 }
 
-fn tray_glyph_color(light_taskbar: bool) -> (u8, u8, u8, u8) {
-    if light_taskbar {
-        crate::design_tokens::TRAY_GLYPH_LIGHT
-    } else {
-        crate::design_tokens::TRAY_GLYPH_DARK
+fn status_line_mask(img: &image::RgbaImage) -> Vec<bool> {
+    let (width, height) = img.dimensions();
+    let mut mask = vec![false; (width * height) as usize];
+    let mut visited = vec![false; mask.len()];
+    let mut selected = Vec::new();
+    let mut selected_bottom = 0;
+    // The middle ribbon reaches furthest down; the short right sweep stays decorative.
+    for y in 0..height {
+        for x in 0..width {
+            let start = (y * width + x) as usize;
+            if visited[start] {
+                continue;
+            }
+            let [r, g, b, a] = img.get_pixel(x, y).0;
+            if a == 0 || r < 128 || g < 128 || b < 160 {
+                continue;
+            }
+
+            let mut component = Vec::new();
+            let mut pending = vec![start];
+            let mut bottom = y;
+            visited[start] = true;
+            while let Some(index) = pending.pop() {
+                component.push(index);
+                let current_x = index as u32 % width;
+                let current_y = index as u32 / width;
+                bottom = bottom.max(current_y);
+                for (next_x, next_y) in [
+                    (current_x.saturating_sub(1), current_y),
+                    (current_x + 1, current_y),
+                    (current_x, current_y.saturating_sub(1)),
+                    (current_x, current_y + 1),
+                ] {
+                    if next_x >= width || next_y >= height {
+                        continue;
+                    }
+                    let next = (next_y * width + next_x) as usize;
+                    if visited[next] {
+                        continue;
+                    }
+                    let [r, g, b, a] = img.get_pixel(next_x, next_y).0;
+                    if a > 0 && r >= 128 && g >= 128 && b >= 160 {
+                        visited[next] = true;
+                        pending.push(next);
+                    }
+                }
+            }
+            if bottom > selected_bottom
+                || (bottom == selected_bottom && component.len() > selected.len())
+            {
+                selected = component;
+                selected_bottom = bottom;
+            }
+        }
     }
+    for index in selected {
+        mask[index] = true;
+    }
+    mask
 }
 
 pub fn build_tray_icon(
     config: &Config,
+    core_status: &CoreStatus,
 ) -> crate::util::error::Result<tauri::image::Image<'static>> {
     let bytes = include_bytes!("../../icons/32x32.png");
     let img = image::load_from_memory(bytes)
         .map_err(|e| crate::util::error::Error::Other(format!("tray icon decode failed: {}", e)))?
         .to_rgba8();
     let (w, h) = img.dimensions();
-
-    let light_taskbar = crate::util::autostart::is_light_taskbar();
-    let (body_r, body_g, body_b, _) = tray_body_color(config, light_taskbar);
-    let (glyph_r, glyph_g, glyph_b, _) = tray_glyph_color(light_taskbar);
+    let status_mask = status_line_mask(&img);
+    let (status_r, status_g, status_b, _) = tray_status_color(
+        config,
+        core_status,
+        crate::util::autostart::is_light_taskbar(),
+    );
 
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
             let [r, g, b, a] = img.get_pixel(x, y).0;
+            let index = (y * w + x) as usize;
             if a == 0 {
                 rgba.extend_from_slice(&[r, g, b, a]);
-                continue;
-            }
-            if r >= 200 && g >= 200 && b >= 200 {
-                rgba.extend_from_slice(&[glyph_r, glyph_g, glyph_b, a]);
+            } else if status_mask[index] {
+                rgba.extend_from_slice(&[status_r, status_g, status_b, a]);
             } else {
-                rgba.extend_from_slice(&[body_r, body_g, body_b, a]);
+                rgba.extend_from_slice(&[r, g, b, a]);
             }
         }
     }
@@ -323,7 +384,7 @@ pub fn build_tray(app: &AppHandle) -> crate::util::error::Result<()> {
             });
         });
 
-    builder = builder.icon(build_tray_icon(&config)?);
+    builder = builder.icon(build_tray_icon(&config, &CoreStatus::default())?);
 
     let tray = builder
         .build(app)
@@ -349,7 +410,7 @@ pub fn update_tray_menu(
     tray.set_menu(Some(menu))
         .map_err(crate::util::error::Error::from)?;
     crate::tray::replace_tray_menu_map(id_map);
-    tray.set_icon(Some(build_tray_icon(config)?))
+    tray.set_icon(Some(build_tray_icon(config, core_status)?))
         .map_err(crate::util::error::Error::from)?;
     let tooltip = tray_tooltip(config);
     tray.set_tooltip(Some(&tooltip))
@@ -365,14 +426,13 @@ mod tests {
         let mut config = crate::config::model::Config::default();
         config.general.system_proxy = false;
         config.tun.enable = false;
-        let idle = tray_body_color(&config, true);
-        config.general.system_proxy = true;
+        let idle = tray_status_color(&config, &CoreStatus::Stopped, true);
         config.general.proxy_mode = "rule".to_string();
-        let rule = tray_body_color(&config, true);
+        let rule = tray_status_color(&config, &CoreStatus::Running, true);
         config.general.proxy_mode = "global".to_string();
-        let global = tray_body_color(&config, true);
+        let global = tray_status_color(&config, &CoreStatus::Running, true);
         config.general.proxy_mode = "direct".to_string();
-        let direct = tray_body_color(&config, true);
+        let direct = tray_status_color(&config, &CoreStatus::Running, true);
         for (a, b) in [
             (idle, rule),
             (rule, global),
@@ -381,43 +441,58 @@ mod tests {
         ] {
             assert_ne!(a, b, "each state needs its own colour");
         }
-        config.general.system_proxy = false;
-        config.tun.enable = true;
-        assert_eq!(tray_body_color(&config, true), direct);
-        assert_ne!(
-            tray_body_color(&config, true),
-            tray_body_color(&config, false)
+        config.general.proxy_mode = "rule".to_string();
+        assert_eq!(tray_status_color(&config, &CoreStatus::Running, true), rule);
+        config.general.proxy_mode = "direct".to_string();
+        assert_eq!(
+            tray_status_color(&config, &CoreStatus::Running, true),
+            direct
+        );
+        assert_eq!(tray_status_color(&config, &CoreStatus::Stopped, true), idle);
+        assert_eq!(
+            tray_status_color(&config, &CoreStatus::Error("missing core".into()), true),
+            idle
+        );
+        assert_eq!(
+            tray_status_color(
+                &config,
+                &CoreStatus::Recovering {
+                    reason: "restart".into(),
+                    attempt: 1,
+                },
+                true,
+            ),
+            idle
         );
     }
 
     #[test]
-    fn tray_icon_recolours_every_opaque_pixel() {
-        let mut config = crate::config::model::Config::default();
-        config.general.system_proxy = true;
-        config.general.proxy_mode = "global".to_string();
-        let light = crate::util::autostart::is_light_taskbar();
-        let body = tray_body_color(&config, light);
-        let glyph = tray_glyph_color(light);
-        let image = build_tray_icon(&config).expect("tray icon");
-        let pixels: Vec<[u8; 4]> = image
+    fn tray_status_recolours_the_middle_ribbon_only() {
+        let source = image::load_from_memory(include_bytes!("../../icons/32x32.png"))
+            .expect("source icon")
+            .to_rgba8();
+        let status_mask = status_line_mask(&source);
+        let (width, _) = source.dimensions();
+        assert!(status_mask[(24 * width + 10) as usize]);
+        assert!(!status_mask[(18 * width + 27) as usize]);
+        assert!(!status_mask[(9 * width + 15) as usize]);
+
+        let mut rule_config = crate::config::model::Config::default();
+        rule_config.general.system_proxy = true;
+        rule_config.general.proxy_mode = "rule".to_string();
+        let mut global_config = rule_config.clone();
+        global_config.general.proxy_mode = "global".to_string();
+        let rule = build_tray_icon(&rule_config, &CoreStatus::Running).expect("rule icon");
+        let global = build_tray_icon(&global_config, &CoreStatus::Running).expect("global icon");
+        let changed: Vec<usize> = rule
             .rgba()
-            .chunks(4)
-            .map(|p| [p[0], p[1], p[2], p[3]])
+            .chunks_exact(4)
+            .zip(global.rgba().chunks_exact(4))
+            .enumerate()
+            .filter_map(|(index, (a, b))| (a != b).then_some(index))
             .collect();
-        let opaque: std::collections::HashSet<[u8; 3]> = pixels
-            .iter()
-            .filter(|p| p[3] > 0)
-            .map(|p| [p[0], p[1], p[2]])
-            .collect();
-        assert_eq!(
-            opaque,
-            std::collections::HashSet::from([
-                [body.0, body.1, body.2],
-                [glyph.0, glyph.1, glyph.2]
-            ]),
-            "opaque pixels must be exactly the body or glyph colour"
-        );
-        assert!(pixels.iter().any(|p| p[3] == 0), "transparency is kept");
+        assert!(!changed.is_empty());
+        assert!(changed.iter().all(|index| status_mask[*index]));
     }
 
     #[test]

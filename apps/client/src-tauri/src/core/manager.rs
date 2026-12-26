@@ -19,6 +19,24 @@ use crate::util::error::Result;
 
 pub(super) const READY_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) const READY_POLL_INTERVAL: Duration = Duration::from_millis(300);
+const MAX_CONCURRENT_NODE_PROBES: usize = 4;
+
+#[derive(Clone)]
+struct NodeProbeLimiter(Arc<tokio::sync::Semaphore>);
+
+impl NodeProbeLimiter {
+    fn new() -> Self {
+        Self(Arc::new(tokio::sync::Semaphore::new(
+            MAX_CONCURRENT_NODE_PROBES,
+        )))
+    }
+
+    async fn acquire(&self) -> Result<tokio::sync::OwnedSemaphorePermit> {
+        self.0.clone().acquire_owned().await.map_err(|_| {
+            crate::util::error::Error::Other("node health probe limiter closed".to_string())
+        })
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -75,6 +93,7 @@ pub struct CoreManager {
     pub(super) started_at: Arc<Mutex<Option<std::time::Instant>>>,
     pub(super) applied_hash: Arc<Mutex<Option<String>>>,
     pub(super) lifecycle: Arc<tokio::sync::Mutex<()>>,
+    node_probe_limiter: NodeProbeLimiter,
 }
 
 impl CoreManager {
@@ -120,6 +139,7 @@ impl CoreManager {
             started_at: Arc::new(Mutex::new(None)),
             applied_hash: Arc::new(Mutex::new(None)),
             lifecycle: Arc::new(tokio::sync::Mutex::new(())),
+            node_probe_limiter: NodeProbeLimiter::new(),
         })
     }
 
@@ -395,6 +415,7 @@ impl CoreManager {
     ) -> Result<crate::core::node_health::NodeHealthSummary> {
         use crate::core::node_health::{NodeProbePoint, PROBE_ENDPOINTS};
 
+        let _permit = self.node_probe_limiter.acquire().await?;
         let (first, second, third) = tokio::join!(
             self.controller
                 .test_proxy_latency(node.clone(), Some(PROBE_ENDPOINTS[0].to_string()),),
@@ -466,6 +487,21 @@ impl CoreManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn node_probe_limiter_caps_parallel_health_probes() {
+        let limiter = NodeProbeLimiter::new();
+        let mut permits = Vec::new();
+        for _ in 0..MAX_CONCURRENT_NODE_PROBES {
+            permits.push(limiter.acquire().await.unwrap());
+        }
+        assert_eq!(limiter.0.available_permits(), 0);
+
+        drop(permits.pop());
+        assert_eq!(limiter.0.available_permits(), 1);
+        permits.push(limiter.acquire().await.unwrap());
+        assert_eq!(limiter.0.available_permits(), 0);
+    }
 
     #[test]
     fn test_core_status_display() {

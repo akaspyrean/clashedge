@@ -139,6 +139,7 @@ impl CoreManager {
                         "status": "error: mihomo exited unexpectedly"
                     }),
                 );
+                crate::core::runtime::schedule_tray_refresh(&app_handle);
 
                 let sys_proxy_intent = {
                     let state = app_handle.state::<crate::AppState>();
@@ -255,12 +256,19 @@ impl CoreManager {
                     "core-status-changed",
                     serde_json::json!({ "status": "starting" }),
                 );
+                crate::core::runtime::schedule_tray_refresh(&app_handle);
                 if !mihomo_path.exists() {
                     error!("mihomo binary gone; cannot auto-restart");
+                    let reason = "mihomo binary missing; cannot restart".to_string();
                     *status_arc
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                        CoreStatus::Error("mihomo binary missing; cannot restart".to_string());
+                        CoreStatus::Error(reason.clone());
+                    let _ = app_handle.emit(
+                        "core-status-changed",
+                        serde_json::json!({ "status": format!("error: {}", reason) }),
+                    );
+                    crate::core::runtime::schedule_tray_refresh(&app_handle);
                     break;
                 }
                 let mut cfg = config.read().clone();
@@ -272,6 +280,15 @@ impl CoreManager {
                         Ok(v) => v,
                         Err(e) => {
                             error!("Failed to write runtime config for restart: {}", e);
+                            *status_arc
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                                CoreStatus::Error(e.to_string());
+                            let _ = app_handle.emit(
+                                "core-status-changed",
+                                serde_json::json!({ "status": format!("error: {}", e) }),
+                            );
+                            crate::core::runtime::schedule_tray_refresh(&app_handle);
                             break;
                         }
                     };
@@ -322,6 +339,7 @@ impl CoreManager {
                                     "core-status-changed",
                                     serde_json::json!({ "status": "running" }),
                                 );
+                                crate::core::runtime::schedule_tray_refresh(&app_handle);
                                 // 自愈成功后必须按用户意图与真实端口恢复，否则出现
                                 if let Some(expected) = proxy_restore_target.as_ref() {
                                     let port = config.read().general.mixed_port;
@@ -379,6 +397,7 @@ impl CoreManager {
                                     "core-status-changed",
                                     serde_json::json!({ "status": format!("error: {}", e) }),
                                 );
+                                crate::core::runtime::schedule_tray_refresh(&app_handle);
                                 let zombie = child_handle
                                     .lock()
                                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -403,6 +422,11 @@ impl CoreManager {
                             .lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner()) =
                             CoreStatus::Error(e.to_string());
+                        let _ = app_handle.emit(
+                            "core-status-changed",
+                            serde_json::json!({ "status": format!("error: {}", e) }),
+                        );
+                        crate::core::runtime::schedule_tray_refresh(&app_handle);
                         break;
                     }
                 }

@@ -11,6 +11,7 @@ use parking_lot::Mutex;
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(1);
 const HIT_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 const MISS_TTL: Duration = Duration::from_secs(5 * 60);
+const MAX_COUNTRY_CACHE_ENTRIES: usize = 4096;
 pub const MAX_CONCURRENT_LOOKUPS: usize = 8;
 
 struct DbCache {
@@ -142,17 +143,54 @@ fn cached_country(host: &str) -> Option<Option<String>> {
 
 fn cache_country(host: String, code: Option<String>) {
     let mut guard = COUNTRY_CACHE.lock();
-    if guard.len() >= 4096 {
-        guard.clear();
+    insert_country_cache(
+        &mut guard,
+        host,
+        code,
+        Instant::now(),
+        MAX_COUNTRY_CACHE_ENTRIES,
+    );
+}
+
+fn insert_country_cache(
+    cache: &mut CountryCache,
+    host: String,
+    code: Option<String>,
+    now: Instant,
+    max_entries: usize,
+) {
+    if max_entries == 0 {
+        return;
     }
-    guard.insert(host, (code, Instant::now()));
+    if let Some(entry) = cache.get_mut(&host) {
+        *entry = (code, now);
+        return;
+    }
+    cache.retain(|_, (cached, at)| {
+        now.saturating_duration_since(*at) < if cached.is_some() { HIT_TTL } else { MISS_TTL }
+    });
+    if cache.len() >= max_entries {
+        if let Some(oldest) = cache
+            .iter()
+            .min_by_key(|(_, (_, at))| at)
+            .map(|(host, _)| host.clone())
+        {
+            cache.remove(&oldest);
+        }
+    }
+    cache.insert(host, (code, now));
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{country_code_for_ip, country_code_for_server, normalize_host, prefer_ipv4};
+    use super::{
+        country_code_for_ip, country_code_for_server, insert_country_cache, normalize_host,
+        prefer_ipv4, CountryCache,
+    };
+    use std::collections::HashMap;
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
     use std::path::Path;
+    use std::time::Duration;
 
     #[test]
     fn normalizes_hosts_and_strips_ports() {
@@ -189,6 +227,46 @@ mod tests {
         assert!(!super::is_country_code("A1"));
         assert!(!super::is_country_code("EU"));
         assert!(!super::is_country_code(""));
+    }
+
+    #[test]
+    fn country_cache_evicts_oldest_without_clearing_recent_entries() {
+        let now = std::time::Instant::now();
+        let mut cache: CountryCache = HashMap::from([
+            (
+                "old.example".into(),
+                (Some("US".into()), now - Duration::from_secs(2)),
+            ),
+            (
+                "new.example".into(),
+                (Some("DE".into()), now - Duration::from_secs(1)),
+            ),
+        ]);
+        insert_country_cache(
+            &mut cache,
+            "fresh.example".into(),
+            Some("JP".into()),
+            now,
+            2,
+        );
+        assert_eq!(cache.len(), 2);
+        assert!(!cache.contains_key("old.example"));
+        assert!(cache.contains_key("new.example"));
+        assert!(cache.contains_key("fresh.example"));
+    }
+
+    #[test]
+    fn country_cache_prunes_expired_entries_before_capacity_eviction() {
+        let now = std::time::Instant::now();
+        let mut cache: CountryCache = HashMap::from([
+            ("expired.example".into(), (None, now - super::MISS_TTL)),
+            ("fresh.example".into(), (Some("DE".into()), now)),
+        ]);
+        insert_country_cache(&mut cache, "new.example".into(), None, now, 2);
+        assert_eq!(cache.len(), 2);
+        assert!(!cache.contains_key("expired.example"));
+        assert!(cache.contains_key("fresh.example"));
+        assert!(cache.contains_key("new.example"));
     }
 
     #[test]

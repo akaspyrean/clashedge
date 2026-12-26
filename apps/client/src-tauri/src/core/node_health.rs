@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -11,6 +12,7 @@ use crate::util::error::{Error, Result};
 
 const HISTORY_FILE: &str = "node-health.json";
 const HISTORY_VERSION: u32 = 3;
+const MAX_HISTORY_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SESSIONS_PER_NODE: usize = 50;
 const MAX_TRACKED_NODES: usize = 500;
 const MAX_NODE_NAME_BYTES: usize = 256;
@@ -84,7 +86,7 @@ pub struct NodeHealthHistory {
 impl NodeHealthHistory {
     pub fn load(data_dir: &Path) -> Self {
         let path = data_dir.join(HISTORY_FILE);
-        let mut file = match std::fs::read(&path) {
+        let mut file = match read_history_bytes(&path) {
             Ok(bytes) => match serde_json::from_slice::<HistoryFile>(&bytes) {
                 Ok(file) => file,
                 Err(error) => {
@@ -94,7 +96,7 @@ impl NodeHealthHistory {
             },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => HistoryFile::default(),
             Err(error) => {
-                warn!("Unable to read node health history: {}", error);
+                warn!("Ignoring node health history: {}", error);
                 HistoryFile::default()
             }
         };
@@ -268,6 +270,20 @@ impl NodeHealthHistory {
     }
 }
 
+fn read_history_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_HISTORY_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_HISTORY_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "node health history exceeds the size limit",
+        ));
+    }
+    Ok(bytes)
+}
+
 pub fn network_key(fingerprint: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(fingerprint.as_bytes());
@@ -408,6 +424,36 @@ mod tests {
                 delay_ms: delay,
             })
             .collect()
+    }
+
+    #[test]
+    fn history_roundtrips_within_size_limit() {
+        let dir = temp_data_dir();
+        let history = NodeHealthHistory::load(&dir);
+        history.record("node-a", None, points(Some(42))).unwrap();
+
+        let loaded = NodeHealthHistory::load(&dir);
+
+        assert_eq!(loaded.summaries(None)[0].node, "node-a");
+        assert_eq!(loaded.summaries(None)[0].sessions, 1);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn oversized_history_is_ignored_without_replacing_the_file() {
+        let dir = temp_data_dir();
+        let path = dir.join(HISTORY_FILE);
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len((MAX_HISTORY_BYTES + 1) as u64).unwrap();
+
+        let history = NodeHealthHistory::load(&dir);
+
+        assert!(history.summaries(None).is_empty());
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().len(),
+            (MAX_HISTORY_BYTES + 1) as u64
+        );
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

@@ -208,11 +208,11 @@ fn spawn_link_probe(app: AppHandle) {
             return;
         };
         match core.probe_tun_connectivity().await {
-            Ok(true) => state.link_health.set(LinkHealth::Healthy),
-            Ok(false) => state.link_health.set(LinkHealth::Unknown),
+            Ok(true) => crate::core::link_health::set_for_app(&app, LinkHealth::Healthy),
+            Ok(false) => crate::core::link_health::set_for_app(&app, LinkHealth::Unknown),
             Err(error) => {
                 warn!("Android proxy-chain probe failed: {}", error);
-                state.link_health.set(LinkHealth::Degraded);
+                crate::core::link_health::set_for_app(&app, LinkHealth::Degraded);
             }
         }
     });

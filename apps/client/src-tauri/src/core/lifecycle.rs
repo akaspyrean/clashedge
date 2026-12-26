@@ -129,6 +129,7 @@ impl CoreManager {
             "core-status-changed",
             serde_json::json!({ "status": format!("error: {}", text) }),
         );
+        crate::core::runtime::schedule_tray_refresh(&self.app_handle);
         err
     }
 

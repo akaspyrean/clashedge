@@ -483,6 +483,15 @@ pub(crate) async fn refresh_tray(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn schedule_tray_refresh(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = refresh_tray(&app).await {
+            warn!("Tray refresh after core status change failed: {}", e);
+        }
+    });
+}
+
 #[cfg(mobile)]
 pub(crate) async fn refresh_tray(_app: &AppHandle) -> Result<()> {
     Ok(())
