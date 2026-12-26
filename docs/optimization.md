@@ -76,7 +76,7 @@ Get-Content tests/fixtures/subscription/01_basic_ss_vmess.yaml -Raw \
 
 | 编号 | 项目 | 目标 | 状态 |
 |---|---|---|---|
-| T-01 | 空闲 CPU 基线测量 | 采集应用 + Mihomo + WebView 的空闲 CPU，建立前后对照 | 未开始（需本机可运行构建） |
+| T-01 | 空闲 CPU/内存基线测量 | 采集应用 + Mihomo + WebView 的空闲 CPU、分项内存与进程树，建立前后对照 | 部分完成：新增 `scripts/bench/measure-process-tree.ps1` 并实测内存；当前进程二进制不是已确认的 `origin/main` 构建，CPU 采样与受控场景仍待完成 |
 | T-02 | 启动链路审计 | 找出 setup 阶段串行 I/O，延迟非关键初始化 | 审计中 |
 | T-03 | 探测并发与切换滞后 | 节点探测并发上限、切换阈值与冷却；复用已有健康历史 | 部分完成（L-05 切换阈值；并发上限已有） |
 | T-04 | 订阅增量刷新 | 内容去重、失败保留旧配置、单订阅隔离 | 审计中 |
@@ -91,5 +91,7 @@ Get-Content tests/fixtures/subscription/01_basic_ss_vmess.yaml -Raw \
 
 | 日期 | 项目 | 方法 | 结果 |
 |---|---|---|---|
+| 2026-12-26 | 代码/订阅管线基线 | `cargo run --release -q -p clashedge-bench --bin bench-baseline -- --quick --label origin-main --out-dir build/optimization`；origin/main `6b4b1d3a5ae9c1f4c13b90968cc8719c811e43ed`，Windows x64，Intel64 Family 6 Model 197 Stepping 2，14 逻辑处理器；20 次、预热 2 次 | 基准报告：403 个 tracked 文件、3,104,199 B tracked 内容、66,267 行、59,343 非空行；订阅管线 P50 5.619 ms、P95 10.067 ms。原始 JSON 在本地忽略目录 `build/optimization/baseline-6b4b1d3-origin-main.json`；这不是完整应用启动或内存基线 |
+| 2026-12-26 | 运行中进程树资源初采样 | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/bench/measure-process-tree.ps1 -RootProcessId 12376 -SampleSeconds 30`；Windows CIM 父子 PID + 创建时间归属 | 9 个进程：ClashEdge 1、WebView2 6、Mihomo 1、conhost 1；最终工作集合计 518.36 MiB、私有提交合计 626.05 MiB；30 秒累计 CPU 2 秒，即 6.67% 单逻辑核，来自 Mihomo。应用版本 1.1.0，SHA-256 `74656EAD6694C53D8D62D595994E27465811F2E2F14A692EA3E2F302D09516FC`，不是已确认的基线构建且负载未受控；工作集加总可能重复共享页，私有提交不等于私有工作集。原始 JSON 位于本地忽略目录 `build/optimization/process-tree.json`，仅作线索，不作为正式前后对照 |
 | 2026-12-17 | 前端产物体积 | `apps/client/dist` 文件求和 | 约 419 KB / 32 文件 |
 | 2026-12-17 | 仓库最大文件 | `git ls-files` + 文件大小排序 | `icon.icns` 326 KB |
