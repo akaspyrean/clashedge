@@ -1,7 +1,8 @@
 //! - **写失败不影响主流程**：自动更新失败本身不能因为"记录状态失败"而变成
 //! - **不记录敏感信息**：错误文本在写入前做长度截断，避免把订阅 URL/token
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -11,6 +12,8 @@ use crate::util::error::Result;
 const STATUS_FILE: &str = "auto-update-status.json";
 
 const MAX_ERROR_LEN: usize = 200;
+const MAX_STATUS_ENTRIES: usize = 512;
+const MAX_STATUS_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct UpdateRecord {
@@ -91,11 +94,7 @@ fn status_path(data_dir: &Path) -> PathBuf {
 }
 
 pub fn read_all(data_dir: &Path) -> HashMap<String, UpdateRecord> {
-    let path = status_path(data_dir);
-    let Ok(content) = std::fs::read_to_string(&path) else {
-        return HashMap::new();
-    };
-    serde_json::from_str(&content).unwrap_or_default()
+    read_status(data_dir).unwrap_or_default()
 }
 
 pub fn read_one(data_dir: &Path, key: &str) -> Option<UpdateRecord> {
@@ -104,7 +103,13 @@ pub fn read_one(data_dir: &Path, key: &str) -> Option<UpdateRecord> {
 
 pub fn record(data_dir: &Path, key: &str, ok: bool, error: &str) {
     let now = now_secs();
-    let mut all = read_all(data_dir);
+    let mut all = match read_status(data_dir) {
+        Ok(all) => all,
+        Err(error) => {
+            tracing::warn!("Failed to read auto-update status: {}", error);
+            return;
+        }
+    };
     let entry = if ok {
         UpdateRecord::success_at(now)
     } else {
@@ -116,14 +121,71 @@ pub fn record(data_dir: &Path, key: &str, ok: bool, error: &str) {
         UpdateRecord::failure_at(now, prev_success, failures, error)
     };
     all.insert(key.to_string(), entry);
+    trim_status_entries(&mut all, Some(key));
     if let Err(e) = write_all(data_dir, &all) {
         tracing::warn!("Failed to persist auto-update status: {}", e);
     }
 }
 
+fn read_status(data_dir: &Path) -> Result<HashMap<String, UpdateRecord>> {
+    let path = status_path(data_dir);
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_STATUS_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_STATUS_BYTES {
+        return Err(crate::util::error::Error::Other(format!(
+            "auto-update status exceeds {} bytes",
+            MAX_STATUS_BYTES
+        )));
+    }
+    let Ok(content) = String::from_utf8(bytes) else {
+        return Ok(HashMap::new());
+    };
+    let mut all = serde_json::from_str(&content).unwrap_or_default();
+    trim_status_entries(&mut all, None);
+    Ok(all)
+}
+
+fn trim_status_entries(all: &mut HashMap<String, UpdateRecord>, preferred_key: Option<&str>) {
+    if all.len() <= MAX_STATUS_ENTRIES {
+        return;
+    }
+    let mut recent: Vec<_> = all
+        .iter()
+        .map(|(key, record)| (key.clone(), record.attempt))
+        .collect();
+    recent.sort_unstable_by(|(left_key, left_attempt), (right_key, right_attempt)| {
+        right_attempt
+            .cmp(left_attempt)
+            .then_with(|| left_key.cmp(right_key))
+    });
+    let mut keep = HashSet::with_capacity(MAX_STATUS_ENTRIES);
+    if let Some(key) = preferred_key.filter(|key| all.contains_key(*key)) {
+        keep.insert(key.to_string());
+    }
+    for (key, _) in recent {
+        if keep.len() == MAX_STATUS_ENTRIES {
+            break;
+        }
+        keep.insert(key);
+    }
+    all.retain(|key, _| keep.contains(key));
+}
+
 fn write_all(data_dir: &Path, all: &HashMap<String, UpdateRecord>) -> Result<()> {
     let body = serde_json::to_string_pretty(all)
         .map_err(|e| crate::util::error::Error::Other(e.to_string()))?;
+    if body.len() > MAX_STATUS_BYTES {
+        return Err(crate::util::error::Error::Other(format!(
+            "auto-update status exceeds {} bytes",
+            MAX_STATUS_BYTES
+        )));
+    }
     crate::util::atomic::atomic_write(&status_path(data_dir), body.as_bytes())
 }
 
@@ -214,6 +276,57 @@ mod tests {
         let dir = temp_dir("missing");
         assert!(read_all(&dir).is_empty());
         assert!(read_one(&dir, KEY_GEO).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn trims_oldest_status_records_after_key_churn() {
+        let mut all = HashMap::new();
+        for index in 0..=MAX_STATUS_ENTRIES {
+            all.insert(
+                format!("subscription:{index}"),
+                UpdateRecord::success_at(index as u64),
+            );
+        }
+        trim_status_entries(&mut all, None);
+        assert_eq!(all.len(), MAX_STATUS_ENTRIES);
+        assert!(!all.contains_key("subscription:0"));
+        assert!(all.contains_key(&format!("subscription:{MAX_STATUS_ENTRIES}")));
+    }
+
+    #[test]
+    fn keeps_the_record_being_written_when_timestamps_tie() {
+        let mut all = HashMap::new();
+        for index in 0..MAX_STATUS_ENTRIES {
+            all.insert(
+                format!("subscription:{index}"),
+                UpdateRecord::success_at(1_000),
+            );
+        }
+        all.insert("subscription:new".into(), UpdateRecord::success_at(1_000));
+        trim_status_entries(&mut all, Some("subscription:new"));
+        assert_eq!(all.len(), MAX_STATUS_ENTRIES);
+        assert!(all.contains_key("subscription:new"));
+    }
+
+    #[test]
+    fn oversized_status_file_is_not_replaced_by_recording() {
+        let dir = temp_dir("oversized");
+        let path = status_path(&dir);
+        let oversized = vec![b'x'; MAX_STATUS_BYTES + 1];
+        std::fs::write(&path, &oversized).unwrap();
+        record(&dir, KEY_GEO, true, "");
+        assert_eq!(std::fs::read(path).unwrap(), oversized);
+        assert!(read_all(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_rejects_serialized_data_over_byte_limit() {
+        let dir = temp_dir("write-limit");
+        let all = HashMap::from([("x".repeat(MAX_STATUS_BYTES), UpdateRecord::success_at(1))]);
+        assert!(write_all(&dir, &all).is_err());
+        assert!(!status_path(&dir).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

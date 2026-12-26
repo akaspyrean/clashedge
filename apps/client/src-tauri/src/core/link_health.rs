@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicU8, Ordering};
+use tauri::{Emitter, Manager};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LinkHealth {
@@ -43,8 +44,17 @@ impl LinkHealthCache {
         LinkHealth::from_code(self.0.load(Ordering::Relaxed))
     }
 
-    pub fn set(&self, health: LinkHealth) {
-        self.0.store(health.code(), Ordering::Relaxed);
+    pub fn set(&self, health: LinkHealth) -> bool {
+        self.0.swap(health.code(), Ordering::Relaxed) != health.code()
+    }
+}
+
+pub fn set_for_app(app: &tauri::AppHandle, health: LinkHealth) {
+    if app.state::<crate::AppState>().link_health.set(health) {
+        let _ = app.emit(
+            "core-status-changed",
+            serde_json::json!({ "link": health.as_str() }),
+        );
     }
 }
 
@@ -67,8 +77,9 @@ mod tests {
             LinkHealth::Degraded,
             LinkHealth::Unknown,
         ] {
-            cache.set(health);
+            assert!(cache.set(health));
             assert_eq!(cache.get(), health);
         }
+        assert!(!cache.set(LinkHealth::Unknown));
     }
 }

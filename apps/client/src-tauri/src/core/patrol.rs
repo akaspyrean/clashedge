@@ -97,11 +97,11 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
     let state = app.state::<crate::AppState>();
     let mut latest = {
         let Some(core) = state.core_manager.get() else {
-            state.link_health.set(LinkHealth::Unknown);
+            crate::core::link_health::set_for_app(app, LinkHealth::Unknown);
             return Ok(PatrolOutcome::Ok);
         };
         if !core.is_running() {
-            state.link_health.set(LinkHealth::Unknown);
+            crate::core::link_health::set_for_app(app, LinkHealth::Unknown);
             return Ok(PatrolOutcome::Ok);
         }
         match core.get_proxies_raw().await {
@@ -109,7 +109,7 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
             Err(error) => {
                 // 子进程还在但控制器读不到：链路必须显示为异常，不能沿用
                 debug!("Unable to read /proxies from the running core: {}", error);
-                state.link_health.set(LinkHealth::Degraded);
+                crate::core::link_health::set_for_app(app, LinkHealth::Degraded);
                 return Ok(PatrolOutcome::ControllerUnreachable);
             }
         }
@@ -165,7 +165,7 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
         }
     }
 
-    state.link_health.set(report.link_health());
+    crate::core::link_health::set_for_app(app, report.link_health());
 
     if report.should_recover() {
         warn!(
