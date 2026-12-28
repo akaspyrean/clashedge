@@ -5,6 +5,11 @@
   color-scheme: light;
   --ce-font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
   --ce-font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --ce-proxy-status-stopped: #A9B0BB;
+  --ce-proxy-status-rule: #18A058;
+  --ce-proxy-status-global: #E59A18;
+  --ce-proxy-status-direct: #08A6B8;
+  --ce-proxy-status-error: #E5484D;
   --ce-type-display: 700 40px/48px var(--ce-font-sans);
   --ce-type-title-1: 600 28px/36px var(--ce-font-sans);
   --ce-type-title-2: 600 20px/28px var(--ce-font-sans);
@@ -38,6 +43,8 @@
   --ce-dur-fast: 140ms;
   --ce-dur-base: 220ms;
   --ce-dur-slow: 320ms;
+  --ce-dur-status-starting: 1200ms;
+  --ce-dur-status-recovering: 2400ms;
   --ce-control-h: 32px;
   --ce-control-h-sm: 28px;
   --ce-control-h-lg: 40px;

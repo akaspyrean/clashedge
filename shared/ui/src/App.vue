@@ -29,12 +29,28 @@ import StatusBanner from "@/components/StatusBanner.vue";
 import CeConfirmDialog from "@/components/ui/CeConfirmDialog.vue";
 import CeToast from "@/components/ui/CeToast.vue";
 import { getTheme, setTheme } from "./theme";
+import brandMark from "./assets/clashedge-brand.svg?raw";
+import { resolveLogoStatus } from "@/utils/logo-status";
 
 const appStore = useAppStore();
 const configStore = useConfigStore();
 const coreStore = useCoreStore();
 const route = useRoute();
 const { t } = useI18n();
+const logoState = computed(() =>
+  resolveLogoStatus(
+    coreStore.status?.status ?? "stopped",
+    coreStore.status?.link ?? "unknown",
+    configStore.proxyMode,
+  ),
+);
+const logoAnimation = computed(() => {
+  const status = coreStore.status?.status ?? "";
+  if (logoState.value === "degraded" || logoState.value === "error") return "";
+  if (status === "starting") return "brand-mark--starting";
+  if (status.startsWith("recovering:")) return "brand-mark--recovering";
+  return "";
+});
 
 onMounted(async () => {
   setTheme(getTheme());
@@ -175,7 +191,10 @@ function onNarrowChange(e: MediaQueryListEvent) {
       <button type="button" class="skip-link" @click="focusMain">{{ $t("a11y.skip_to_content") }}</button>
       <header class="titlebar">
         <div class="titlebar-drag" data-tauri-drag-region>
-          <h1 class="titlebar-title" data-tauri-drag-region>ClashEdge</h1>
+          <h1 class="titlebar-title" data-tauri-drag-region>
+            <span class="brand-mark" :class="[`brand-mark--${logoState}`, logoAnimation]" v-html="brandMark" aria-hidden="true" />
+            <span>ClashEdge</span>
+          </h1>
         </div>
         <div class="titlebar-controls">
           <button
@@ -282,6 +301,44 @@ function onNarrowChange(e: MediaQueryListEvent) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: var(--ce-space-2);
+}
+
+.brand-mark {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.brand-mark :deep(svg) {
+  width: 100%;
+  height: 100%;
+}
+
+.brand-mark--stopped :deep(#proxy-status-drop) { fill: var(--ce-proxy-status-stopped); }
+.brand-mark--rule :deep(#proxy-status-drop) { fill: var(--ce-proxy-status-rule); }
+.brand-mark--global :deep(#proxy-status-drop) { fill: var(--ce-proxy-status-global); }
+.brand-mark--direct :deep(#proxy-status-drop) { fill: var(--ce-proxy-status-direct); }
+.brand-mark--degraded :deep(#proxy-status-drop) { fill: var(--ce-proxy-status-global); }
+.brand-mark--error :deep(#proxy-status-drop) { fill: var(--ce-proxy-status-error); }
+.brand-mark--starting :deep(#proxy-status-drop) {
+  animation: brand-drop-starting var(--ce-dur-status-starting) ease-in-out infinite alternate;
+}
+.brand-mark--recovering :deep(#proxy-status-drop) {
+  animation: brand-drop-recovering var(--ce-dur-status-recovering) ease-in-out infinite;
+}
+
+@keyframes brand-drop-starting {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+@keyframes brand-drop-recovering {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
 }
 
 .titlebar-controls {

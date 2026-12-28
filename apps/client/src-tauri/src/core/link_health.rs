@@ -51,6 +51,8 @@ impl LinkHealthCache {
 
 pub fn set_for_app(app: &tauri::AppHandle, health: LinkHealth) {
     if app.state::<crate::AppState>().link_health.set(health) {
+        #[cfg(desktop)]
+        crate::core::runtime::schedule_tray_refresh(app);
         let _ = app.emit(
             "core-status-changed",
             serde_json::json!({ "link": health.as_str() }),
