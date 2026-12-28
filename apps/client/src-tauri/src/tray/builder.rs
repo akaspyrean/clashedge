@@ -218,15 +218,16 @@ fn build_proxy_group_items(
 }
 
 fn tray_status_color(config: &Config, core_status: &CoreStatus) -> (u8, u8, u8, u8) {
+    use crate::design_tokens as token;
     match core_status {
-        CoreStatus::Error(_) => (0xE5, 0x48, 0x4D, 0xFF),
-        CoreStatus::Stopped | CoreStatus::Stopping => (0xA9, 0xB0, 0xBB, 0xFF),
-        CoreStatus::Degraded { .. } => (0xE5, 0x9A, 0x18, 0xFF),
+        CoreStatus::Error(_) => token::TRAY_DROP_ERROR_LIGHT,
+        CoreStatus::Stopped | CoreStatus::Stopping => token::TRAY_DROP_STOPPED_LIGHT,
+        CoreStatus::Degraded { .. } => token::TRAY_DROP_GLOBAL_LIGHT,
         CoreStatus::Running | CoreStatus::Starting | CoreStatus::Recovering { .. } => {
             match config.general.proxy_mode.as_str() {
-                "global" => (0xE5, 0x9A, 0x18, 0xFF),
-                "direct" => (0x08, 0xA6, 0xB8, 0xFF),
-                _ => (0x18, 0xA0, 0x58, 0xFF),
+                "global" => token::TRAY_DROP_GLOBAL_LIGHT,
+                "direct" => token::TRAY_DROP_DIRECT_LIGHT,
+                _ => token::TRAY_DROP_RULE_LIGHT,
             }
         }
     }
@@ -436,7 +437,7 @@ mod tests {
         assert_eq!(tray_status_color(&config, &CoreStatus::Stopped), idle);
         assert_eq!(
             tray_status_color(&config, &CoreStatus::Error("missing core".into())),
-            (0xE5, 0x48, 0x4D, 0xFF)
+            crate::design_tokens::TRAY_DROP_ERROR_LIGHT
         );
         assert_eq!(
             tray_status_color(
@@ -445,7 +446,7 @@ mod tests {
                     reason: "link".into()
                 }
             ),
-            (0xE5, 0x9A, 0x18, 0xFF)
+            crate::design_tokens::TRAY_DROP_GLOBAL_LIGHT
         );
         assert_eq!(
             tray_status_color(
