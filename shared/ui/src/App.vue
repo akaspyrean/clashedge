@@ -30,7 +30,7 @@ import CeConfirmDialog from "@/components/ui/CeConfirmDialog.vue";
 import CeToast from "@/components/ui/CeToast.vue";
 import { getTheme, setTheme } from "./theme";
 import brandMark from "./assets/clashedge-brand.svg?raw";
-import { resolveLogoStatus } from "@/utils/logo-status";
+import { resolveTridentState } from "@/utils/trident-status";
 
 const appStore = useAppStore();
 const configStore = useConfigStore();
@@ -38,19 +38,12 @@ const coreStore = useCoreStore();
 const route = useRoute();
 const { t } = useI18n();
 const logoState = computed(() =>
-  resolveLogoStatus(
+  resolveTridentState(
     coreStore.status?.status ?? "stopped",
     coreStore.status?.link ?? "unknown",
     configStore.proxyMode,
   ),
 );
-const logoAnimation = computed(() => {
-  const status = coreStore.status?.status ?? "";
-  if (logoState.value === "degraded" || logoState.value === "error") return "";
-  if (status === "starting") return "brand-mark--starting";
-  if (status.startsWith("recovering:")) return "brand-mark--recovering";
-  return "";
-});
 
 onMounted(async () => {
   setTheme(getTheme());
@@ -192,7 +185,7 @@ function onNarrowChange(e: MediaQueryListEvent) {
       <header class="titlebar">
         <div class="titlebar-drag" data-tauri-drag-region>
           <h1 class="titlebar-title" data-tauri-drag-region>
-            <span class="brand-mark" :class="[`brand-mark--${logoState}`, logoAnimation]" v-html="brandMark" aria-hidden="true" />
+            <span class="brand-mark" :class="`brand-mark--${logoState}`" :title="logoState" v-html="brandMark" aria-hidden="true" />
             <span>ClashEdge</span>
           </h1>
         </div>
@@ -318,28 +311,15 @@ function onNarrowChange(e: MediaQueryListEvent) {
   height: 100%;
 }
 
-.brand-mark--stopped :deep(#proxy-status-drop) { fill: var(--ce-proxy-status-stopped); }
-.brand-mark--rule :deep(#proxy-status-drop) { fill: var(--ce-proxy-status-rule); }
-.brand-mark--global :deep(#proxy-status-drop) { fill: var(--ce-proxy-status-global); }
-.brand-mark--direct :deep(#proxy-status-drop) { fill: var(--ce-proxy-status-direct); }
-.brand-mark--degraded :deep(#proxy-status-drop) { fill: var(--ce-proxy-status-global); }
-.brand-mark--error :deep(#proxy-status-drop) { fill: var(--ce-proxy-status-error); }
-.brand-mark--starting :deep(#proxy-status-drop) {
-  animation: brand-drop-starting var(--ce-dur-status-starting) ease-in-out infinite alternate;
-}
-.brand-mark--recovering :deep(#proxy-status-drop) {
-  animation: brand-drop-recovering var(--ce-dur-status-recovering) ease-in-out infinite;
+.brand-mark :deep(#proxy-status-trident) {
+  transition: fill var(--ce-dur-base) var(--ce-ease-standard);
 }
 
-@keyframes brand-drop-starting {
-  from { opacity: 0.55; }
-  to { opacity: 1; }
-}
-
-@keyframes brand-drop-recovering {
-  0%, 100% { opacity: 0.65; }
-  50% { opacity: 1; }
-}
+.brand-mark--stopped :deep(#proxy-status-trident) { fill: var(--ce-trident-status-stopped); }
+.brand-mark--rule :deep(#proxy-status-trident) { fill: var(--ce-trident-status-rule); }
+.brand-mark--global :deep(#proxy-status-trident) { fill: var(--ce-trident-status-global); }
+.brand-mark--direct :deep(#proxy-status-trident) { fill: var(--ce-trident-status-direct); }
+.brand-mark--error :deep(#proxy-status-trident) { fill: var(--ce-trident-status-error); }
 
 .titlebar-controls {
   flex: none;
