@@ -10,6 +10,7 @@ use crate::util::error::Result;
 const PATROL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(120);
 const PATROL_INTERVAL_MAX: std::time::Duration = std::time::Duration::from_secs(600);
 const PATROL_INTERVAL_DEGRADED: std::time::Duration = std::time::Duration::from_secs(30);
+const PATROL_INTERVAL_IDLE: std::time::Duration = std::time::Duration::from_secs(3);
 
 const MIN_TESTED_NODES: usize = 3;
 
@@ -27,6 +28,7 @@ const HUNG_CORE_RESTART_COOLDOWN: Duration = Duration::from_secs(600);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PatrolOutcome {
     Ok,
+    Idle,
     ControllerUnreachable,
 }
 
@@ -35,10 +37,16 @@ pub async fn run(app: tauri::AppHandle) {
     let mut healthy_streak: u32 = 0;
     let mut last_restart: Option<tokio::time::Instant> = None;
     loop {
-        match timeout(PATROL_TIMEOUT, patrol_once(&app)).await {
+        let delay = match timeout(PATROL_TIMEOUT, patrol_once(&app)).await {
             Ok(Ok(PatrolOutcome::Ok)) => {
                 controller_failures = 0;
                 healthy_streak = healthy_streak.saturating_add(1);
+                next_patrol_delay(healthy_streak, false)
+            }
+            Ok(Ok(PatrolOutcome::Idle)) => {
+                controller_failures = 0;
+                healthy_streak = 0;
+                PATROL_INTERVAL_IDLE
             }
             Ok(Ok(PatrolOutcome::ControllerUnreachable)) => {
                 healthy_streak = 0;
@@ -61,17 +69,20 @@ pub async fn run(app: tauri::AppHandle) {
                         }
                     }
                 }
+                next_patrol_delay(healthy_streak, controller_failures > 0)
             }
             Ok(Err(e)) => {
                 healthy_streak = 0;
                 debug!("Node pool patrol error: {}", e);
+                next_patrol_delay(healthy_streak, controller_failures > 0)
             }
             Err(e) => {
                 healthy_streak = 0;
                 debug!("Node pool patrol timed out: {}", e);
+                next_patrol_delay(healthy_streak, controller_failures > 0)
             }
-        }
-        tokio::time::sleep(next_patrol_delay(healthy_streak, controller_failures > 0)).await;
+        };
+        tokio::time::sleep(delay).await;
     }
 }
 
@@ -98,11 +109,11 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
     let mut latest = {
         let Some(core) = state.core_manager.get() else {
             crate::core::link_health::set_for_app(app, LinkHealth::Unknown);
-            return Ok(PatrolOutcome::Ok);
+            return Ok(PatrolOutcome::Idle);
         };
-        if !core.is_running() {
+        if !matches!(core.status(), crate::core::manager::CoreStatus::Running) {
             crate::core::link_health::set_for_app(app, LinkHealth::Unknown);
-            return Ok(PatrolOutcome::Ok);
+            return Ok(PatrolOutcome::Idle);
         }
         match core.get_proxies_raw().await {
             Ok(proxies) => proxies,
@@ -118,7 +129,7 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
 
     if report.should_recover() {
         if let Some(core) = state.core_manager.get() {
-            if core.is_running() {
+            if matches!(core.status(), crate::core::manager::CoreStatus::Running) {
                 match core.recover_after_network_change().await {
                     Ok(()) => match core.get_proxies_raw().await {
                         Ok(fresh) => {

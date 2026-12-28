@@ -117,19 +117,30 @@ impl CoreManager {
         spawn::write_runtime_config(&self.data_dir, config).map(|(_, hash, _)| hash)
     }
 
+    fn publish_status(&self, status: CoreStatus) {
+        *self
+            .status
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = status.clone();
+        let _ = self.app_handle.emit(
+            "core-status-changed",
+            serde_json::json!({ "status": status.to_string() }),
+        );
+        crate::core::runtime::schedule_tray_refresh(&self.app_handle);
+    }
+
+    fn reset_link_health(&self) {
+        crate::core::link_health::set_for_app(
+            &self.app_handle,
+            crate::core::link_health::LinkHealth::Unknown,
+        );
+    }
+
     /// 所有启动/停止失败路径都必须以本方法收尾，保证 UI 绝不呈现
     fn transition_to_error_and_emit(&self, err: Error) -> Error {
         let text = err.to_string();
         error!("Core entered error state: {}", text);
-        *self
-            .status
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = CoreStatus::Error(text.clone());
-        let _ = self.app_handle.emit(
-            "core-status-changed",
-            serde_json::json!({ "status": format!("error: {}", text) }),
-        );
-        crate::core::runtime::schedule_tray_refresh(&self.app_handle);
+        self.publish_status(CoreStatus::Error(text));
         err
     }
 
@@ -168,10 +179,8 @@ impl CoreManager {
         self.user_stopped
             .store(false, std::sync::atomic::Ordering::SeqCst);
 
-        *self
-            .status
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = CoreStatus::Starting;
+        self.publish_status(CoreStatus::Starting);
+        self.reset_link_health();
 
         let mihomo_path = self.mihomo_path.clone();
         let data_dir = self.data_dir.clone();
@@ -279,10 +288,8 @@ impl CoreManager {
                     crate::util::paths::redact_path_for_log(&data_dir),
                     crate::util::paths::redact_path_for_log(&runtime_config)
                 );
-                let _ = self.app_handle.emit(
-                    "core-status-changed",
-                    serde_json::json!({ "status": "running" }),
-                );
+                self.publish_status(CoreStatus::Running);
+                self.reset_link_health();
                 Ok(())
             }
             Err(e) => {
@@ -339,10 +346,8 @@ impl CoreManager {
                 CoreStatus::Error(_)
             );
             if !is_error {
-                *self
-                    .status
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = CoreStatus::Stopped;
+                self.publish_status(CoreStatus::Stopped);
+                self.reset_link_health();
             }
             self.clear_pid_cache();
             spawn::clear_session(&self.data_dir);
@@ -351,10 +356,7 @@ impl CoreManager {
 
         let pid = child.id();
         info!("Stopping mihomo (PID {})", pid.unwrap_or(0));
-        *self
-            .status
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = CoreStatus::Stopping;
+        self.publish_status(CoreStatus::Stopping);
 
         let kill_result = child.kill().await;
         if let Err(e) = &kill_result {
@@ -409,10 +411,8 @@ impl CoreManager {
         if stopped {
             self.clear_pid_cache();
             spawn::clear_session(&self.data_dir);
-            *self
-                .status
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = CoreStatus::Stopped;
+            self.publish_status(CoreStatus::Stopped);
+            self.reset_link_health();
             info!("mihomo stopped");
             Ok(())
         } else {

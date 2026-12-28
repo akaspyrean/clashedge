@@ -44,6 +44,18 @@ const logoState = computed(() =>
     configStore.proxyMode,
   ),
 );
+const logoLabel = computed(() => {
+  const status = coreStore.status?.status ?? "stopped";
+  const state = logoState.value;
+  if (state === "error") return t("common.error");
+  if (status.startsWith("recovering:")) {
+    return `${t(`tray.mode_${state}`)} · ${t("dashboard.recovering")}`;
+  }
+  if (status === "starting") return `${t(`tray.mode_${state}`)} · ${t("dashboard.starting")}`;
+  if (status === "stopping") return `${t(`tray.mode_${state}`)} · ${t("dashboard.stopping")}`;
+  if (state === "stopped") return t("dashboard.stopped");
+  return t(`tray.mode_${state}`);
+});
 
 onMounted(async () => {
   setTheme(getTheme());
@@ -185,8 +197,16 @@ function onNarrowChange(e: MediaQueryListEvent) {
       <header class="titlebar">
         <div class="titlebar-drag" data-tauri-drag-region>
           <h1 class="titlebar-title" data-tauri-drag-region>
-            <span class="brand-mark" :class="`brand-mark--${logoState}`" :title="logoState" v-html="brandMark" aria-hidden="true" />
+            <span
+              class="brand-mark"
+              :class="`brand-mark--${logoState}`"
+              role="img"
+              :aria-label="logoLabel"
+              :title="logoLabel"
+              v-html="brandMark"
+            />
             <span>ClashEdge</span>
+            <span class="brand-status">{{ logoLabel }}</span>
           </h1>
         </div>
         <div class="titlebar-controls">
@@ -320,6 +340,13 @@ function onNarrowChange(e: MediaQueryListEvent) {
 .brand-mark--global :deep(#proxy-status-trident) { fill: var(--ce-trident-status-global); }
 .brand-mark--direct :deep(#proxy-status-trident) { fill: var(--ce-trident-status-direct); }
 .brand-mark--error :deep(#proxy-status-trident) { fill: var(--ce-trident-status-error); }
+
+.brand-status {
+  flex: none;
+  font-weight: 500;
+  color: var(--ce-text-tertiary);
+  white-space: nowrap;
+}
 
 .titlebar-controls {
   flex: none;

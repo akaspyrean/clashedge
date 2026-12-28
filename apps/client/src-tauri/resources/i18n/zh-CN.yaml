@@ -62,6 +62,7 @@ dashboard:
   running: "运行中"
   stopped: "已停止"
   starting: "启动中…"
+  recovering: "恢复中…"
   stopping: "停止中…"
   mixed_port: "混合端口"
   core_version: "核心版本"
