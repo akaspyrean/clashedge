@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/akaspyrean/clashedge/packaging/android/mihomo-wrapper v0.0.0
-	github.com/metacubex/mihomo v1.19.33
+	github.com/metacubex/mihomo v1.19.36
 )
 
 // The lifecycle implementation is shared with Android; this module only adds

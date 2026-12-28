@@ -3,7 +3,7 @@ module github.com/akaspyrean/clashedge/packaging/android/mihomo-wrapper
 go 1.26.0
 
 require (
-	github.com/metacubex/mihomo v1.19.33
+	github.com/metacubex/mihomo v1.19.36
 	golang.org/x/mobile v0.0.0-20261011034528-197770444867
 )
 
