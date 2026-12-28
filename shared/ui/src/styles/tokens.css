@@ -6,11 +6,11 @@
   --ce-font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
   --ce-font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
   --ce-trident-brand-background: #2465F0;
-  --ce-trident-status-stopped: #D1D5DB;
-  --ce-trident-status-rule: #22C55E;
-  --ce-trident-status-global: #DFFF00;
+  --ce-trident-status-stopped: #D3D6DC;
+  --ce-trident-status-rule: #A6FF50;
+  --ce-trident-status-global: #FFF200;
   --ce-trident-status-direct: #FFFFFF;
-  --ce-trident-status-error: #EF4444;
+  --ce-trident-status-error: #FFDFDF;
   --ce-type-display: 700 40px/48px var(--ce-font-sans);
   --ce-type-title-1: 600 28px/36px var(--ce-font-sans);
   --ce-type-title-2: 600 20px/28px var(--ce-font-sans);

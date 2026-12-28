@@ -14,7 +14,7 @@
 
 `ERROR > STOPPED > STARTING / RECOVERING > RUNNING MODE`。Degraded 按异常显示红色；Starting/Recovering 用目标模式颜色；Stopping 在内核确认停止后显示灰色；托盘图标只从真实内核状态刷新，不经 UI 假定。
 
-状态色对照（固定背景 `#2465F0`）：STOPPED `#D1D5DB`、RULE `#22C55E`、GLOBAL `#DFFF00`、DIRECT `#FFFFFF`、ERROR `#EF4444`。压缩包内五态 SVG 中有三态色值（`#9CA3AF` / `#F59E0B` / `#06B6D4`）与指令表格不一致，按指令表格执行并仅沿用压缩包母版几何。
+状态色对照（固定背景 `#2465F0`）：STOPPED `#D3D6DC`、RULE `#A6FF50`、GLOBAL `#FFF200`、DIRECT `#FFFFFF`、ERROR `#FFDFDF`。压缩包内五态 SVG 色值与最终确认色不同，按最新确认色执行并仅沿用压缩包母版几何。
 
 ## 验证结果
 
@@ -27,6 +27,6 @@
 
 ## 已知限制与发布门槛
 
-- 对比度如实报告：RULE 2.20:1 与 ERROR 1.33:1 未达到 3:1 非文本图形对比度；未擅自改色，应用内提供文字状态与说明。
+- 对比度如实报告：五态均达到 3:1 非文本图形对比度（STOPPED 3.44、RULE 4.06、GLOBAL 4.28、DIRECT 5.01、ERROR 4.02）；仅 DIRECT 达到 4.5:1 普通文本对比度，其余四态依赖应用内文字状态补充可访问性。
 - Windows 实机托盘（任务栏缓存、深浅色任务栏、切换与退出）尚未人工验证；按指令在实机验收通过前不发布。
 - macOS / Linux 仅保持代码兼容与自动化测试覆盖，未做实机验收。

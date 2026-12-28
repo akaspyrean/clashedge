@@ -52,11 +52,11 @@ test("five state previews and required multi-size assets exist with exact dimens
 test("contrast report matches WCAG ratios for confirmed state colours", () => {
   const background = tokens.primitive.color.trident["brand-background"];
   const expected: Record<string, [string, number]> = {
-    stopped: ["#D1D5DB", 3.4],
-    rule: ["#22C55E", 2.2],
-    global: ["#DFFF00", 4.4],
+    stopped: ["#D3D6DC", 3.44],
+    rule: ["#A6FF50", 4.06],
+    global: ["#FFF200", 4.28],
     direct: ["#FFFFFF", 5.01],
-    error: ["#EF4444", 1.33],
+    error: ["#FFDFDF", 4.02],
   };
   for (const [state, [hex, ratio]] of Object.entries(expected)) {
     assert.equal(tokens.primitive.color.trident.status[state], hex);
