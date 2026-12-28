@@ -451,24 +451,53 @@ pub(crate) async fn activate_profile_locked(app: &AppHandle, name: &str) -> Resu
 #[cfg(desktop)]
 pub(crate) async fn refresh_tray(app: &AppHandle) -> Result<()> {
     let state = app.state::<crate::AppState>();
+    let generation = state
+        .tray_refresh_generation
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        .wrapping_add(1);
 
+    let groups = {
+        let core_guard = state.core_manager.get();
+        match core_guard {
+            Some(core) if matches!(core.status(), crate::core::manager::CoreStatus::Running) => {
+                core.get_proxy_groups().await.unwrap_or_default()
+            }
+            None => Vec::new(),
+            Some(_) => Vec::new(),
+        }
+    };
+    if state
+        .tray_refresh_generation
+        .load(std::sync::atomic::Ordering::SeqCst)
+        != generation
+    {
+        return Ok(());
+    }
     let config = { state.config_manager.lock().unwrap().get_config() };
     let i18n = crate::i18n::loader::I18n::new(&config.locale);
-
-    let (core_status, proxies) = {
-        let core_guard = state.core_manager.get();
-        let status = core_guard.as_ref().map(|c| c.status()).unwrap_or_default();
-        let groups_task = async {
-            match core_guard.as_ref() {
-                Some(c) => c.get_proxy_groups().await.unwrap_or_default(),
-                None => Vec::new(),
-            }
+    let mut core_status = state
+        .core_manager
+        .get()
+        .as_ref()
+        .map(|core| core.status())
+        .unwrap_or_default();
+    if matches!(core_status, crate::core::manager::CoreStatus::Running)
+        && state.link_health.get() == crate::core::link_health::LinkHealth::Degraded
+    {
+        core_status = crate::core::manager::CoreStatus::Degraded {
+            reason: "link health degraded".to_string(),
         };
-        let (groups, _) = tokio::join!(groups_task, async {});
-        (status, core_groups_to_tray(&groups))
-    };
+    }
+    let proxies = core_groups_to_tray(&groups);
 
     let tray_guard = state.tray.lock().unwrap();
+    if state
+        .tray_refresh_generation
+        .load(std::sync::atomic::Ordering::SeqCst)
+        != generation
+    {
+        return Ok(());
+    }
     if let Some(tray) = tray_guard.as_ref() {
         let handle = tray.app_handle().clone();
         crate::tray::builder::update_tray_menu(

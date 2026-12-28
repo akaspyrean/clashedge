@@ -180,24 +180,6 @@ pub fn set_autostart(enable: bool) -> Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
-pub fn is_light_taskbar() -> bool {
-    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    let key = hkcu
-        .open_subkey_with_flags(
-            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-            KEY_READ,
-        )
-        .ok();
-    let Some(key) = key else {
-        return false;
-    };
-    match key.get_value::<u32, _>("AppsUseLightTheme") {
-        Ok(v) => v == 1,
-        Err(_) => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,11 +366,6 @@ pub fn set_autostart(enable: bool) -> Result<()> {
         std::fs::create_dir_all(dir).map_err(Error::Io)?;
     }
     std::fs::write(&path, autostart_content(&exe)).map_err(Error::Io)
-}
-
-#[cfg(not(windows))]
-pub fn is_light_taskbar() -> bool {
-    false
 }
 
 #[cfg(test)]

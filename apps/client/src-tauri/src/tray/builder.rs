@@ -217,64 +217,42 @@ fn build_proxy_group_items(
     Ok((items, id_map))
 }
 
-fn tray_status_color(
-    config: &Config,
-    core_status: &CoreStatus,
-    light_taskbar: bool,
-) -> (u8, u8, u8, u8) {
+fn tray_status_color(config: &Config, core_status: &CoreStatus) -> (u8, u8, u8, u8) {
     use crate::design_tokens as token;
-    let (idle, rule, global, direct) = if light_taskbar {
-        (
-            token::TRAY_INDICATOR_IDLE_LIGHT,
-            token::TRAY_INDICATOR_RULE_LIGHT,
-            token::TRAY_INDICATOR_GLOBAL_LIGHT,
-            token::TRAY_INDICATOR_DIRECT_LIGHT,
-        )
-    } else {
-        (
-            token::TRAY_INDICATOR_IDLE_DARK,
-            token::TRAY_INDICATOR_RULE_DARK,
-            token::TRAY_INDICATOR_GLOBAL_DARK,
-            token::TRAY_INDICATOR_DIRECT_DARK,
-        )
-    };
-    if !matches!(core_status, CoreStatus::Running) {
-        return idle;
-    }
-    match config.general.proxy_mode.as_str() {
-        "global" => global,
-        "direct" => direct,
-        _ => rule,
+    match core_status {
+        CoreStatus::Error(_) => token::TRAY_DROP_ERROR_LIGHT,
+        CoreStatus::Stopped | CoreStatus::Stopping => token::TRAY_DROP_STOPPED_LIGHT,
+        CoreStatus::Degraded { .. } => token::TRAY_DROP_GLOBAL_LIGHT,
+        CoreStatus::Running | CoreStatus::Starting | CoreStatus::Recovering { .. } => {
+            match config.general.proxy_mode.as_str() {
+                "global" => token::TRAY_DROP_GLOBAL_LIGHT,
+                "direct" => token::TRAY_DROP_DIRECT_LIGHT,
+                _ => token::TRAY_DROP_RULE_LIGHT,
+            }
+        }
     }
 }
 
-fn status_line_mask(img: &image::RgbaImage) -> Vec<bool> {
+fn status_drop_mask(img: &image::RgbaImage) -> Vec<bool> {
     let (width, height) = img.dimensions();
-    let mut mask = vec![false; (width * height) as usize];
-    let mut visited = vec![false; mask.len()];
-    let mut selected = Vec::new();
-    let mut selected_bottom = 0;
-    // The middle ribbon reaches furthest down; the short right sweep stays decorative.
+    let mut visited = vec![false; (width * height) as usize];
+    let mut top_component = Vec::new();
+    let mut top_y = height;
     for y in 0..height {
         for x in 0..width {
             let start = (y * width + x) as usize;
-            if visited[start] {
+            if visited[start] || !is_drop_coverage(img.get_pixel(x, y).0) {
                 continue;
             }
-            let [r, g, b, a] = img.get_pixel(x, y).0;
-            if a == 0 || r < 128 || g < 128 || b < 160 {
-                continue;
-            }
-
             let mut component = Vec::new();
             let mut pending = vec![start];
-            let mut bottom = y;
+            let mut component_top = y;
             visited[start] = true;
             while let Some(index) = pending.pop() {
                 component.push(index);
                 let current_x = index as u32 % width;
                 let current_y = index as u32 / width;
-                bottom = bottom.max(current_y);
+                component_top = component_top.min(current_y);
                 for (next_x, next_y) in [
                     (current_x.saturating_sub(1), current_y),
                     (current_x + 1, current_y),
@@ -285,28 +263,40 @@ fn status_line_mask(img: &image::RgbaImage) -> Vec<bool> {
                         continue;
                     }
                     let next = (next_y * width + next_x) as usize;
-                    if visited[next] {
-                        continue;
-                    }
-                    let [r, g, b, a] = img.get_pixel(next_x, next_y).0;
-                    if a > 0 && r >= 128 && g >= 128 && b >= 160 {
+                    if !visited[next] && is_drop_coverage(img.get_pixel(next_x, next_y).0) {
                         visited[next] = true;
                         pending.push(next);
                     }
                 }
             }
-            if bottom > selected_bottom
-                || (bottom == selected_bottom && component.len() > selected.len())
-            {
-                selected = component;
-                selected_bottom = bottom;
+            if component.len() > 20 && component_top < top_y {
+                top_component = component;
+                top_y = component_top;
             }
         }
     }
-    for index in selected {
+    let mut mask = vec![false; (width * height) as usize];
+    for index in top_component {
         mask[index] = true;
     }
     mask
+}
+
+fn is_drop_coverage([r, g, b, a]: [u8; 4]) -> bool {
+    a >= 0x80 && r > 38 && g > 103 && b > 242
+}
+
+fn tint_drop_pixel(pixel: [u8; 4], color: (u8, u8, u8)) -> [u8; 4] {
+    let coverage = (pixel[0].saturating_sub(0x24) as f32 / (0xFF - 0x24) as f32).clamp(0.0, 1.0);
+    let blend = |foreground: u8, background: u8| {
+        (foreground as f32 * coverage + background as f32 * (1.0 - coverage)).round() as u8
+    };
+    [
+        blend(color.0, 0x24),
+        blend(color.1, 0x65),
+        blend(color.2, 0xF0),
+        pixel[3],
+    ]
 }
 
 pub fn build_tray_icon(
@@ -318,12 +308,8 @@ pub fn build_tray_icon(
         .map_err(|e| crate::util::error::Error::Other(format!("tray icon decode failed: {}", e)))?
         .to_rgba8();
     let (w, h) = img.dimensions();
-    let status_mask = status_line_mask(&img);
-    let (status_r, status_g, status_b, _) = tray_status_color(
-        config,
-        core_status,
-        crate::util::autostart::is_light_taskbar(),
-    );
+    let status_mask = status_drop_mask(&img);
+    let (status_r, status_g, status_b, _) = tray_status_color(config, core_status);
 
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
@@ -333,7 +319,10 @@ pub fn build_tray_icon(
             if a == 0 {
                 rgba.extend_from_slice(&[r, g, b, a]);
             } else if status_mask[index] {
-                rgba.extend_from_slice(&[status_r, status_g, status_b, a]);
+                rgba.extend_from_slice(&tint_drop_pixel(
+                    [r, g, b, a],
+                    (status_r, status_g, status_b),
+                ));
             } else {
                 rgba.extend_from_slice(&[r, g, b, a]);
             }
@@ -426,13 +415,13 @@ mod tests {
         let mut config = crate::config::model::Config::default();
         config.general.system_proxy = false;
         config.tun.enable = false;
-        let idle = tray_status_color(&config, &CoreStatus::Stopped, true);
+        let idle = tray_status_color(&config, &CoreStatus::Stopped);
         config.general.proxy_mode = "rule".to_string();
-        let rule = tray_status_color(&config, &CoreStatus::Running, true);
+        let rule = tray_status_color(&config, &CoreStatus::Running);
         config.general.proxy_mode = "global".to_string();
-        let global = tray_status_color(&config, &CoreStatus::Running, true);
+        let global = tray_status_color(&config, &CoreStatus::Running);
         config.general.proxy_mode = "direct".to_string();
-        let direct = tray_status_color(&config, &CoreStatus::Running, true);
+        let direct = tray_status_color(&config, &CoreStatus::Running);
         for (a, b) in [
             (idle, rule),
             (rule, global),
@@ -442,16 +431,22 @@ mod tests {
             assert_ne!(a, b, "each state needs its own colour");
         }
         config.general.proxy_mode = "rule".to_string();
-        assert_eq!(tray_status_color(&config, &CoreStatus::Running, true), rule);
+        assert_eq!(tray_status_color(&config, &CoreStatus::Running), rule);
         config.general.proxy_mode = "direct".to_string();
+        assert_eq!(tray_status_color(&config, &CoreStatus::Running), direct);
+        assert_eq!(tray_status_color(&config, &CoreStatus::Stopped), idle);
         assert_eq!(
-            tray_status_color(&config, &CoreStatus::Running, true),
-            direct
+            tray_status_color(&config, &CoreStatus::Error("missing core".into())),
+            crate::design_tokens::TRAY_DROP_ERROR_LIGHT
         );
-        assert_eq!(tray_status_color(&config, &CoreStatus::Stopped, true), idle);
         assert_eq!(
-            tray_status_color(&config, &CoreStatus::Error("missing core".into()), true),
-            idle
+            tray_status_color(
+                &config,
+                &CoreStatus::Degraded {
+                    reason: "link".into()
+                }
+            ),
+            crate::design_tokens::TRAY_DROP_GLOBAL_LIGHT
         );
         assert_eq!(
             tray_status_color(
@@ -460,22 +455,25 @@ mod tests {
                     reason: "restart".into(),
                     attempt: 1,
                 },
-                true,
             ),
-            idle
+            direct
         );
+        assert_eq!(tray_status_color(&config, &CoreStatus::Starting), direct);
     }
 
     #[test]
-    fn tray_status_recolours_the_middle_ribbon_only() {
+    fn tray_status_recolours_the_separate_top_drop_only() {
         let source = image::load_from_memory(include_bytes!("../../icons/32x32.png"))
             .expect("source icon")
             .to_rgba8();
-        let status_mask = status_line_mask(&source);
+        let status_mask = status_drop_mask(&source);
         let (width, _) = source.dimensions();
-        assert!(status_mask[(24 * width + 10) as usize]);
-        assert!(!status_mask[(18 * width + 27) as usize]);
-        assert!(!status_mask[(9 * width + 15) as usize]);
+        assert!(status_mask[(7 * width + 16) as usize]);
+        assert!(!status_mask[(20 * width + 16) as usize]);
+        assert!(!status_mask[(7 * width + 4) as usize]);
+        assert!(!status_mask[1]);
+        assert!(!status_mask[3]);
+        assert!(status_mask.iter().filter(|selected| **selected).count() > 20);
 
         let mut rule_config = crate::config::model::Config::default();
         rule_config.general.system_proxy = true;
