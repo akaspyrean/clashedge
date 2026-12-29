@@ -178,11 +178,30 @@ pub async fn tun_active(app: &AppHandle) -> bool {
 }
 
 pub fn status_for(app: &AppHandle, config: &Config, tun_active: bool) -> SecurityStatus {
+    let ipv6_captured = {
+        #[cfg(windows)]
+        {
+            // WFP's persistent rules include the v6 outbound block; without
+            // them nothing stops v6 traffic bypassing the v4-only TUN.
+            windows_wfp::is_installed().unwrap_or(false)
+        }
+        #[cfg(mobile)]
+        {
+            // The VpnService tunnel always routes ::/0, so v6 cannot bypass.
+            tun_active
+        }
+        #[cfg(all(not(mobile), not(windows)))]
+        {
+            let _ = tun_active;
+            false
+        }
+    };
     build_security_status(
         config,
         SecurityRuntimeFacts {
             kill_switch: kill_switch_backend_status(app, tun_active),
             tun_active,
+            ipv6_captured,
         },
     )
 }

@@ -193,6 +193,15 @@ fn build_runtime_config_inner(
                 ser(&app.dns.proxy_server_nameserver)?,
             );
         }
+        // mihomo requires proxy-server-nameserver for respect-rules; without
+        // it the core refuses to start. Upstream DNS queries then follow the
+        // routing rules instead of always egressing directly.
+        if !app.dns.proxy_server_nameserver.is_empty() {
+            dns_map.insert(
+                Value::String("respect-rules".to_string()),
+                Value::Bool(true),
+            );
+        }
     }
     if app.tun.enable {
         if let Some(dns_map) = dns_val.as_mapping_mut() {
@@ -809,6 +818,36 @@ mod tests {
             .filter_map(|p| p.as_str())
             .collect();
         assert_eq!(names, vec!["DIRECT"]);
+    }
+
+    #[test]
+    fn respect_rules_is_pinned_only_with_proxy_server_nameserver() {
+        let app = test_app();
+        assert!(!app.dns.proxy_server_nameserver.is_empty());
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let dns = runtime
+            .as_mapping()
+            .unwrap()
+            .get("dns")
+            .unwrap()
+            .as_mapping()
+            .unwrap();
+        assert_eq!(
+            dns.get("respect-rules").and_then(Value::as_bool),
+            Some(true)
+        );
+
+        let mut app = test_app();
+        app.dns.proxy_server_nameserver.clear();
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let dns = runtime
+            .as_mapping()
+            .unwrap()
+            .get("dns")
+            .unwrap()
+            .as_mapping()
+            .unwrap();
+        assert!(dns.get("respect-rules").is_none());
     }
 
     #[test]

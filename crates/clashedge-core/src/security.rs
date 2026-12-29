@@ -77,6 +77,12 @@ impl KillSwitchBackendStatus {
 pub struct SecurityRuntimeFacts {
     pub kill_switch: KillSwitchBackendStatus,
     pub tun_active: bool,
+    /// IPv6 cannot bypass the enforcement layer: a firewall blocks v6
+    /// outbound (Windows WFP) or the tunnel captures ::/0 (mobile
+    /// VpnService). Without this, `ipv6: false` only disables mihomo's
+    /// v6 handling and v6 traffic still follows host routing.
+    #[serde(default)]
+    pub ipv6_captured: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,11 +164,18 @@ pub fn dns_leak_status(config: &ApplicationConfig, tun_active: bool) -> Protecti
     ProtectionStatus::enforced("mihomo-dns-tun-doh")
 }
 
-pub fn ipv6_protection_status(config: &ApplicationConfig, tun_active: bool) -> ProtectionStatus {
+pub fn ipv6_protection_status(
+    config: &ApplicationConfig,
+    tun_active: bool,
+    ipv6_captured: bool,
+) -> ProtectionStatus {
+    // With `ipv6: false` mihomo's TUN gets no v6 address (the v6 TUN setup
+    // requires the top-level ipv6 flag), so "blocked" is only real when an
+    // enforcement layer captures or blocks v6 outside mihomo.
     let mechanism = if config.general.ipv6 {
         "mihomo-ipv6-proxied-tun"
     } else {
-        "mihomo-ipv6-blocked-tun"
+        "ipv6-captured-tunnel"
     };
     if !tun_active {
         return ProtectionStatus::unavailable(
@@ -170,7 +183,16 @@ pub fn ipv6_protection_status(config: &ApplicationConfig, tun_active: bool) -> P
             "TUN full-tunnel is not active; IPv6 traffic can bypass the proxy",
         );
     }
-    ProtectionStatus::enforced(mechanism)
+    if config.general.ipv6 {
+        return ProtectionStatus::enforced(mechanism);
+    }
+    if ipv6_captured {
+        return ProtectionStatus::enforced(mechanism);
+    }
+    ProtectionStatus::unavailable(
+        mechanism,
+        "IPv6 traffic can bypass the TUN interface; no firewall or VPN captures it while ipv6 is disabled",
+    )
 }
 
 pub fn build_security_status(
@@ -180,7 +202,7 @@ pub fn build_security_status(
     SecurityStatus {
         kill_switch: kill_switch_status(config.general.kill_switch, facts.kill_switch),
         dns_leak_prevention: dns_leak_status(config, facts.tun_active),
-        ipv6_protection: ipv6_protection_status(config, facts.tun_active),
+        ipv6_protection: ipv6_protection_status(config, facts.tun_active, facts.ipv6_captured),
     }
 }
 
@@ -204,6 +226,7 @@ mod tests {
                 KillSwitchBackendStatus::not_installed("test backend unavailable")
             },
             tun_active,
+            ipv6_captured: enforced,
         }
     }
 
@@ -315,18 +338,30 @@ mod tests {
     fn ipv6_policy_requires_tun_and_reflects_proxy_vs_block() {
         let mut cfg = config();
         cfg.general.ipv6 = false;
-        let blocked = ipv6_protection_status(&cfg, true);
+        let blocked = ipv6_protection_status(&cfg, true, true);
         assert_eq!(blocked.state, ProtectionState::Enforced);
-        assert!(blocked.mechanism.contains("blocked"));
+        assert!(blocked.mechanism.contains("captured"));
 
         cfg.general.ipv6 = true;
-        let proxied = ipv6_protection_status(&cfg, true);
+        let proxied = ipv6_protection_status(&cfg, true, false);
         assert_eq!(proxied.state, ProtectionState::Enforced);
         assert!(proxied.mechanism.contains("proxied"));
 
         assert_eq!(
-            ipv6_protection_status(&cfg, false).state,
+            ipv6_protection_status(&cfg, false, true).state,
             ProtectionState::Unavailable
         );
+    }
+
+    #[test]
+    fn ipv6_disabled_without_capture_is_not_enforced() {
+        let mut cfg = config();
+        cfg.general.ipv6 = false;
+        let status = ipv6_protection_status(&cfg, true, false);
+        assert_eq!(status.state, ProtectionState::Unavailable);
+        assert!(status
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.contains("bypass")));
     }
 }
