@@ -14,13 +14,13 @@ describe("resolveTridentState", () => {
     expect(resolveTridentState("running", "healthy", "direct")).toBe("direct");
   });
 
-  it("uses target mode while starting or recovering", () => {
+  it("uses target mode while starting, stopping or recovering", () => {
     expect(resolveTridentState("starting", "unknown", "direct")).toBe("direct");
+    expect(resolveTridentState("stopping", "unknown", "direct")).toBe("direct");
     expect(resolveTridentState("recovering: retry (attempt 1)", "unknown", "global")).toBe("global");
   });
 
-  it("shows neutral grey when stopped or stopping", () => {
+  it("shows neutral grey only after the core is confirmed stopped", () => {
     expect(resolveTridentState("stopped", "degraded", "global")).toBe("stopped");
-    expect(resolveTridentState("stopping", "unknown", "direct")).toBe("stopped");
   });
 });

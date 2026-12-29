@@ -62,6 +62,7 @@ dashboard:
   running: "Running"
   stopped: "Stopped"
   starting: "Starting…"
+  recovering: "Recovering…"
   stopping: "Stopping…"
   mixed_port: "Mixed Port"
   core_version: "Core Version"

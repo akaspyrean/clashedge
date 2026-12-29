@@ -256,6 +256,10 @@ impl CoreManager {
                     "core-status-changed",
                     serde_json::json!({ "status": "starting" }),
                 );
+                crate::core::link_health::set_for_app(
+                    &app_handle,
+                    crate::core::link_health::LinkHealth::Unknown,
+                );
                 crate::core::runtime::schedule_tray_refresh(&app_handle);
                 if !mihomo_path.exists() {
                     error!("mihomo binary gone; cannot auto-restart");
@@ -338,6 +342,10 @@ impl CoreManager {
                                 let _ = app_handle.emit(
                                     "core-status-changed",
                                     serde_json::json!({ "status": "running" }),
+                                );
+                                crate::core::link_health::set_for_app(
+                                    &app_handle,
+                                    crate::core::link_health::LinkHealth::Unknown,
                                 );
                                 crate::core::runtime::schedule_tray_refresh(&app_handle);
                                 // 自愈成功后必须按用户意图与真实端口恢复，否则出现

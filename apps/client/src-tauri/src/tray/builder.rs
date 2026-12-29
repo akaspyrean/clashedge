@@ -217,18 +217,24 @@ fn build_proxy_group_items(
     Ok((items, id_map))
 }
 
+fn tray_mode_color(mode: &str) -> (u8, u8, u8, u8) {
+    use crate::design_tokens as token;
+    match mode {
+        "global" => token::TRIDENT_STATUS_GLOBAL_LIGHT,
+        "direct" => token::TRIDENT_STATUS_DIRECT_LIGHT,
+        _ => token::TRIDENT_STATUS_RULE_LIGHT,
+    }
+}
+
 fn tray_status_color(config: &Config, core_status: &CoreStatus) -> (u8, u8, u8, u8) {
     use crate::design_tokens as token;
     match core_status {
         CoreStatus::Error(_) | CoreStatus::Degraded { .. } => token::TRIDENT_STATUS_ERROR_LIGHT,
-        CoreStatus::Stopped | CoreStatus::Stopping => token::TRIDENT_STATUS_STOPPED_LIGHT,
-        CoreStatus::Running | CoreStatus::Starting | CoreStatus::Recovering { .. } => {
-            match config.general.proxy_mode.as_str() {
-                "global" => token::TRIDENT_STATUS_GLOBAL_LIGHT,
-                "direct" => token::TRIDENT_STATUS_DIRECT_LIGHT,
-                _ => token::TRIDENT_STATUS_RULE_LIGHT,
-            }
-        }
+        CoreStatus::Stopped => token::TRIDENT_STATUS_STOPPED_LIGHT,
+        CoreStatus::Running
+        | CoreStatus::Starting
+        | CoreStatus::Stopping
+        | CoreStatus::Recovering { .. } => tray_mode_color(&config.general.proxy_mode),
     }
 }
 
@@ -418,7 +424,7 @@ mod tests {
         );
         assert_eq!(
             tray_status_color(&config, &CoreStatus::Stopping),
-            token::TRIDENT_STATUS_STOPPED_LIGHT
+            token::TRIDENT_STATUS_RULE_LIGHT
         );
         assert_eq!(
             tray_status_color(&config, &CoreStatus::Running),
