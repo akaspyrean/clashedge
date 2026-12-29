@@ -119,12 +119,21 @@ pub fn run() {
                         warn!("Proxy journal recovery: {}", message);
                     }
                     Ok(crate::proxy::journal::ReleaseOutcome::OwnershipLost) => {
-                        let mut cfg = config_mgr.get_config();
-                        cfg.general.system_proxy = false;
-                        config_mgr.set_config_unless_degraded(cfg)?;
-                        warn!(
-                            "Proxy ownership changed after abnormal exit; preserving Windows state and disabling ClashEdge proxy intent"
-                        );
+                        match crate::core::app_controller::AppController::backup_recovery_pending_at(
+                            &data_dir,
+                        ) {
+                            Ok(false) => {
+                                let mut cfg = config_mgr.get_config();
+                                cfg.general.system_proxy = false;
+                                config_mgr.set_config_unless_degraded(cfg)?;
+                                warn!(
+                                    "Proxy ownership changed after abnormal exit; preserving Windows state and disabling ClashEdge proxy intent"
+                                );
+                            }
+                            Ok(true) | Err(_) => {
+                                warn!("Skipped proxy intent persistence while backup recovery is pending or unreadable");
+                            }
+                        }
                     }
                     Ok(crate::proxy::journal::ReleaseOutcome::NoOwnership) => {}
                     Err(e) => {
@@ -281,6 +290,18 @@ pub fn run() {
                     let n = crate::util::temp::sweep_stale(&dir, std::time::Duration::from_secs(3600));
                     if n > 0 {
                         info!("Swept {} stale temp files from profiles/", n);
+                    }
+                });
+            }
+            if let Ok(data_dir) = crate::util::paths::get_app_data_dir(app.handle()) {
+                tauri::async_runtime::spawn(async move {
+                    let staging = data_dir.join("subscription-staging");
+                    let n = crate::util::temp::sweep_stale(
+                        &staging,
+                        std::time::Duration::from_secs(3600),
+                    );
+                    if n > 0 {
+                        info!("Swept {} stale subscription staging files", n);
                     }
                 });
             }
@@ -546,7 +567,6 @@ pub fn run() {
 
 fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
     let state = app_handle.state::<AppState>();
-    let mixed_port = state.config_manager.lock().unwrap().mixed_port();
     let data_dir = match crate::util::paths::get_app_data_dir(app_handle) {
         Ok(dir) => dir,
         Err(e) => {
@@ -557,22 +577,19 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
             return;
         }
     };
-    match crate::proxy::journal::release_owned_proxy(&data_dir, mixed_port) {
-        Ok(crate::proxy::journal::ReleaseOutcome::OwnershipLost) => {
-            let mut cfg_mgr = state.config_manager.lock().unwrap();
-            let mut cfg = cfg_mgr.get_config();
-            if cfg.general.system_proxy {
-                cfg.general.system_proxy = false;
-                if let Err(e) = cfg_mgr.set_config_unless_degraded(cfg) {
-                    error!(
-                        "Exit cleanup aborted before stopping Mihomo: failed to persist ownership loss: {}",
-                        e
-                    );
-                    return;
-                }
-            }
+    match state.controller.release_proxy_on_exit(&state, &data_dir) {
+        Ok(
+            crate::core::app_controller::ExitProxyRelease::Released
+            | crate::core::app_controller::ExitProxyRelease::OwnershipLostPersisted,
+        ) => {}
+        Ok(crate::core::app_controller::ExitProxyRelease::OwnershipLostSkipped) => {
+            warn!("Skipped proxy intent persistence while backup recovery is pending");
         }
-        Ok(_) => {}
+        Ok(crate::core::app_controller::ExitProxyRelease::ControllerBusy) => {
+            error!(
+                "Exit cleanup skipped proxy journal handling: controller busy; journal kept for next-start recovery"
+            );
+        }
         Err(e) => {
             error!(
                 "Exit cleanup aborted before stopping Mihomo; proxy restore failed or ownership is ambiguous, journal kept: {}",

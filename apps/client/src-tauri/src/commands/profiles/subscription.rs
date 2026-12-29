@@ -294,7 +294,8 @@ async fn download_subscription_inner(
 }
 
 pub async fn refresh_subscription(app: &AppHandle, name: &str) -> Result<()> {
-    let profiles_dir = get_profiles_dir(app)?;
+    let data_dir = crate::util::paths::get_app_data_dir(app)?;
+    let profiles_dir = data_dir.join("profiles");
     let file_path = profile_path(&profiles_dir, name)?;
 
     if !file_path.exists() {
@@ -324,7 +325,15 @@ pub async fn refresh_subscription(app: &AppHandle, name: &str) -> Result<()> {
 
     info!("Updating subscription from {}", redact_url(&url));
 
-    let temp_path = temp_path_for(&file_path);
+    let staging_dir = data_dir.join("subscription-staging");
+    std::fs::create_dir_all(&staging_dir)?;
+    let temp_path = temp_path_for(
+        &staging_dir.join(
+            file_path
+                .file_name()
+                .ok_or_else(|| Error::InvalidArgument("Invalid profile name".to_string()))?,
+        ),
+    );
     let _temp_guard = crate::util::temp::TempFile::new(temp_path.clone());
     let header = build_header(parsed.as_str(), None, custom_ua.as_deref());
     let downloaded = download_subscription_streaming(
@@ -352,13 +361,12 @@ pub async fn refresh_subscription(app: &AppHandle, name: &str) -> Result<()> {
                 .as_deref()
                 .or(old_last_modified.as_deref()),
         );
-        let refreshed = format!("{}{}", updated_header, strip_subscribe_header(&content));
+        let refreshed = rebuild_not_modified_profile(&updated_header, &content);
         validate_profile_strict(&refreshed)?;
-        std::fs::write(&temp_path, &refreshed)?;
         let state = app.state::<crate::AppState>();
         state
             .controller
-            .update_profile_metadata(&file_path, &refreshed)
+            .update_profile_metadata(app, &file_path, &content, &refreshed)
             .await?;
         info!("Subscription unchanged (HTTP 304): {}", redact_url(&url));
         return Ok(());
@@ -416,11 +424,22 @@ pub async fn refresh_subscription(app: &AppHandle, name: &str) -> Result<()> {
     let state = app.state::<crate::AppState>();
     state
         .controller
-        .commit_subscription_update(app, name, &file_path, &temp_path, &final_text)
+        .commit_subscription_update(app, name, &file_path, &temp_path, &final_text, &content)
         .await?;
 
     info!("Subscription updated: {}", redact_url(&url));
     Ok(())
+}
+
+fn rebuild_not_modified_profile(updated_header: &str, content: &str) -> String {
+    let body = strip_subscribe_header(content);
+    let has_bom = body.starts_with('\u{feff}');
+    let body = body.strip_prefix('\u{feff}').unwrap_or(&body);
+    let mut refreshed = format!("{updated_header}{body}");
+    if has_bom {
+        refreshed.insert(0, '\u{feff}');
+    }
+    refreshed
 }
 
 /// 仅作用于启动后的首轮刷新——避免频繁重启应用时重复拉取；此后由
@@ -851,6 +870,18 @@ mod tests {
             apply_header_user_agent("proxies: []", Some("u")),
             "# subscribe-user-agent: u\nproxies: []"
         );
+    }
+
+    #[test]
+    fn not_modified_refresh_keeps_bom_at_file_start() {
+        let content = "\u{feff}# subscribe-url: https://example.com/sub\n# subscribe-user-agent: old\nproxies: []\n";
+        let refreshed = rebuild_not_modified_profile(
+            "# subscribe-url: https://example.com/sub\n# subscribe-user-agent: new\n",
+            content,
+        );
+        assert!(refreshed.starts_with("\u{feff}# subscribe-url:"));
+        assert!(refreshed.contains("# subscribe-user-agent: new\n"));
+        assert!(!refreshed.contains("old"));
     }
 
     #[test]

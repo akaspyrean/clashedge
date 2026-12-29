@@ -1,4 +1,5 @@
 use serde_norway::Value;
+use std::io::Read;
 use tauri::AppHandle;
 
 use crate::util::error::{Error, Result};
@@ -7,40 +8,111 @@ pub use clashedge_core::normalize::NormalizedSubscription;
 
 const MAX_PROVIDER_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_TOTAL_PROVIDER_BYTES: u64 = 20 * 1024 * 1024;
-const TOTAL_NORMALIZE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
+const MAX_PROVIDER_COUNT: usize = 32;
+pub const TOTAL_NORMALIZE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
 
-pub async fn normalize_subscription(app: &AppHandle, body: &str) -> Result<NormalizedSubscription> {
-    tokio::time::timeout(TOTAL_NORMALIZE_TIMEOUT, normalize_inner(app, body))
-        .await
-        .map_err(|_| Error::Subscription("Subscription normalization timed out".to_string()))?
+#[derive(Default)]
+pub struct NormalizationBudget {
+    total_bytes: u64,
+    provider_count: usize,
+    exceeded: bool,
 }
 
-async fn normalize_inner(app: &AppHandle, body: &str) -> Result<NormalizedSubscription> {
+impl NormalizationBudget {
+    fn reserve_providers(&mut self, count: usize) -> Result<()> {
+        self.provider_count = self.provider_count.saturating_add(count);
+        if self.provider_count > MAX_PROVIDER_COUNT {
+            self.exceeded = true;
+            return Err(Error::Subscription(format!(
+                "provider count exceeds {}",
+                MAX_PROVIDER_COUNT
+            )));
+        }
+        Ok(())
+    }
+
+    fn add_bytes(&mut self, bytes: usize) -> Result<()> {
+        self.total_bytes = self.total_bytes.saturating_add(bytes as u64);
+        if self.total_bytes > MAX_TOTAL_PROVIDER_BYTES {
+            self.exceeded = true;
+            return Err(Error::Subscription(format!(
+                "total provider bytes exceed {}",
+                MAX_TOTAL_PROVIDER_BYTES
+            )));
+        }
+        Ok(())
+    }
+
+    fn reject_remaining_bytes(&mut self) -> Error {
+        self.exceeded = true;
+        Error::Subscription(format!(
+            "total provider bytes exceed {}",
+            MAX_TOTAL_PROVIDER_BYTES
+        ))
+    }
+
+    fn can_fit(&self, bytes: u64) -> bool {
+        self.total_bytes.saturating_add(bytes) <= MAX_TOTAL_PROVIDER_BYTES
+    }
+
+    fn remaining_bytes(&self) -> u64 {
+        MAX_TOTAL_PROVIDER_BYTES.saturating_sub(self.total_bytes)
+    }
+
+    fn exceeded(&self) -> bool {
+        self.exceeded
+    }
+}
+
+pub async fn normalize_subscription(app: &AppHandle, body: &str) -> Result<NormalizedSubscription> {
+    let mut budget = NormalizationBudget::default();
+    let deadline = tokio::time::Instant::now() + TOTAL_NORMALIZE_TIMEOUT;
+    let normalized = tokio::time::timeout_at(
+        deadline,
+        normalize_subscription_with_budget(app, body, &mut budget),
+    )
+    .await
+    .map_err(|_| Error::Subscription("Subscription normalization timed out".to_string()))??;
+    if tokio::time::Instant::now() >= deadline {
+        return Err(Error::Subscription(
+            "Subscription normalization timed out".to_string(),
+        ));
+    }
+    Ok(normalized)
+}
+
+pub async fn normalize_subscription_with_budget(
+    app: &AppHandle,
+    body: &str,
+    budget: &mut NormalizationBudget,
+) -> Result<NormalizedSubscription> {
     let mut parts = clashedge_core::subscription_payload::split_payload(body)
         .map_err(|error| Error::Subscription(error.to_string()))?;
+    budget.reserve_providers(parts.provider_count)?;
     let providers = std::mem::take(&mut parts.external_providers);
-    let mut total_bytes: u64 = 0;
     let mut expanded: Vec<(String, Vec<Value>)> = Vec::new();
     for provider in providers {
         match provider.kind.as_str() {
             "http" | "compatible" => {
-                match expand_http_provider(app, &provider.name, &provider.spec, &mut total_bytes)
-                    .await
-                {
+                match expand_http_provider(app, &provider.name, &provider.spec, budget).await {
                     Ok(nodes) => expanded.push((provider.name, nodes)),
+                    Err(error) if budget.exceeded() => return Err(error),
                     Err(error) => parts.warnings.push(format!(
                         "http provider '{}' could not be expanded: {}",
                         provider.name, error
                     )),
                 }
             }
-            "file" => match expand_file_provider(app, &provider.name, &provider.spec) {
-                Ok(nodes) => expanded.push((provider.name, nodes)),
-                Err(error) => parts.warnings.push(format!(
-                    "file provider '{}' could not be expanded: {}",
-                    provider.name, error
-                )),
-            },
+            "file" => {
+                match expand_file_provider(app, &provider.name, &provider.spec, budget).await {
+                    Ok(nodes) => expanded.push((provider.name, nodes)),
+                    Err(error) if budget.exceeded() => return Err(error),
+                    Err(error) => parts.warnings.push(format!(
+                        "file provider '{}' could not be expanded: {}",
+                        provider.name, error
+                    )),
+                }
+            }
             other => unreachable!("split_payload returned unexpected provider kind '{other}'"),
         }
     }
@@ -53,7 +125,7 @@ async fn expand_http_provider(
     app: &AppHandle,
     name: &str,
     prov_map: &serde_norway::Mapping,
-    total_bytes: &mut u64,
+    budget: &mut NormalizationBudget,
 ) -> Result<Vec<Value>> {
     let url = prov_map
         .get("url")
@@ -67,6 +139,9 @@ async fn expand_http_provider(
         return Err(Error::Subscription(format!("HTTP {}", resp.status())));
     }
     if let Some(len) = resp.content_length() {
+        if !budget.can_fit(len) {
+            return Err(budget.reject_remaining_bytes());
+        }
         if len > MAX_PROVIDER_BYTES {
             return Err(Error::Subscription(format!(
                 "provider response exceeds {} bytes",
@@ -75,21 +150,17 @@ async fn expand_http_provider(
         }
     }
     let mut bytes: Vec<u8> = Vec::new();
+    let mut response_bytes = 0u64;
     while let Some(chunk) = resp.chunk().await? {
-        bytes.extend_from_slice(&chunk);
-        if bytes.len() as u64 > MAX_PROVIDER_BYTES {
+        response_bytes = response_bytes.saturating_add(chunk.len() as u64);
+        budget.add_bytes(chunk.len())?;
+        if response_bytes > MAX_PROVIDER_BYTES {
             return Err(Error::Subscription(format!(
                 "provider response exceeds {} bytes",
                 MAX_PROVIDER_BYTES
             )));
         }
-        *total_bytes += chunk.len() as u64;
-        if *total_bytes > MAX_TOTAL_PROVIDER_BYTES {
-            return Err(Error::Subscription(format!(
-                "total provider bytes {} exceed limit of {}",
-                *total_bytes, MAX_TOTAL_PROVIDER_BYTES
-            )));
-        }
+        bytes.extend_from_slice(&chunk);
     }
     let text = String::from_utf8(bytes)
         .map_err(|e| Error::Subscription(format!("provider response not UTF-8: {}", e)))?;
@@ -104,10 +175,11 @@ async fn expand_http_provider(
         .unwrap_or_default())
 }
 
-fn expand_file_provider(
+async fn expand_file_provider(
     app: &AppHandle,
     name: &str,
     prov_map: &serde_norway::Mapping,
+    budget: &mut NormalizationBudget,
 ) -> Result<Vec<Value>> {
     let path = prov_map
         .get("path")
@@ -137,10 +209,52 @@ fn expand_file_provider(
 
     let base = crate::util::paths::get_app_data_dir(app)
         .map_err(|e| Error::Subscription(format!("cannot resolve data dir: {}", e)))?;
+    let provider_path = p.to_path_buf();
+    let provider_name = name.to_string();
+    let read_limit = budget.remaining_bytes().min(MAX_PROVIDER_BYTES);
+    let (bytes, read_error) = tokio::task::spawn_blocking(move || {
+        read_file_provider_blocking(&base, &provider_name, &provider_path, read_limit)
+    })
+    .await
+    .map_err(|e| Error::Subscription(format!("file provider task failed: {}", e)))??;
+    budget.add_bytes(bytes.len())?;
+    if let Some(error) = read_error {
+        return Err(Error::Subscription(format!(
+            "file provider '{}' unreadable after {} bytes: {}",
+            name,
+            bytes.len(),
+            error
+        )));
+    }
+    if bytes.len() as u64 > read_limit {
+        return Err(Error::Subscription(format!(
+            "file provider '{}' exceeds {} bytes",
+            name, read_limit
+        )));
+    }
+    let text = String::from_utf8(bytes).map_err(|e| {
+        Error::Subscription(format!("file provider '{}' is not UTF-8: {}", name, e))
+    })?;
+    let doc: Value = serde_norway::from_str(&text)
+        .map_err(|e| Error::Subscription(format!("provider YAML invalid: {}", e)))?;
+    Ok(doc
+        .as_mapping()
+        .and_then(|m| m.get("proxies"))
+        .and_then(|v| v.as_sequence())
+        .cloned()
+        .unwrap_or_default())
+}
+
+fn read_file_provider_blocking(
+    base: &std::path::Path,
+    name: &str,
+    path: &std::path::Path,
+    max_bytes: u64,
+) -> Result<(Vec<u8>, Option<std::io::Error>)> {
     let base_canon = base
         .canonicalize()
         .map_err(|e| Error::Subscription(format!("cannot canonicalize data dir: {}", e)))?;
-    let full = base.join(p);
+    let full = base.join(path);
     let full_canon = full.canonicalize().map_err(|e| {
         Error::Subscription(format!(
             "file provider '{}' unreadable (cannot canonicalize): {}",
@@ -153,21 +267,50 @@ fn expand_file_provider(
             name
         )));
     }
-    let text = std::fs::read_to_string(&full_canon)
+    let file = std::fs::File::open(&full_canon)
         .map_err(|e| Error::Subscription(format!("file provider '{}' unreadable: {}", name, e)))?;
-    let doc: Value = serde_norway::from_str(&text)
-        .map_err(|e| Error::Subscription(format!("provider YAML invalid: {}", e)))?;
-    Ok(doc
-        .as_mapping()
-        .and_then(|m| m.get("proxies"))
-        .and_then(|v| v.as_sequence())
-        .cloned()
-        .unwrap_or_default())
+    let mut bytes = Vec::new();
+    let mut limited = file.take(max_bytes + 1);
+    let mut chunk = [0u8; 8192];
+    loop {
+        match limited.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => bytes.extend_from_slice(&chunk[..read]),
+            Err(error) => return Ok((bytes, Some(error))),
+        }
+    }
+    Ok((bytes, None))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalization_budget_caps_total_provider_count_and_bytes() {
+        let mut budget = NormalizationBudget::default();
+        budget.reserve_providers(MAX_PROVIDER_COUNT).unwrap();
+        assert!(budget.reserve_providers(1).is_err());
+
+        let mut budget = NormalizationBudget::default();
+        budget.add_bytes(MAX_TOTAL_PROVIDER_BYTES as usize).unwrap();
+        assert!(budget.add_bytes(1).is_err());
+        assert!(budget.exceeded());
+    }
+
+    #[test]
+    fn normalization_budget_counts_inline_and_external_providers_across_profiles() {
+        let inline = clashedge_core::subscription_payload::split_payload(
+            "proxy-providers:\n  inline-a:\n    type: inline\n    proxies: []\n  remote-a:\n    type: http\n    url: https://example.com/a.yaml\n",
+        )
+        .unwrap();
+        assert_eq!(inline.provider_count, 2);
+
+        let mut budget = NormalizationBudget::default();
+        budget.reserve_providers(inline.provider_count).unwrap();
+        budget.reserve_providers(30).unwrap();
+        assert!(budget.reserve_providers(1).is_err());
+    }
 
     fn normalize_offline(body: &str) -> Result<NormalizedSubscription> {
         let parts = clashedge_core::subscription_payload::split_payload(body)

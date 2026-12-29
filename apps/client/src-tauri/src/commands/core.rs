@@ -42,8 +42,10 @@ pub async fn get_security_status(
 pub async fn start_core(app: AppHandle, state: State<'_, crate::AppState>) -> Result<()> {
     #[cfg(mobile)]
     {
-        let _ = &state;
-        return crate::mobile_vpn::start(&app).await;
+        return state
+            .controller
+            .mobile_lifecycle(&app, crate::core::app_controller::MobileLifecycleOp::Start)
+            .await;
     }
     #[cfg(not(mobile))]
     {
@@ -55,7 +57,11 @@ pub async fn start_core(app: AppHandle, state: State<'_, crate::AppState>) -> Re
 pub async fn stop_core(app: AppHandle) -> Result<()> {
     #[cfg(mobile)]
     {
-        return crate::mobile_vpn::stop(&app).await;
+        let state = app.state::<crate::AppState>();
+        return state
+            .controller
+            .mobile_lifecycle(&app, crate::core::app_controller::MobileLifecycleOp::Stop)
+            .await;
     }
     #[cfg(not(mobile))]
     {
@@ -68,8 +74,13 @@ pub async fn stop_core(app: AppHandle) -> Result<()> {
 pub async fn restart_core(app: AppHandle, state: State<'_, crate::AppState>) -> Result<()> {
     #[cfg(mobile)]
     {
-        let _ = &state;
-        return crate::mobile_vpn::restart(&app).await;
+        return state
+            .controller
+            .mobile_lifecycle(
+                &app,
+                crate::core::app_controller::MobileLifecycleOp::Restart,
+            )
+            .await;
     }
     #[cfg(not(mobile))]
     {
@@ -81,8 +92,10 @@ pub async fn restart_core(app: AppHandle, state: State<'_, crate::AppState>) -> 
 pub async fn reload_config(app: AppHandle, state: State<'_, crate::AppState>) -> Result<()> {
     #[cfg(mobile)]
     {
-        let _ = &state;
-        return crate::mobile_vpn::restart(&app).await;
+        return state
+            .controller
+            .mobile_lifecycle(&app, crate::core::app_controller::MobileLifecycleOp::Reload)
+            .await;
     }
     #[cfg(not(mobile))]
     {

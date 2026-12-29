@@ -84,7 +84,10 @@ pub async fn update_config(
         let config_guard = state.config_manager.lock().unwrap();
         config_guard.prepare_update(config)?
     };
-    state.controller.update_config(&app, new_config).await?;
+    state
+        .controller
+        .update_config_preserving_secret(&app, new_config)
+        .await?;
     crate::core::runtime::refresh_tray(&app).await
 }
 

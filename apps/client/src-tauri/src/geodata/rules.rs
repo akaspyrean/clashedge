@@ -673,12 +673,7 @@ pub fn validate_content(rel: &str, path: &Path) -> Result<()> {
 pub async fn reload_core(app: &tauri::AppHandle) -> Result<()> {
     use tauri::Manager;
     let state = app.state::<crate::AppState>();
-    if let Some(core) = state.core_manager.get() {
-        if core.is_running() {
-            core.reload_config_force().await?;
-        }
-    }
-    Ok(())
+    state.controller.force_reload_core(app).await
 }
 
 pub async fn update_rules(app: &tauri::AppHandle) -> Result<RulesOutcome> {

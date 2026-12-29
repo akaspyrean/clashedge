@@ -39,6 +39,12 @@ pub enum Error {
 
     #[error("{0}")]
     Other(String),
+
+    /// `performed` means the rename may have already taken effect even though
+    /// its persistence could not be confirmed; callers must treat the commit
+    /// as uncertain, never as "not committed".
+    #[error("durable rename uncertain (performed={performed}): {error}")]
+    RenameDurability { performed: bool, error: String },
 }
 
 impl From<reqwest::Error> for Error {

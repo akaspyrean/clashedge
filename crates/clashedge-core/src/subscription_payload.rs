@@ -54,6 +54,7 @@ pub struct ExternalProvider {
 pub struct PayloadParts {
     pub proxies: Vec<Value>,
     pub external_providers: Vec<ExternalProvider>,
+    pub provider_count: usize,
     pub warnings: Vec<String>,
     had_provider_section: bool,
 }
@@ -128,6 +129,10 @@ fn split_mapping(map: &Mapping) -> Result<PayloadParts, PayloadError> {
             .map(|sequence| sequence.to_vec())
             .unwrap_or_default(),
         external_providers: Vec::new(),
+        provider_count: map
+            .get("proxy-providers")
+            .and_then(Value::as_mapping)
+            .map_or(0, |providers| providers.len()),
         warnings: Vec::new(),
         had_provider_section: map.contains_key("proxy-providers"),
     };
@@ -186,6 +191,7 @@ fn uri_parts(text: &str) -> Result<PayloadParts, PayloadError> {
     Ok(PayloadParts {
         proxies: parsed.proxies,
         external_providers: Vec::new(),
+        provider_count: 0,
         warnings: parsed.warnings,
         had_provider_section: false,
     })

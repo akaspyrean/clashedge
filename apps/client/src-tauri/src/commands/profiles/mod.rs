@@ -78,6 +78,30 @@ pub(crate) async fn rename_profile_locked(
     Ok(())
 }
 
+pub(crate) fn create_profile_locked(file_path: &Path, content: &[u8]) -> Result<()> {
+    if let Some(parent) = file_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    reserve_new(file_path)?;
+    if let Err(error) = atomic_write(file_path, content) {
+        let _ = std::fs::remove_file(file_path);
+        return Err(error);
+    }
+    Ok(())
+}
+
+pub(crate) fn commit_new_profile_locked(temp_path: &Path, file_path: &Path) -> Result<()> {
+    if let Some(parent) = file_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    reserve_new(file_path)?;
+    if let Err(error) = commit_profile_file(temp_path, file_path) {
+        let _ = std::fs::remove_file(file_path);
+        return Err(error);
+    }
+    Ok(())
+}
+
 pub(crate) async fn update_profile_content_locked(
     app: &AppHandle,
     name: &str,
@@ -104,7 +128,9 @@ pub(crate) async fn commit_subscription_update_locked(
     file_path: &Path,
     temp_path: &Path,
     final_text: &str,
+    expected_content: &str,
 ) -> Result<()> {
+    ensure_profile_content_unchanged(file_path, expected_content)?;
     std::fs::write(temp_path, final_text.as_bytes())?;
     commit_profile_file(temp_path, file_path)?;
 
@@ -115,11 +141,21 @@ pub(crate) async fn commit_subscription_update_locked(
     Ok(())
 }
 
+fn ensure_profile_content_unchanged(file_path: &Path, expected_content: &str) -> Result<()> {
+    let current = std::fs::read_to_string(file_path)?;
+    if current != expected_content {
+        return Err(Error::InvalidState(
+            "Profile changed while its subscription refresh was in progress".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 #[command]
 pub async fn list_profiles(app: AppHandle) -> Result<Vec<serde_json::Value>> {
-    let profiles_dir = get_profiles_dir(&app)?;
-    let active = active_profile(&app);
     let data_dir = crate::util::paths::get_app_data_dir(&app)?;
+    let profiles_dir = data_dir.join("profiles");
+    let active = active_profile(&app);
     let enabled = crate::config::profile_state::enabled_profiles(&data_dir, &active);
     let mut profiles = Vec::new();
 
@@ -165,12 +201,8 @@ pub async fn set_profile_enabled(app: AppHandle, name: String, enabled: bool) ->
 
 #[command]
 pub async fn create_profile(app: AppHandle, name: String, content: Option<String>) -> Result<()> {
-    let profiles_dir = get_profiles_dir(&app)?;
+    let profiles_dir = crate::util::paths::get_app_data_dir(&app)?.join("profiles");
     let file_path = profile_path(&profiles_dir, &name)?;
-
-    if file_path.exists() {
-        return Err(Error::InvalidArgument("Profile already exists".to_string()));
-    }
 
     if let Some(ref c) = content {
         validate_profile_strict(c)?;
@@ -178,17 +210,16 @@ pub async fn create_profile(app: AppHandle, name: String, content: Option<String
 
     let yaml = content.unwrap_or_else(|| "proxies: []\n".to_string());
 
-    reserve_new(&file_path)?;
-    if let Err(e) = atomic_write(&file_path, yaml.as_bytes()) {
-        let _ = std::fs::remove_file(&file_path);
-        return Err(e);
-    }
-    Ok(())
+    app.state::<crate::AppState>()
+        .controller
+        .create_profile(&app, &file_path, yaml.as_bytes())
+        .await
 }
 
 #[command]
 pub async fn delete_profile(app: AppHandle, name: String) -> Result<()> {
-    let profiles_dir = get_profiles_dir(&app)?;
+    let data_dir = crate::util::paths::get_app_data_dir(&app)?;
+    let profiles_dir = data_dir.join("profiles");
     let file_path = profile_path(&profiles_dir, &name)?;
 
     if !file_path.exists() {
@@ -299,7 +330,7 @@ pub async fn update_profile_content(app: AppHandle, name: String, content: Strin
 
 #[command]
 pub async fn import_profile(app: AppHandle, name: String, content: String) -> Result<()> {
-    let profiles_dir = get_profiles_dir(&app)?;
+    let profiles_dir = crate::util::paths::get_app_data_dir(&app)?.join("profiles");
     let file_path = profile_path(&profiles_dir, &name)?;
 
     if file_path.exists() {
@@ -312,12 +343,10 @@ pub async fn import_profile(app: AppHandle, name: String, content: String) -> Re
     let normalized = format!("# profile: {}\n{}", name, normalized);
     validate_profile_strict(&normalized)?;
 
-    reserve_new(&file_path)?;
-    if let Err(e) = atomic_write(&file_path, normalized.as_bytes()) {
-        let _ = std::fs::remove_file(&file_path);
-        return Err(e);
-    }
-    Ok(())
+    app.state::<crate::AppState>()
+        .controller
+        .create_profile(&app, &file_path, normalized.as_bytes())
+        .await
 }
 
 fn find_profile_by_url(profiles_dir: &Path, url: &str) -> Option<String> {
@@ -375,7 +404,8 @@ pub async fn import_profile_from_url(
         }
     };
 
-    let profiles_dir = get_profiles_dir(&app)?;
+    let data_dir = crate::util::paths::get_app_data_dir(&app)?;
+    let profiles_dir = data_dir.join("profiles");
     if let Some(existing) = find_profile_by_url(&profiles_dir, &url) {
         return Err(Error::InvalidArgument(format!(
             "This subscription URL is already imported as '{}'",
@@ -390,7 +420,13 @@ pub async fn import_profile_from_url(
 
     info!("Importing subscription from {}", redact_url(&url));
 
-    let temp_path = temp_path_for(&file_path);
+    let temp_path = temp_path_for(
+        &data_dir.join(
+            file_path
+                .file_name()
+                .ok_or_else(|| Error::InvalidArgument("Invalid profile name".to_string()))?,
+        ),
+    );
     let _temp_guard = crate::util::temp::TempFile::new(temp_path.clone());
     let header = build_header(parsed.as_str(), None, custom_ua.as_deref());
     let downloaded = download_subscription_streaming(
@@ -442,12 +478,10 @@ pub async fn import_profile_from_url(
     }
     std::fs::write(&temp_path, final_text.as_bytes())?;
 
-    reserve_new(&file_path)?;
-    if let Err(e) = commit_profile_file(&temp_path, &file_path) {
-        let _ = std::fs::remove_file(&file_path);
-        return Err(e);
-    }
-    Ok(())
+    app.state::<crate::AppState>()
+        .controller
+        .commit_new_profile(&app, &temp_path, &file_path)
+        .await
 }
 
 #[command]
@@ -475,8 +509,13 @@ pub async fn set_profile_user_agent(
 }
 
 /// deliberately avoids a core reload because a 304 response leaves proxy YAML intact.
-pub(crate) fn update_profile_metadata_locked(file_path: &Path, content: &str) -> Result<()> {
-    let current = std::fs::read_to_string(file_path)?;
+pub(crate) fn update_profile_metadata_locked(
+    file_path: &Path,
+    expected_content: &str,
+    content: &str,
+) -> Result<()> {
+    ensure_profile_content_unchanged(file_path, expected_content)?;
+    let current = expected_content;
     if current == content {
         let file = std::fs::OpenOptions::new().write(true).open(file_path)?;
         file.set_modified(std::time::SystemTime::now())?;
@@ -526,6 +565,7 @@ mod metadata_tests {
 
         update_profile_metadata_locked(
             &path,
+            "# subscription-url: https://example.com\nproxies: []\n",
             "# subscription-url: https://example.com\nproxies: []\n",
         )
         .unwrap();

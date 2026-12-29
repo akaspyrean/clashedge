@@ -15,6 +15,18 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const STATUS_POLL: Duration = Duration::from_millis(300);
 
 static VPN_OP: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+static START_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[derive(Clone, Copy)]
+pub struct StartToken(u64);
+
+pub fn begin_start_request() -> StartToken {
+    StartToken(START_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1)
+}
+
+pub fn cancel_pending_start() {
+    START_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
 
 /// profile/config transaction can otherwise race the plugin and restart (or
 fn lifecycle_lock() -> &'static tokio::sync::Mutex<()> {
@@ -25,9 +37,27 @@ fn vpn_status(app: &AppHandle) -> Result<tauri_plugin_vpn::VpnStatus> {
     tauri_plugin_vpn::status(app).map_err(|error| Error::Other(error.to_string()))
 }
 
-pub async fn start(app: &AppHandle) -> Result<()> {
+pub async fn prepare_start(app: &AppHandle) -> Result<()> {
+    let data_dir = crate::util::paths::get_app_data_dir(app)?;
+    crate::core::spawn::ensure_rule_files(&data_dir);
+    crate::core::spawn::ensure_geodata(&data_dir);
+    ensure_shared_assets(app, &data_dir).await;
+    Ok(())
+}
+
+pub async fn start_prepared(app: &AppHandle, token: StartToken) -> Result<()> {
     let _guard = lifecycle_lock().lock().await;
+    ensure_request_current(token)?;
     start_locked(app).await
+}
+
+pub fn ensure_request_current(token: StartToken) -> Result<()> {
+    if START_GENERATION.load(std::sync::atomic::Ordering::SeqCst) != token.0 {
+        return Err(Error::InvalidState(
+            "VPN start request was superseded".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 async fn start_locked(app: &AppHandle) -> Result<()> {
@@ -45,10 +75,6 @@ async fn start_locked(app: &AppHandle) -> Result<()> {
         .get_config();
 
     config.tun.enable = true;
-
-    crate::core::spawn::ensure_rule_files(&data_dir);
-    crate::core::spawn::ensure_geodata(&data_dir);
-    ensure_shared_assets(app, &data_dir).await;
 
     let yaml = crate::core::spawn::runtime_config_plan(&data_dir, &config)?.yaml;
 
@@ -111,7 +137,7 @@ async fn ensure_shared_assets(app: &AppHandle, data_dir: &std::path::Path) {
     if geodata_missing(data_dir) {
         match tokio::time::timeout(
             Duration::from_secs(120),
-            crate::geodata::updater::update_geodata(app),
+            crate::geodata::updater::update_geodata_for_start(app),
         )
         .await
         {
@@ -163,12 +189,16 @@ async fn stop_locked(app: &AppHandle) -> Result<()> {
 /// Restart only when the VPN currently holds a tunnel (config changes must
 /// apply to a live tunnel — including a kill-switch black hole — but a fully
 /// stopped product must stay stopped).
-pub async fn restart(app: &AppHandle) -> Result<()> {
+pub async fn restart_prepared(app: &AppHandle, token: StartToken) -> Result<()> {
     let _guard = lifecycle_lock().lock().await;
+    ensure_request_current(token)?;
     if !vpn_status(app)?.tunnel_active {
         return Ok(());
     }
     stop_locked(app).await?;
+    // 停机等待期间可能有并发 Stop 使本次请求失效；重启前必须复查，
+    // 否则被取消的 Restart 仍会把 VPN 重新拉起。
+    ensure_request_current(token)?;
     start_locked(app).await
 }
 

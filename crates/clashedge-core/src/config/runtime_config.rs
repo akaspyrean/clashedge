@@ -338,6 +338,11 @@ fn build_runtime_config_inner(
     }
     if drop_auto_group {
         groups.retain(|g| g.get("name").and_then(|n| n.as_str()).unwrap_or("") != GROUP_AUTO);
+    }
+    let auto_group_present = groups
+        .iter()
+        .any(|group| group.get("name").and_then(Value::as_str) == Some(GROUP_AUTO));
+    if !auto_group_present {
         for group in groups.iter_mut() {
             let Some(gmap) = group.as_mapping_mut() else {
                 continue;
@@ -808,6 +813,18 @@ mod tests {
             .unwrap();
         let proxies = manual.get("proxies").and_then(Value::as_sequence).unwrap();
         assert_eq!(proxies, &[Value::from("REJECT")]);
+        let ladder = groups
+            .iter()
+            .find(|group| group.get("name").and_then(Value::as_str) == Some(GROUP_LADDER))
+            .unwrap();
+        let ladder_proxies = ladder.get("proxies").and_then(Value::as_sequence).unwrap();
+        assert_eq!(
+            ladder_proxies.first().and_then(Value::as_str),
+            Some(GROUP_MANUAL)
+        );
+        assert!(!ladder_proxies
+            .iter()
+            .any(|proxy| proxy.as_str() == Some(GROUP_AUTO)));
     }
 
     #[test]
