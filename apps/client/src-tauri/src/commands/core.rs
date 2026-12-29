@@ -25,6 +25,20 @@ pub async fn get_status(
 }
 
 #[command]
+pub async fn get_security_status(
+    app: AppHandle,
+    state: State<'_, crate::AppState>,
+) -> Result<clashedge_core::security::SecurityStatus> {
+    let config = state
+        .config_manager
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get_config();
+    let tun_active = crate::security::tun_active(&app).await;
+    Ok(crate::security::status_for(&config, tun_active))
+}
+
+#[command]
 pub async fn start_core(app: AppHandle, state: State<'_, crate::AppState>) -> Result<()> {
     #[cfg(mobile)]
     {

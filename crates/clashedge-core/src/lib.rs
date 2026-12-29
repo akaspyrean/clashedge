@@ -9,6 +9,7 @@ pub mod node_pool;
 pub mod normalize;
 pub mod profile_name;
 pub mod quota;
+pub mod security;
 pub mod subscription;
 pub mod subscription_payload;
 pub mod uri_list;

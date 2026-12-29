@@ -10,6 +10,7 @@ mod i18n;
 #[cfg(mobile)]
 mod mobile_vpn;
 mod proxy;
+mod security;
 #[cfg(desktop)]
 mod tray;
 mod update;
@@ -423,6 +424,7 @@ pub fn run() {
             crate::commands::core::stop_core,
             crate::commands::core::restart_core,
             crate::commands::core::reload_config,
+            crate::commands::core::get_security_status,
             crate::commands::config::get_config,
             crate::commands::config::get_config_degraded,
             crate::commands::config::confirm_overwrite_corrupt_config,
