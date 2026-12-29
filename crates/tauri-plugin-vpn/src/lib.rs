@@ -28,6 +28,9 @@ impl From<tauri::plugin::mobile::PluginInvokeError> for Error {
 pub struct VpnStatus {
     pub running: bool,
     pub platform: &'static str,
+    /// The VPN service is running with kill switch armed (core failure keeps
+    /// the tunnel up as a black hole instead of tearing it down).
+    pub kill_switch: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -42,6 +45,11 @@ struct StartArgs {
     allowed_apps: Vec<String>,
     #[serde(default)]
     disallowed_apps: Vec<String>,
+    /// Kill switch is desired: the VPN service must not tear down the tunnel
+    /// (leaving traffic unprotected) when the core fails; it keeps the tunnel
+    /// as a black hole and reports the error instead.
+    #[serde(default)]
+    kill_switch: bool,
 }
 
 #[cfg(mobile)]
@@ -54,14 +62,17 @@ struct MobileStatus {
     running: bool,
     #[serde(default)]
     error: Option<String>,
+    #[serde(default)]
+    kill_switch: bool,
 }
 
 pub fn start<R: Runtime>(
     app: &tauri::AppHandle<R>,
     config: String,
     home_dir: String,
+    kill_switch: bool,
 ) -> Result<(), Error> {
-    start_with_apps(app, config, home_dir, Vec::new(), Vec::new())
+    start_with_apps(app, config, home_dir, Vec::new(), Vec::new(), kill_switch)
 }
 
 pub fn start_with_apps<R: Runtime>(
@@ -70,8 +81,16 @@ pub fn start_with_apps<R: Runtime>(
     home_dir: String,
     allowed_apps: Vec<String>,
     disallowed_apps: Vec<String>,
+    kill_switch: bool,
 ) -> Result<(), Error> {
-    mobile_start(app, config, home_dir, allowed_apps, disallowed_apps)
+    mobile_start(
+        app,
+        config,
+        home_dir,
+        allowed_apps,
+        disallowed_apps,
+        kill_switch,
+    )
 }
 
 pub fn stop<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<(), Error> {
@@ -92,6 +111,7 @@ fn mobile_start<R: Runtime>(
     home_dir: String,
     allowed_apps: Vec<String>,
     disallowed_apps: Vec<String>,
+    kill_switch: bool,
 ) -> Result<(), Error> {
     use tauri::Manager;
     let handle = app.state::<VpnHandle<R>>();
@@ -102,6 +122,7 @@ fn mobile_start<R: Runtime>(
             home: home_dir,
             allowed_apps,
             disallowed_apps,
+            kill_switch,
         },
     )?;
     Ok(())
@@ -127,6 +148,7 @@ fn mobile_status<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<VpnStatus, Err
         } else {
             "ios"
         },
+        kill_switch: status.kill_switch,
         error: status.error,
     })
 }
@@ -138,6 +160,7 @@ fn mobile_start<R: Runtime>(
     _home_dir: String,
     _allowed_apps: Vec<String>,
     _disallowed_apps: Vec<String>,
+    _kill_switch: bool,
 ) -> Result<(), Error> {
     Err(Error::NotMobile)
 }
@@ -152,6 +175,7 @@ fn mobile_status<R: Runtime>(_app: &tauri::AppHandle<R>) -> Result<VpnStatus, Er
     Ok(VpnStatus {
         running: false,
         platform: "desktop",
+        kill_switch: false,
         error: None,
     })
 }

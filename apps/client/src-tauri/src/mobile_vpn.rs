@@ -68,6 +68,7 @@ async fn start_locked(app: &AppHandle) -> Result<()> {
         data_dir.to_string_lossy().into_owned(),
         allowed_apps,
         disallowed_apps,
+        config.general.kill_switch,
     )
     .map_err(|error| Error::Other(error.to_string()))?;
 
@@ -194,6 +195,7 @@ pub fn status_json(app: &AppHandle) -> Result<serde_json::Value> {
         "link": link.as_str(),
         "vpn_supported": true,
         "vpn_running": status.running,
+        "vpn_kill_switch": status.kill_switch,
         "vpn_error": status.error,
     }))
 }
