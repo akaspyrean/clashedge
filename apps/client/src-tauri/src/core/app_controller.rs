@@ -48,47 +48,12 @@ impl AppController {
         crate::core::runtime::apply_tun_locked(app, enable).await
     }
 
-    /// 开启前必须确认 Core Running 且 mixed-port 实际 TCP 可连接（ensure_core_serving），
+    /// 开启前必须确认 Core Running 且 mixed-port 实际 TCP 可连接（ensure_core_serving）。
+    /// 该确认可能触发核心启动/重启，必须在事务锁内完成，不得与配置事务并发。
     pub async fn apply_system_proxy(&self, app: &AppHandle, enable: bool) -> Result<()> {
-        let ensured_port = if enable {
-            crate::core::runtime::ensure_core_serving(app).await?;
-            let state = app.state::<crate::AppState>();
-            let config = state
-                .config_manager
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            config.mixed_port()
-        } else {
-            0
-        };
         let _tx = self.tx.lock().await;
         if enable {
-            let state = app.state::<crate::AppState>();
-            let current_port = state
-                .config_manager
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .mixed_port();
-            if current_port != ensured_port {
-                return Err(Error::Other(
-                    "System proxy target changed while waiting for the transaction lock"
-                        .to_string(),
-                ));
-            }
-            let core = state
-                .core_manager
-                .get()
-                .ok_or_else(|| Error::InvalidState("Core not initialized".to_string()))?;
-            if core.status() != crate::core::manager::CoreStatus::Running
-                || !crate::core::runtime::port_alive(current_port).await
-            {
-                return Err(Error::Other(
-                    "Mihomo is not serving the expected mixed port; refusing to enable system proxy"
-                        .to_string(),
-                ));
-            }
-        }
-        if enable {
+            crate::core::runtime::ensure_core_serving(app).await?;
             Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
         }
         crate::core::runtime::apply_system_proxy_locked(app, enable).await
@@ -107,25 +72,73 @@ impl AppController {
             }
         }
 
+        #[cfg(windows)]
+        crate::security::reconcile_windows_kill_switch(app).await?;
+
         crate::core::runtime::refresh_tray(app).await?;
         Ok(())
     }
 
     pub async fn core_op(&self, app: &AppHandle, op: CoreOp) -> Result<()> {
         let _tx = self.tx.lock().await;
-        {
-            let state = app.state::<crate::AppState>();
-            let core_guard = state.core_manager.get();
-            let Some(core) = core_guard.as_ref() else {
-                return Err(Error::InvalidState("Core not initialized".to_string()));
-            };
-            match op {
-                CoreOp::Start => core.start().await?,
-                CoreOp::Restart => core.restart().await?,
-                CoreOp::Reload => core.reload_config().await?,
+        match op {
+            CoreOp::Start => {
+                crate::core::runtime::core_lifecycle_coordinated(
+                    app,
+                    crate::core::runtime::LifecycleOp::Start,
+                )
+                .await?;
+            }
+            CoreOp::Restart => {
+                crate::core::runtime::core_lifecycle_coordinated(
+                    app,
+                    crate::core::runtime::LifecycleOp::Restart,
+                )
+                .await?;
+            }
+            CoreOp::Reload => {
+                #[cfg(windows)]
+                crate::core::runtime::pre_lifecycle_protection(app).await?;
+                {
+                    let state = app.state::<crate::AppState>();
+                    let core_guard = state.core_manager.get();
+                    let Some(core) = core_guard.as_ref() else {
+                        return Err(Error::InvalidState("Core not initialized".to_string()));
+                    };
+                    core.reload_config().await?;
+                }
+                #[cfg(windows)]
+                crate::core::runtime::post_lifecycle_reconcile(app).await?;
             }
         }
         crate::core::runtime::refresh_tray(app).await
+    }
+
+    pub async fn recover_after_network_change(&self, app: &AppHandle) -> Result<()> {
+        let _tx = self.tx.lock().await;
+        let state = app.state::<crate::AppState>();
+        let core = state
+            .core_manager
+            .get()
+            .ok_or_else(|| Error::InvalidState("Core not initialized".to_string()))?;
+        if !core.is_running() {
+            return Err(Error::InvalidState("Core is not running".to_string()));
+        }
+        #[cfg(windows)]
+        {
+            let config = state
+                .config_manager
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get_config();
+            if config.general.kill_switch && config.tun.enable {
+                crate::security::install_windows_kill_switch(app, None)?;
+            }
+        }
+        core.recover_after_network_change().await?;
+        #[cfg(windows)]
+        crate::security::reconcile_windows_kill_switch(app).await?;
+        Ok(())
     }
 
     pub async fn set_profile_enabled(
@@ -149,10 +162,19 @@ impl AppController {
         #[cfg(mobile)]
         crate::mobile_vpn::restart(app).await?;
         #[cfg(not(mobile))]
-        if let Some(core) = state.core_manager.get() {
-            if core.is_running() {
-                core.restart().await?;
-            } else {
+        {
+            let core_running = state
+                .core_manager
+                .get()
+                .map(|core| core.is_running())
+                .unwrap_or(false);
+            if core_running {
+                crate::core::runtime::core_lifecycle_coordinated(
+                    app,
+                    crate::core::runtime::LifecycleOp::Restart,
+                )
+                .await?;
+            } else if let Some(core) = state.core_manager.get() {
                 core.regen_runtime_config()?;
             }
         }
@@ -379,41 +401,89 @@ impl AppController {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .get_config()
         };
+        #[cfg(windows)]
+        let security_target = (new_config.general.kill_switch, new_config.tun.enable);
+        #[cfg(windows)]
+        let security_prearmed = security_target.0 && security_target.1;
+        #[cfg(windows)]
+        if security_prearmed {
+            crate::security::install_windows_kill_switch(app, None)?;
+        }
 
         // mixed-port 变化或关闭系统代理前，必须先释放旧 ownership 并确认用户基线，
-        let proxy_transition = prepare_proxy_transition(app, &old, &new_config)?;
+        let proxy_transition = match prepare_proxy_transition(app, &old, &new_config) {
+            Ok(transition) => transition,
+            Err(error) => {
+                #[cfg(windows)]
+                if security_prearmed {
+                    if let Err(cleanup_error) =
+                        crate::security::reconcile_windows_kill_switch(app).await
+                    {
+                        error!(
+                            "Failed to restore previous WFP protection after config preparation failed: {}",
+                            cleanup_error
+                        );
+                    }
+                }
+                return Err(error);
+            }
+        };
         if matches!(proxy_transition, ProxyTransition::OwnershipUnavailable) {
             new_config.general.system_proxy = false;
         }
 
-        {
+        let persist_result = {
             let mut guard = state
                 .config_manager
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Err(persist_err) = guard.set_config(new_config) {
-                let reacquire = match &proxy_transition {
-                    ProxyTransition::Released(expected_baseline) => {
-                        let data_dir = crate::util::paths::get_app_data_dir(app)?;
+            guard.set_config(new_config)
+        };
+        if let Err(persist_err) = persist_result {
+            let reacquire = match &proxy_transition {
+                ProxyTransition::Released(expected_baseline) => {
+                    crate::util::paths::get_app_data_dir(app).and_then(|data_dir| {
                         crate::proxy::journal::acquire_system_proxy_if_unchanged(
                             &data_dir,
                             old.general.mixed_port,
                             Some(expected_baseline),
                         )
-                    }
-                    ProxyTransition::None | ProxyTransition::OwnershipUnavailable => Ok(()),
-                };
-                return match reacquire {
-                    Ok(()) => Err(persist_err),
-                    Err(r_err) => Err(Error::Other(format!(
-                        "配置持久化失败（{}），且系统代理恢复也失败（{}）；journal 已保留或重建",
-                        persist_err, r_err
-                    ))),
-                };
+                    })
+                }
+                ProxyTransition::None | ProxyTransition::OwnershipUnavailable => Ok(()),
+            };
+            #[cfg(windows)]
+            if security_prearmed {
+                if let Err(cleanup_error) =
+                    crate::security::reconcile_windows_kill_switch(app).await
+                {
+                    error!(
+                        "Failed to restore previous WFP protection after config persistence failed: {}",
+                        cleanup_error
+                    );
+                }
             }
+            return match reacquire {
+                Ok(()) => Err(persist_err),
+                Err(r_err) => Err(Error::Other(format!(
+                    "配置持久化失败（{}），且系统代理恢复也失败（{}）；journal 已保留或重建",
+                    persist_err, r_err
+                ))),
+            };
         }
 
-        if let Err(e) = reload_running_core(state).await {
+        let apply_result = async {
+            reload_running_core(state).await?;
+            // 新配置关闭保护时不得在此移除 WFP：解除保护必须推迟到全部提交
+            // 步骤成功之后，否则后续失败回滚期间存在无保护窗口。
+            #[cfg(windows)]
+            if security_target.0 && security_target.1 {
+                crate::security::reconcile_windows_kill_switch(app).await?;
+            }
+            Ok::<(), Error>(())
+        }
+        .await;
+        if let Err(e) = apply_result {
             error!("Config change failed to apply ({}); rolling back", e);
 
             if let Err(rb) =
@@ -486,7 +556,12 @@ impl AppController {
             });
         }
 
-        let _ = Ok::<(), crate::util::error::Error>(());
+        #[cfg(windows)]
+        if !(security_target.0 && security_target.1) {
+            // 全部提交步骤成功后才允许解除保护；移除失败向上报错，
+            // 保持 fail-safe（宁可多保护，不可漏保护）。
+            crate::security::reconcile_windows_kill_switch(app).await?;
+        }
 
         crate::core::runtime::sync_doh_endpoints(app);
         Ok(())
@@ -494,9 +569,16 @@ impl AppController {
 }
 
 async fn rollback_config_and_runtime(
+    app: &AppHandle,
     state: &tauri::State<'_, crate::AppState>,
     old: Config,
 ) -> Result<()> {
+    #[cfg(windows)]
+    if old.general.kill_switch && old.tun.enable {
+        // 回滚目标需要保护：先落 restrictive block 再恢复运行时，核心重载
+        // 期间不得出现无保护窗口；TUN 放行由最后的 reconcile 补齐。
+        crate::security::install_windows_kill_switch(app, None)?;
+    }
     {
         let mut guard = state
             .config_manager
@@ -508,6 +590,8 @@ async fn rollback_config_and_runtime(
         tracing::warn!("Rollback runtime restore failed: {}", rb);
         return Err(rb);
     }
+    #[cfg(windows)]
+    crate::security::reconcile_windows_kill_switch(app).await?;
     Ok(())
 }
 
@@ -546,6 +630,8 @@ async fn rollback_config_runtime_and_proxy(
     mut old: Config,
     transition: &ProxyTransition,
 ) -> Result<()> {
+    #[cfg(not(windows))]
+    let _ = app;
     if matches!(transition, ProxyTransition::OwnershipUnavailable) {
         old.general.system_proxy = false;
     }
@@ -554,7 +640,7 @@ async fn rollback_config_runtime_and_proxy(
 
     let mut errors: Vec<String> = Vec::new();
 
-    if let Err(e) = rollback_config_and_runtime(state, old).await {
+    if let Err(e) = rollback_config_and_runtime(app, state, old).await {
         errors.push(format!("配置/运行时回滚失败：{}", e));
     }
 

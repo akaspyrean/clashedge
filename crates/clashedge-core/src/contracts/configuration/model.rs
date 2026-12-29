@@ -292,6 +292,8 @@ pub struct TunConfig {
     pub dns_hijack: Vec<String>,
 }
 
+pub const DEFAULT_WINDOWS_TUN_INTERFACE_NAME: &str = "ClashEdge";
+
 impl Default for TunConfig {
     fn default() -> Self {
         Self {
@@ -304,6 +306,16 @@ impl Default for TunConfig {
             endpoint_independent_nat: default_tun_endpoint_independent_nat(),
             dns_hijack: default_dns_hijack(),
         }
+    }
+}
+
+impl TunConfig {
+    pub fn effective_windows_interface_name(&self) -> &str {
+        self.interface_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(DEFAULT_WINDOWS_TUN_INTERFACE_NAME)
     }
 }
 

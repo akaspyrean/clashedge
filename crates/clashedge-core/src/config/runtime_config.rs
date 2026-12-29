@@ -168,7 +168,17 @@ fn build_runtime_config_inner(
         "external-controller-pipe",
         Value::from(external_controller_pipe.to_string())
     );
-    put!("tun", ser(&app.tun)?);
+    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+    let mut tun_value = ser(&app.tun)?;
+    #[cfg(target_os = "windows")]
+    if let Some(tun_map) = tun_value.as_mapping_mut() {
+        tun_map.remove(Value::String("interface-name".to_string()));
+        tun_map.insert(
+            Value::String("device".to_string()),
+            Value::String(app.tun.effective_windows_interface_name().to_string()),
+        );
+    }
+    put!("tun", tun_value);
     if app.general.sniffer {
         put!("sniffer", sniffer_val().clone());
     }
@@ -547,6 +557,34 @@ mod tests {
         assert!(map.get("rules").is_some());
         assert!(map.get("proxy-groups").is_some());
         assert!(map.get("rule-providers").is_some());
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn maps_configured_tun_interface_name_to_mihomo_device() {
+        let mut app = test_app();
+        app.tun.interface_name = Some("EdgeTunnel".to_string());
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let tun = runtime.get("tun").unwrap();
+
+        assert_eq!(
+            tun.get("device").and_then(Value::as_str),
+            Some("EdgeTunnel")
+        );
+        assert!(tun.get("interface-name").is_none());
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn uses_a_stable_windows_tun_device_when_no_name_is_configured() {
+        let app = test_app();
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let tun = runtime.get("tun").unwrap();
+
+        assert_eq!(
+            tun.get("device").and_then(Value::as_str),
+            Some(crate::contracts::configuration::model::DEFAULT_WINDOWS_TUN_INTERFACE_NAME)
+        );
     }
 
     #[test]

@@ -140,6 +140,29 @@ pub fn run() {
                 state.core_manager.set(core_mgr).ok();
             }
 
+            #[cfg(windows)]
+            {
+                let state = app.state::<AppState>();
+                let config = state
+                    .config_manager
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .get_config();
+                if config.general.kill_switch && config.tun.enable {
+                    match crate::security::install_windows_kill_switch(&app_handle, None) {
+                        Ok(()) => info!(
+                            "Persistent Windows traffic protection armed before core startup"
+                        ),
+                        Err(error) => {
+                            error!(
+                                "Windows traffic protection could not be armed before core startup: {}",
+                                error
+                            );
+                        }
+                    }
+                }
+            }
+
             #[cfg(desktop)]
             {
                 let watchdog_app = app.handle().clone();
@@ -180,37 +203,55 @@ pub fn run() {
                         }
                         if resumed || changed {
                             let state = watchdog_app.state::<AppState>();
-                            if let Some(core) = state.core_manager.get() {
-                                if matches!(core.status(), CoreStatus::Running) {
-                                    info!("Network watchdog detected resume/network change; refreshing fake-IP and auto selection");
-                                    match core.recover_after_network_change().await {
-                                        Ok(()) => recovery_failures = 0,
-                                        Err(error) => {
-                                            recovery_failures += 1;
+                            let core_running = state
+                                .core_manager
+                                .get()
+                                .map(|core| matches!(core.status(), CoreStatus::Running))
+                                .unwrap_or(false);
+                            if core_running {
+                                info!("Network watchdog detected resume/network change; refreshing fake-IP and auto selection");
+                                match state
+                                    .controller
+                                    .recover_after_network_change(&watchdog_app)
+                                    .await
+                                {
+                                    Ok(()) => {
+                                        recovery_failures = 0;
+                                    }
+                                    Err(error) => {
+                                        recovery_failures += 1;
+                                        warn!(
+                                            "Network recovery probe failed ({} consecutive): {}",
+                                            recovery_failures, error
+                                        );
+                                        let cooldown_elapsed = last_restart
+                                            .map(|at| {
+                                                at.elapsed()
+                                                    >= std::time::Duration::from_secs(300)
+                                            })
+                                            .unwrap_or(true);
+                                        if recovery_failures >= 2 && cooldown_elapsed {
+                                            recovery_failures = 0;
+                                            last_restart = Some(std::time::Instant::now());
                                             warn!(
-                                                "Network recovery probe failed ({} consecutive): {}",
-                                                recovery_failures, error
+                                                "Network recovery failed twice; restarting the core once"
                                             );
-                                            let cooldown_elapsed = last_restart
-                                                .map(|at| {
-                                                    at.elapsed()
-                                                        >= std::time::Duration::from_secs(300)
-                                                })
-                                                .unwrap_or(true);
-                                            if recovery_failures >= 2 && cooldown_elapsed {
-                                                recovery_failures = 0;
-                                                last_restart = Some(std::time::Instant::now());
-                                                warn!(
-                                                    "Network recovery failed twice; restarting the core once"
+                                            if let Err(restart_error) = state
+                                                .controller
+                                                .core_op(
+                                                    &watchdog_app,
+                                                    crate::core::app_controller::CoreOp::Restart,
+                                                )
+                                                .await
+                                            {
+                                                error!(
+                                                    "Core restart after network recovery failure failed: {}",
+                                                    restart_error
                                                 );
-                                                if let Err(restart_error) = core.restart().await {
-                                                    error!(
-                                                        "Core restart after network recovery failure failed: {}",
-                                                        restart_error
-                                                    );
-                                                } else {
-                                                    info!("Core restarted after network recovery failure");
-                                                }
+                                            } else {
+                                                info!(
+                                                    "Core restarted after network recovery failure"
+                                                );
                                             }
                                         }
                                     }
@@ -249,23 +290,17 @@ pub fn run() {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     let state = app_handle.state::<AppState>();
-                    let sys_proxy_intent = state
-                        .config_manager
-                        .lock()
-                        .unwrap()
-                        .get_config()
-                        .general
-                        .system_proxy;
 
                     const START_RETRIES: u32 = 5;
                     const START_RETRY_BASE_SECS: u64 = 2;
                     let mut attempt: u32 = 0;
                     let mut started = false;
                     loop {
-                        let ok = match state.core_manager.get() {
-                            Some(core) => core.start().await.is_ok(),
-                            None => false,
-                        };
+                        let ok = state
+                            .controller
+                            .core_op(&app_handle, crate::core::app_controller::CoreOp::Start)
+                            .await
+                            .is_ok();
                         if ok {
                             started = true;
                             break;
@@ -275,7 +310,8 @@ pub fn run() {
                             error!("Failed to start core after {} attempts", attempt);
                             break;
                         }
-                        let backoff = START_RETRY_BASE_SECS * (1u64 << std::cmp::min(attempt, 4));
+                        let backoff =
+                            START_RETRY_BASE_SECS * (1u64 << std::cmp::min(attempt, 4));
                         let delay = std::time::Duration::from_secs(backoff.min(30));
                         info!(
                             "Core start failed (attempt {}/{}); retrying in {:?}",
@@ -284,6 +320,13 @@ pub fn run() {
                         tokio::time::sleep(delay).await;
                     }
 
+                    let sys_proxy_intent = state
+                        .config_manager
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .get_config()
+                        .general
+                        .system_proxy;
                     if started && sys_proxy_intent {
                         if let Err(e) =
                             state.controller.apply_system_proxy(&app_handle, true).await
@@ -573,6 +616,7 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
             Some(cached)
         }
     });
+    let mut core_stopped = pid.is_none();
     if let Some(pid) = pid {
         let expected_path = state
             .core_manager
@@ -588,6 +632,7 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
                 Ok(true) => {
                     info!("Killed mihomo (PID {}) on exit (ownership verified)", pid);
                     crate::core::spawn::clear_session(&data_dir);
+                    core_stopped = true;
                 }
                 Ok(false) => warn!(
                     "mihomo PID {} was not terminated on exit (already gone, access denied or still running)",
@@ -604,6 +649,18 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
             "No mihomo child recorded this session; skipping kill \
              (will not touch unrelated mihomo processes)"
         );
+    }
+
+    #[cfg(windows)]
+    if core_stopped {
+        if let Err(e) = crate::security::remove_windows_kill_switch_if_installed() {
+            error!(
+                "Failed to remove ClashEdge WFP filters during clean exit: {}",
+                e
+            );
+        }
+    } else {
+        warn!("Mihomo may still be running; persistent WFP protection was retained");
     }
 }
 
