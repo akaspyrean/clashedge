@@ -486,8 +486,10 @@ mod tests {
         let global = build_tray_icon(&global_config, &CoreStatus::Running).expect("global icon");
         let changed: Vec<usize> = rule
             .rgba()
-            .chunks_exact(4)
-            .zip(global.rgba().chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(global.rgba().as_chunks::<4>().0)
             .enumerate()
             .filter_map(|(index, (a, b))| (a != b).then_some(index))
             .collect();

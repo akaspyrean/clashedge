@@ -407,7 +407,7 @@ mod tests {
         let mut removed = legacy.clone();
         removed
             .extra
-            .remove(&serde_norway::Value::String("proxies".to_string()));
+            .remove(serde_norway::Value::String("proxies".to_string()));
         *manager.config.write() = removed;
         assert!(manager.validate_update_proxies(&legacy).is_err());
 
