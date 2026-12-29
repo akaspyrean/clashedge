@@ -48,6 +48,8 @@ serde = { version = "1", features = ["derive"] }
 serde_norway.workspace = true
 serde_json = "1"
 tokio.workspace = true
+# SyncIoBridge：把 tokio 管道转同步 Read，供 Mihomo 日志脱敏线程阻塞式读取。
+tokio-util = { version = "0.7", default-features = false, features = ["io-util"] }
 # "log" feature: without it (and with no tracing subscriber installed) every tracing::info!/warn!
 # event is silently dropped and the log plugin never sees it (release logs were 0 bytes).
 tracing = { version = "0.1", features = ["log"] }

@@ -457,8 +457,8 @@ pub fn spawn_mihomo(
     if mrs_full {
         cmd.env("GOMEMLIMIT", CORE_GOMEMLIMIT_MRS);
     }
-    cmd.stdout(std::process::Stdio::from(stdout_file))
-        .stderr(std::process::Stdio::from(stderr_file));
+    cmd.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
     #[cfg(target_os = "windows")]
     {
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
@@ -489,10 +489,53 @@ pub fn spawn_mihomo(
     if let Some(pid) = child.id() {
         record_session(data_dir, pid, mihomo_path);
     }
+    // Mihomo stdout/stderr 落盘前脱敏：防止 ss:// vmess:// 等节点凭据
+    // 与订阅 token 写入本地日志。泵线程独占读取，主进程不再与
+    // 管道争夺，detect_bind_conflict_in 仍按 stdout_offset 定位本次启动区间。
+    // tokio 的管道是 AsyncRead；桥接为同步句柄供脱敏线程阻塞式逐行读取
+    let stdout_pipe = child.stdout.take().map(tokio_util::io::SyncIoBridge::new);
+    let stderr_pipe = child.stderr.take().map(tokio_util::io::SyncIoBridge::new);
+    if let Some(pipe) = stdout_pipe {
+        spawn_log_pump(pipe, stdout_file, "mihomo stdout");
+    }
+    if let Some(pipe) = stderr_pipe {
+        spawn_log_pump(pipe, stderr_file, "mihomo stderr");
+    }
     Ok(Spawned {
         child,
         stdout_offset,
     })
+}
+
+/// 把核心管道逐行读取、脱敏后写入日志文件。写盘失败不中断读取，
+/// 避免核心因 stdout 管道满而阻塞（fail-open drain）。
+fn spawn_log_pump(
+    pipe: impl std::io::Read + Send + 'static,
+    mut file: std::fs::File,
+    label: &'static str,
+) {
+    use std::io::BufRead as _;
+    use std::io::Write as _;
+    let _ = std::thread::Builder::new()
+        .name(format!("mihomo-{label}-scrub"))
+        .spawn(move || {
+            let mut reader = std::io::BufReader::new(pipe);
+            let mut buf = Vec::new();
+            loop {
+                buf.clear();
+                match reader.read_until(b'\n', &mut buf) {
+                    Ok(0) => break, // EOF
+                    Ok(_) => {
+                        let line = String::from_utf8_lossy(buf.as_slice());
+                        let line = line.trim_end_matches(['\n', '\r']);
+                        let scrubbed = crate::core::log_scrub::scrub_line(line);
+                        let _ = writeln!(file, "{scrubbed}");
+                        let _ = file.flush();
+                    }
+                    Err(_) => break, // pipe broken: keep draining until EOF
+                }
+            }
+        });
 }
 
 /// Mihomo processes belong to ClashEdge and cannot outlive it.

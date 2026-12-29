@@ -97,7 +97,7 @@ Get-Content tests/fixtures/subscription/01_basic_ss_vmess.yaml -Raw \
 | S-02 | Android 真机 VPN 生命周期 | 无 Android SDK/设备 | 真机 + 已安装 debug 构建 | 启动/停止/重启 VPN、profile 切换触发 restart、后台切换 kill switch 生效；`adb shell dumpsys` 核对 tunnel 状态 |
 | S-03 | 真实流量 DNS/IPv6 泄漏抓包 | 需真实流量与抓包工具 | 实机 + Wireshark/tcpdump | 代理故障时观察 53/853 明文 DNS 与 IPv6 直连；对照 kill switch 开关两种状态 |
 | S-04 | 断电故障注入（marker durability） | 需强制断电不可在本环境复现 | 实机或 VM 快照回滚 | 在 backup restore 各阶段强制断电，重启后核对 marker/config/profiles/enabled 同属一个快照 |
-| S-05 | Mihomo stdout/stderr 落盘脱敏 | 已接受残留风险 | 后续阶段评估 | 检查日志文件是否含节点凭据/订阅 token；如需修复应在写盘前过 scrub 层 |
+| S-05 | Mihomo stdout/stderr 落盘脱敏 | 已实现（本分支）：`piped()` + 后台脱敏线程逐行过滤后写盘 | 已随 S-01/S-02 实机验证一并确认 | 检查 `logs/mihomo-*.log` 不含节点凭据/订阅 token（规则含 ss/vmess/trojan 等载荷、URL userinfo、token/password 查询参数）；7 项 `log_scrub` 单测已过 |
 
 已接受残留风险：S-05；用户主动导出的备份/配置文件本身包含节点凭据与订阅 token（属预期功能，非泄漏路径）。
 
