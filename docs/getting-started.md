@@ -9,7 +9,7 @@
 ### Windows 便携版
 
 1. 访问 [Releases](../../releases) 页面
-2. 下载最新的 `ClashEdge-portable-win64.zip`
+2. 下载最新的 `ClashEdge-desktop-<version>-win64.zip`
 3. 解压到任意目录 (推荐 `D:\ClashEdge` 或 `E:\Tools\ClashEdge`)
    - ⚠️ **避免**解压到 `C:\Program Files`、`C:\Windows` 等需要管理员权限的目录
    - ⚠️ **避免**路径包含中文或特殊字符 (虽然支持，但部分杀毒软件可能拦截)
@@ -22,7 +22,7 @@
 
 ### Android 预览版
 
-1. 下载 `ClashEdge-android-<version>.apk`
+1. 下载 `ClashEdge-android-<version>-<abi>.apk`
 2. 安装 (需开启"允许安装未知来源应用")
 3. 打开应用，授予 VPN 权限
 4. **注意**：预览版无真实代理能力，仅可体验 UI 与 VPN 流程
@@ -118,7 +118,7 @@
 
 ### 方式 2：手动覆盖更新
 
-1. 下载新版 `ClashEdge-portable-win64.zip`
+1. 下载新版 `ClashEdge-desktop-<version>-win64.zip`
 2. 解压**覆盖**原目录 (Data 文件夹会保留，配置不丢失)
 3. 重新运行 `ClashEdge.exe`
 

@@ -185,7 +185,7 @@ release/portable-out/
 └── Other/…                       # 帮助与许可证
 ```
 
-随后压缩为 `ClashEdge-portable-win64.zip`，并生成 SHA256 与（配置了密钥时）
+随后压缩为 `ClashEdge-desktop-<ver>-win64.zip`，并生成 SHA256 与（配置了密钥时）
 `portable-manifest.json(.minisig)`。根 `ClashEdge.exe` 应远小于 5 MB，内层应用则由
 `package-portable` 检查大小阈值，防止把启动器误当应用打包。
 

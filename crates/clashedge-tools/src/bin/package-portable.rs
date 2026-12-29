@@ -4,7 +4,6 @@ use regex::Regex;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const ZIP_NAME: &str = "ClashEdge-portable-win64.zip";
 const MIN_RELEASE_EXE_BYTES: u64 = 5 * 1024 * 1024;
 
 fn main() -> Result<()> {
@@ -32,10 +31,13 @@ fn main() -> Result<()> {
         .get("out")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("release/portable-out"));
-    let zip_path = args
-        .get("zip")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("release").join(ZIP_NAME));
+    let zip_path = if let Some(zip) = args.get("zip") {
+        PathBuf::from(zip)
+    } else {
+        let version = args.required("version")?;
+        root.join("release")
+            .join(clashedge_tools::portable_zip_name(version)?)
+    };
 
     package(
         &root,

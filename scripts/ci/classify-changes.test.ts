@@ -149,6 +149,29 @@ test("packaging and scripts are split per platform, never one bucket", () => {
   assert.deepEqual(scriptIos, ["ios"]);
 });
 
+test("release asset naming changes trigger the release contract checks", () => {
+  for (const path of ["packaging/release-assets.json", "scripts/release/asset-name.ts"]) {
+    const result = classifyPaths([path]);
+    assert.equal(result.full, false, path);
+    assert.equal(result.stats.unknown, 0, path);
+    assert.equal(result.impact.rust, true, path);
+    assert.equal(result.impact.release_contract, true, path);
+    assert.equal(result.impact.packaging, true, path);
+    assert.equal(result.impact.ui, false, path);
+  }
+});
+
+test("release asset gate changes trigger the release contract checks", () => {
+  for (const path of ["scripts/ci/check-release-assets.ts", "scripts/ci/release-assets.test.ts"]) {
+    const result = classifyPaths([path]);
+    assert.equal(result.full, true, path);
+    assert.equal(result.stats.unknown, 0, path);
+    assert.ok(result.scopes.includes("release-assets"), path);
+    assert.equal(result.impact.ci, true, path);
+    assert.equal(result.impact.release_contract, true, path);
+  }
+});
+
 test("legacy flags reproduce the previous dorny/paths-filter semantics", () => {
   const table: Array<[string, LegacyFlags]> = [
     ["README.md", NO_LEGACY],
