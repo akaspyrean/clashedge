@@ -118,6 +118,13 @@ impl ConfigManager {
     pub fn prepare_update(&self, value: serde_json::Value) -> Result<Config> {
         let mut config: Config = serde_json::from_value(value)?;
         crate::config::model::validate_external_controller(&config.proxy.external_controller)?;
+        // extra.proxies 会在无激活 profile 时成为生效节点，必须与订阅同标准
+        // 校验；update_config_fields / import / backup 都经此入口。
+        if let Some(proxies) = config.extra.get("proxies").and_then(|v| v.as_sequence()) {
+            clashedge_core::validate::validate_proxies_nodes(proxies).map_err(|error| {
+                Error::InvalidArgument(format!("extra.proxies 未通过节点校验：{}", error))
+            })?;
+        }
         if config.proxy.secret == crate::config::model::SECRET_REDACTED
             || config.proxy.secret.is_empty()
         {
@@ -130,6 +137,11 @@ impl ConfigManager {
         let config: Config = serde_norway::from_str(&yaml)
             .map_err(|e| Error::ConfigParse(format!("Invalid config YAML: {}", e)))?;
         crate::config::model::validate_external_controller(&config.proxy.external_controller)?;
+        if let Some(proxies) = config.extra.get("proxies").and_then(|v| v.as_sequence()) {
+            clashedge_core::validate::validate_proxies_nodes(proxies).map_err(|error| {
+                Error::InvalidArgument(format!("extra.proxies 未通过节点校验：{}", error))
+            })?;
+        }
         // SSRF 防护：rule-providers 中的 URL 必须通过同源/私网/IP 校验（复用订阅下载守卫）
         for (name, provider) in &config.rule_providers {
             if let Some(url) = provider.get("url").and_then(|v| v.as_str()) {
@@ -275,6 +287,35 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+    /// extra.proxies 会在无激活 profile 时成为生效节点，任何更新入口注入
+    /// 内网/本机 server 节点都必须被拒。
+    #[test]
+    fn prepare_update_rejects_unsafe_extra_proxies() {
+        let manager = ConfigManager::default();
+        let mut value = serde_json::to_value(Config::default()).unwrap();
+        let obj = value.as_object_mut().unwrap();
+        obj.insert(
+            "proxies".to_string(),
+            serde_json::json!([
+                { "name": "n", "type": "ss", "server": "127.0.0.1", "port": 8388,
+                  "cipher": "aes-128-gcm", "password": "x" }
+            ]),
+        );
+        let error = manager.prepare_update(value).unwrap_err();
+        assert!(error.to_string().contains("extra.proxies"), "got: {error}");
+
+        let mut value = serde_json::to_value(Config::default()).unwrap();
+        let obj = value.as_object_mut().unwrap();
+        obj.insert(
+            "proxies".to_string(),
+            serde_json::json!([
+                { "name": "n", "type": "ss", "server": "1.1.1.1", "port": 8388,
+                  "cipher": "aes-128-gcm", "password": "x" }
+            ]),
+        );
+        manager.prepare_update(value).unwrap();
+    }
 
     /// geodata-mode / profile 必须原样落盘（真实激活依赖 profile 持久化），
     #[test]

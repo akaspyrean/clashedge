@@ -57,6 +57,22 @@ fn build_backup(
     })
 }
 
+fn validate_backup_profiles(backup: &clashedge_core::backup::Backup) -> Result<()> {
+    // 备份是唯一绕过订阅落盘校验的 profile 入口；恢复前必须按订阅标准校验，
+    // 否则恶意备份可植入内网/本机 server 节点直达运行时配置。
+    for profile in &backup.profiles {
+        clashedge_core::validate::validate_subscription_content(&profile.content).map_err(
+            |error| {
+                Error::InvalidArgument(format!(
+                    "备份中的 profile '{}' 未通过订阅校验：{}",
+                    profile.name, error
+                ))
+            },
+        )?;
+    }
+    Ok(())
+}
+
 fn stage_profiles(data_dir: &Path, profiles: &[BackupProfile]) -> Result<PathBuf> {
     let staging = data_dir.join(format!("profiles.restore-{}", std::process::id()));
     if staging.exists() {
@@ -173,6 +189,7 @@ pub async fn import_backup(
 ) -> Result<()> {
     let backup = clashedge_core::backup::decode(&json)
         .map_err(|error| Error::InvalidArgument(error.to_string()))?;
+    validate_backup_profiles(&backup)?;
     let data_dir = crate::util::paths::get_app_data_dir(&app)?;
     let profiles_dir = crate::util::paths::get_profiles_dir(&app)?;
     let old_enabled = crate::config::profile_state::enabled_profiles(
@@ -318,6 +335,48 @@ mod tests {
             vec!["Old".to_string()]
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn backup_profiles_with_unsafe_nodes_are_rejected() {
+        let mut backup = Backup {
+            format: FORMAT.to_string(),
+            version: VERSION,
+            created_at: 0,
+            config: None,
+            active: None,
+            enabled: vec![],
+            profiles: vec![BackupProfile {
+                name: "A".to_string(),
+                content:
+                    "proxies: [{name: n, type: ss, server: 127.0.0.1, port: 8388, cipher: aes-256-gcm, password: x}]"
+                        .to_string(),
+            }],
+        };
+        let error = validate_backup_profiles(&backup).unwrap_err();
+        assert!(error.to_string().contains('A'), "got: {error}");
+
+        backup.profiles[0].content =
+            "proxies: [{name: n, type: ss, server: 1.2.3.4, port: 8388, cipher: aes-256-gcm, password: x}]"
+                .to_string();
+        validate_backup_profiles(&backup).unwrap();
+    }
+
+    #[test]
+    fn backup_profiles_allow_empty_proxies() {
+        let backup = Backup {
+            format: FORMAT.to_string(),
+            version: VERSION,
+            created_at: 0,
+            config: None,
+            active: None,
+            enabled: vec![],
+            profiles: vec![BackupProfile {
+                name: "A".to_string(),
+                content: "proxies: []\n".to_string(),
+            }],
+        };
+        validate_backup_profiles(&backup).unwrap();
     }
 
     #[test]

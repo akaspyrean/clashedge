@@ -204,26 +204,34 @@ pub fn validate_subscription_content(text: &str) -> Result<(), ValidationError> 
                 limit: MAX_NODE_COUNT,
             });
         }
-        for (i, node) in proxies.iter().enumerate() {
-            if let Some(name) = node.get("name").and_then(|n| n.as_str()) {
-                if name.len() > MAX_NODE_NAME_LENGTH {
-                    return Err(ValidationError::NodeNameTooLong {
-                        index: i + 1,
-                        actual: name.len(),
-                        limit: MAX_NODE_NAME_LENGTH,
-                    });
-                }
+        validate_proxies_nodes(proxies)?;
+    }
+    Ok(())
+}
+
+// 逐节点校验：name 长度、协议必填字段、server 不得指向本机/内网/保留段、字段值长度。
+// 订阅 YAML 与配置 extra.proxies（JSON Value 路径）共用；
+// 任何能让节点进入运行时配置的入口都必须过这里。
+pub fn validate_proxies_nodes(proxies: &[Value]) -> Result<(), ValidationError> {
+    for (i, node) in proxies.iter().enumerate() {
+        if let Some(name) = node.get("name").and_then(|n| n.as_str()) {
+            if name.len() > MAX_NODE_NAME_LENGTH {
+                return Err(ValidationError::NodeNameTooLong {
+                    index: i + 1,
+                    actual: name.len(),
+                    limit: MAX_NODE_NAME_LENGTH,
+                });
             }
-            validate_node_protocol(node, i + 1)?;
-            if let Some(map) = node.as_mapping() {
-                for (_, v) in map {
-                    if let Some(s) = v.as_str() {
-                        if s.len() > MAX_FIELD_VALUE_LENGTH {
-                            return Err(ValidationError::FieldValueTooLong {
-                                index: i + 1,
-                                limit: MAX_FIELD_VALUE_LENGTH,
-                            });
-                        }
+        }
+        validate_node_protocol(node, i + 1)?;
+        if let Some(map) = node.as_mapping() {
+            for (_, v) in map {
+                if let Some(s) = v.as_str() {
+                    if s.len() > MAX_FIELD_VALUE_LENGTH {
+                        return Err(ValidationError::FieldValueTooLong {
+                            index: i + 1,
+                            limit: MAX_FIELD_VALUE_LENGTH,
+                        });
                     }
                 }
             }
@@ -699,6 +707,25 @@ proxies:
         assert!(validate_node_server("node.local").is_err());
         assert!(validate_node_server("1.1.1.1").is_ok());
         assert!(validate_node_server("example.com").is_ok()); // 非字面 IP，放行（DNS 由异步守卫判定）
+    }
+
+    #[test]
+    fn validate_proxies_nodes_rejects_unsafe_server() {
+        let node = |server: &str| {
+            serde_norway::from_str::<serde_norway::Value>(&format!(
+                "{{name: n, type: ss, server: {server}, port: 8388, cipher: aes-128-gcm, password: x}}"
+            ))
+            .unwrap()
+        };
+        for server in ["127.0.0.1", "169.254.169.254", "192.168.1.1"] {
+            let proxies = vec![node(server)];
+            assert!(
+                validate_proxies_nodes(&proxies).is_err(),
+                "server {server} must be rejected"
+            );
+        }
+        let proxies = vec![node("1.1.1.1")];
+        validate_proxies_nodes(&proxies).unwrap();
     }
 
     /// 统一后的 SSRF 白名单必须覆盖旧 shell 实现能拒绝、而旧 core 实现漏掉的地址。
