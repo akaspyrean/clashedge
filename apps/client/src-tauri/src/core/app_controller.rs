@@ -86,6 +86,7 @@ impl AppController {
                 crate::core::runtime::core_lifecycle_coordinated(
                     app,
                     crate::core::runtime::LifecycleOp::Start,
+                    crate::core::runtime::CoordinationScope::Standalone,
                 )
                 .await?;
             }
@@ -93,6 +94,7 @@ impl AppController {
                 crate::core::runtime::core_lifecycle_coordinated(
                     app,
                     crate::core::runtime::LifecycleOp::Restart,
+                    crate::core::runtime::CoordinationScope::Standalone,
                 )
                 .await?;
             }
@@ -108,7 +110,11 @@ impl AppController {
                     core.reload_config().await?;
                 }
                 #[cfg(windows)]
-                crate::core::runtime::post_lifecycle_reconcile(app).await?;
+                crate::core::runtime::post_lifecycle_reconcile(
+                    app,
+                    crate::core::runtime::CoordinationScope::Standalone,
+                )
+                .await?;
             }
         }
         crate::core::runtime::refresh_tray(app).await
@@ -172,6 +178,7 @@ impl AppController {
                 crate::core::runtime::core_lifecycle_coordinated(
                     app,
                     crate::core::runtime::LifecycleOp::Restart,
+                    crate::core::runtime::CoordinationScope::Standalone,
                 )
                 .await?;
             } else if let Some(core) = state.core_manager.get() {
@@ -573,6 +580,8 @@ async fn rollback_config_and_runtime(
     state: &tauri::State<'_, crate::AppState>,
     old: Config,
 ) -> Result<()> {
+    #[cfg(not(windows))]
+    let _ = app;
     #[cfg(windows)]
     if old.general.kill_switch && old.tun.enable {
         // 回滚目标需要保护：先落 restrictive block 再恢复运行时，核心重载
@@ -630,8 +639,6 @@ async fn rollback_config_runtime_and_proxy(
     mut old: Config,
     transition: &ProxyTransition,
 ) -> Result<()> {
-    #[cfg(not(windows))]
-    let _ = app;
     if matches!(transition, ProxyTransition::OwnershipUnavailable) {
         old.general.system_proxy = false;
     }

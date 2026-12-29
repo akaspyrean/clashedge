@@ -10,31 +10,43 @@ use crate::util::error::{Error, Result};
 #[cfg(windows)]
 mod windows_wfp;
 
-pub fn kill_switch_backend_status() -> KillSwitchBackendStatus {
+pub fn kill_switch_backend_status(tun_active: bool) -> KillSwitchBackendStatus {
     #[cfg(windows)]
-    match windows_wfp::is_installed() {
-        Ok(true) => {
-            return KillSwitchBackendStatus {
-                enforced: true,
-                mechanism: "windows-wfp-persistent".to_string(),
-                reason: None,
-            };
-        }
-        Ok(false) => {
-            return KillSwitchBackendStatus::not_installed(
-                "Persistent Windows protection is not installed; administrator permission may be required",
-            );
-        }
-        Err(error) => {
-            return KillSwitchBackendStatus::not_installed(format!(
-                "Persistent Windows protection status could not be verified: {error}"
-            ));
+    {
+        // Windows WFP 是持久规则，其生效与否与 TUN 当前是否运行无关。
+        let _ = tun_active;
+        match windows_wfp::is_installed() {
+            Ok(true) => {
+                return KillSwitchBackendStatus {
+                    enforced: true,
+                    mechanism: "windows-wfp-persistent".to_string(),
+                    reason: None,
+                };
+            }
+            Ok(false) => {
+                return KillSwitchBackendStatus::not_installed(
+                    "Persistent Windows protection is not installed; administrator permission may be required",
+                );
+            }
+            Err(error) => {
+                return KillSwitchBackendStatus::not_installed(format!(
+                    "Persistent Windows protection status could not be verified: {error}"
+                ));
+            }
         }
     }
     #[cfg(not(windows))]
-    KillSwitchBackendStatus::not_installed(
-        "Kill switch enforcement is not available on this platform",
-    )
+    if tun_active {
+        KillSwitchBackendStatus {
+            enforced: true,
+            mechanism: "mobile-vpnservice".to_string(),
+            reason: None,
+        }
+    } else {
+        KillSwitchBackendStatus::not_installed(
+            "VPN tunnel is not running; kill switch cannot protect traffic without it",
+        )
+    }
 }
 
 #[cfg(windows)]
@@ -111,6 +123,24 @@ pub async fn reconcile_windows_kill_switch(app: &AppHandle) -> Result<()> {
     install_windows_kill_switch(app, tun_luid)
 }
 
+/// 只收紧不解除：配置要求保护时按 reconcile 安装 restrictive block，
+/// 否则不动现有 WFP。供配置事务内的嵌套生命周期协调使用，解除保护
+/// 只允许最终提交步骤执行，避免回滚期间出现无保护窗口。
+#[cfg(windows)]
+pub async fn tighten_windows_kill_switch(app: &AppHandle) -> Result<()> {
+    let state = app.state::<crate::AppState>();
+    let config = state
+        .config_manager
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get_config();
+    if config.general.kill_switch && config.tun.enable {
+        reconcile_windows_kill_switch(app).await
+    } else {
+        Ok(())
+    }
+}
+
 pub async fn tun_active(app: &AppHandle) -> bool {
     #[cfg(mobile)]
     {
@@ -135,7 +165,7 @@ pub fn status_for(config: &Config, tun_active: bool) -> SecurityStatus {
     build_security_status(
         config,
         SecurityRuntimeFacts {
-            kill_switch: kill_switch_backend_status(),
+            kill_switch: kill_switch_backend_status(tun_active),
             tun_active,
         },
     )

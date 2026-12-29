@@ -80,7 +80,8 @@ pub(crate) async fn ensure_core_serving(app: &AppHandle) -> Result<()> {
     };
 
     if let Some(op) = action {
-        core_lifecycle_coordinated(app, op).await?;
+        // 配置事务内的嵌套生命周期协调：只能收紧保护，不得解除。
+        core_lifecycle_coordinated(app, op, CoordinationScope::NestedInCommit).await?;
     }
 
     // 终局校验：端口必须真实可连接，否则视为失败
@@ -99,32 +100,43 @@ pub(crate) enum LifecycleOp {
     Restart,
 }
 
+/// 协调范围：独立生命周期操作（post 可按配置解除保护）与配置事务内的
+/// 嵌套操作（只能收紧，解除保护只允许最终提交步骤执行）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CoordinationScope {
+    Standalone,
+    NestedInCommit,
+}
+
+/// 生命周期变更前只允许收紧保护，绝不清除：清除必须延迟到最终步骤，
+/// 否则配置事务失败回滚期间存在无保护窗口。
 #[cfg(windows)]
 pub(crate) async fn pre_lifecycle_protection(app: &AppHandle) -> Result<()> {
-    let state = app.state::<crate::AppState>();
-    let config = state
-        .config_manager
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get_config();
-    if config.general.kill_switch && config.tun.enable {
-        crate::security::install_windows_kill_switch(app, None)
-    } else {
-        crate::security::reconcile_windows_kill_switch(app).await
-    }
+    crate::security::tighten_windows_kill_switch(app).await
 }
 
 #[cfg(windows)]
-pub(crate) async fn post_lifecycle_reconcile(app: &AppHandle) -> Result<()> {
-    if let Err(error) = crate::security::reconcile_windows_kill_switch(app).await {
-        let state = app.state::<crate::AppState>();
-        if let Some(core) = state.core_manager.get() {
-            if core.is_running() {
-                if let Err(stop_error) = core.stop().await {
-                    error!(
-                        "Core stop after Windows traffic protection reconciliation failed: {}",
-                        stop_error
-                    );
+pub(crate) async fn post_lifecycle_reconcile(
+    app: &AppHandle,
+    scope: CoordinationScope,
+) -> Result<()> {
+    let reconciled = match scope {
+        CoordinationScope::Standalone => crate::security::reconcile_windows_kill_switch(app).await,
+        CoordinationScope::NestedInCommit => {
+            crate::security::tighten_windows_kill_switch(app).await
+        }
+    };
+    if let Err(error) = reconciled {
+        if scope == CoordinationScope::Standalone {
+            let state = app.state::<crate::AppState>();
+            if let Some(core) = state.core_manager.get() {
+                if core.is_running() {
+                    if let Err(stop_error) = core.stop().await {
+                        error!(
+                            "Core stop after Windows traffic protection reconciliation failed: {}",
+                            stop_error
+                        );
+                    }
                 }
             }
         }
@@ -134,8 +146,13 @@ pub(crate) async fn post_lifecycle_reconcile(app: &AppHandle) -> Result<()> {
 }
 
 /// 调用方必须已持有 AppController 事务锁：启动/重启会更换 TUN 接口，
-/// Windows 上先落 restrictive block、成功后 reconcile；协调失败停核心保持阻断。
-pub(crate) async fn core_lifecycle_coordinated(app: &AppHandle, op: LifecycleOp) -> Result<()> {
+/// Windows 上先落 restrictive block、成功后按 scope reconcile；独立
+/// 协调失败则停核心保持阻断。
+pub(crate) async fn core_lifecycle_coordinated(
+    app: &AppHandle,
+    op: LifecycleOp,
+    scope: CoordinationScope,
+) -> Result<()> {
     #[cfg(windows)]
     pre_lifecycle_protection(app).await?;
     let state = app.state::<crate::AppState>();
@@ -150,7 +167,7 @@ pub(crate) async fn core_lifecycle_coordinated(app: &AppHandle, op: LifecycleOp)
         }
     }
     #[cfg(windows)]
-    post_lifecycle_reconcile(app).await?;
+    post_lifecycle_reconcile(app, scope).await?;
     Ok(())
 }
 pub(crate) async fn mark_system_proxy_failed(app: &AppHandle, reason: &str) {
@@ -307,6 +324,11 @@ pub(crate) async fn apply_tun_locked(app: &AppHandle, enable: bool) -> Result<()
     if let Err(e) = applied {
         #[cfg(windows)]
         {
+            // 回滚目标（old）仍要求保护时，先收紧为 restrictive block 再恢复
+            // 运行时：live patch/重启可能更换 TUN 接口，旧 permit 不可依赖。
+            if old && kill_switch {
+                crate::security::install_windows_kill_switch(app, None)?;
+            }
             let rollback_succeeded = rollback_tun(app, old).await;
             if rollback_succeeded {
                 if let Err(reconcile_error) =
@@ -545,6 +567,7 @@ pub(crate) async fn activate_profile_locked(app: &AppHandle, name: &str) -> Resu
                 crate::core::runtime::core_lifecycle_coordinated(
                     app,
                     crate::core::runtime::LifecycleOp::Restart,
+                    crate::core::runtime::CoordinationScope::Standalone,
                 )
                 .await
             }
@@ -553,6 +576,7 @@ pub(crate) async fn activate_profile_locked(app: &AppHandle, name: &str) -> Resu
             crate::core::runtime::core_lifecycle_coordinated(
                 app,
                 crate::core::runtime::LifecycleOp::Restart,
+                crate::core::runtime::CoordinationScope::Standalone,
             )
             .await
         }

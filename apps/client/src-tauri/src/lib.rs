@@ -616,6 +616,7 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
             Some(cached)
         }
     });
+    #[cfg(windows)]
     let mut core_stopped = pid.is_none();
     if let Some(pid) = pid {
         let expected_path = state
@@ -632,7 +633,10 @@ fn cleanup_on_exit(app_handle: &tauri::AppHandle) {
                 Ok(true) => {
                     info!("Killed mihomo (PID {}) on exit (ownership verified)", pid);
                     crate::core::spawn::clear_session(&data_dir);
-                    core_stopped = true;
+                    #[cfg(windows)]
+                    {
+                        core_stopped = true;
+                    }
                 }
                 Ok(false) => warn!(
                     "mihomo PID {} was not terminated on exit (already gone, access denied or still running)",
