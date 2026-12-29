@@ -127,6 +127,45 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
     };
     let mut report = analyze(&latest);
 
+    if let Some((current, candidates)) = manual_failover_candidates(&latest) {
+        if let Some(core) = state.core_manager.get() {
+            let network = crate::util::route_watch::network_fingerprint_fast()
+                .map(|fingerprint| crate::core::node_health::network_key(&fingerprint));
+            let selected = network
+                .as_deref()
+                .and_then(|network| {
+                    core.best_node_for_network(network, &candidates, Some(&current))
+                })
+                .or_else(|| candidates.first().cloned());
+            if let Some(node) = selected {
+                match core
+                    .select_proxy_group_if_current(
+                        crate::config::model::product_data::GROUP_MANUAL.to_string(),
+                        &current,
+                        node.clone(),
+                    )
+                    .await
+                {
+                    Ok(true) => {
+                        info!(
+                            "Manual selection '{}' failed; switched to healthy node '{}'",
+                            current, node
+                        );
+                        if let Ok(fresh) = core.get_proxies_raw().await {
+                            latest = fresh;
+                            report = analyze(&latest);
+                        }
+                    }
+                    Ok(false) => debug!(
+                        "Manual selection changed or fallback '{}' is no longer healthy; skipping failover",
+                        node
+                    ),
+                    Err(error) => debug!("Manual selection failover failed: {}", error),
+                }
+            }
+        }
+    }
+
     if report.should_recover() {
         if let Some(core) = state.core_manager.get() {
             if matches!(core.status(), crate::core::manager::CoreStatus::Running) {
@@ -192,6 +231,24 @@ async fn patrol_once(app: &tauri::AppHandle) -> Result<PatrolOutcome> {
         info!("Auto recovery outcome: {}", outcome);
     }
     Ok(PatrolOutcome::Ok)
+}
+
+fn manual_failover_candidates(proxies: &Json) -> Option<(String, Vec<String>)> {
+    let map = proxies.get("proxies")?.as_object()?;
+    let selected = resolve_effective_now(map, crate::config::model::product_data::GROUP_MANUAL)?;
+    if last_delay(map.get(selected)?) != Some(0) {
+        return None;
+    }
+    let group = map.get(crate::config::model::product_data::GROUP_MANUAL)?;
+    let all = group.get("all")?.as_array()?;
+    let healthy = healthy_node_names(proxies);
+    let candidates = all
+        .iter()
+        .filter_map(Json::as_str)
+        .filter(|name| *name != selected && healthy.iter().any(|node| node == name))
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    (!candidates.is_empty()).then(|| (selected.to_string(), candidates))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -377,7 +434,11 @@ mod tests {
         );
         proxies.insert(
             "人工优选".to_string(),
-            serde_json::json!({ "type": "Selector", "now": second, "all": [] }),
+            serde_json::json!({
+                "type": "Selector",
+                "now": second,
+                "all": node_delays.iter().map(|(name, _)| name).collect::<Vec<_>>(),
+            }),
         );
         proxies.insert(
             "扶梯出行".to_string(),
@@ -388,6 +449,37 @@ mod tests {
             serde_json::json!({ "type": "Selector", "now": "自动优选", "all": [] }),
         );
         serde_json::json!({ "proxies": proxies })
+    }
+
+    #[test]
+    fn failed_manual_selection_returns_only_known_healthy_alternatives() {
+        let mut proxies = fixture(&[("A", 0), ("B", 120), ("C", 180)]);
+        proxies["proxies"]["人工优选"]["now"] = Json::String("A".to_string());
+
+        assert_eq!(
+            manual_failover_candidates(&proxies),
+            Some(("A".to_string(), vec!["B".to_string(), "C".to_string()]))
+        );
+    }
+
+    #[test]
+    fn healthy_or_untested_manual_selection_is_preserved() {
+        let mut healthy = fixture(&[("A", 0), ("B", 120), ("C", 180)]);
+        healthy["proxies"]["人工优选"]["now"] = Json::String("B".to_string());
+        assert_eq!(manual_failover_candidates(&healthy), None);
+
+        let mut untested = fixture(&[("A", 0), ("B", 120), ("C", 180)]);
+        untested["proxies"]["A"]["history"] = Json::Array(Vec::new());
+        untested["proxies"]["人工优选"]["now"] = Json::String("A".to_string());
+        assert_eq!(manual_failover_candidates(&untested), None);
+    }
+
+    #[test]
+    fn failed_manual_selection_without_healthy_alternative_is_not_changed() {
+        let mut proxies = fixture(&[("A", 0), ("B", 0)]);
+        proxies["proxies"]["人工优选"]["now"] = Json::String("A".to_string());
+
+        assert_eq!(manual_failover_candidates(&proxies), None);
     }
 
     #[test]

@@ -363,7 +363,31 @@ impl ControllerClient {
     }
 
     pub(crate) async fn select_proxy_group(&self, group: String, mut proxy: String) -> Result<()> {
+        self.select_proxy_group_with_match(group, &mut proxy, true, None)
+            .await
+    }
+
+    pub(crate) async fn select_proxy_group_exact(
+        &self,
+        group: String,
+        expected_current: &str,
+        proxy: String,
+    ) -> Result<()> {
+        let mut proxy = proxy;
+        self.select_proxy_group_with_match(group, &mut proxy, false, Some(expected_current))
+            .await
+    }
+
+    async fn select_proxy_group_with_match(
+        &self,
+        group: String,
+        proxy: &mut String,
+        allow_fuzzy_match: bool,
+        expected_current: Option<&str>,
+    ) -> Result<()> {
         let mut previous_proxy: Option<String> = None;
+        let mut candidate_verified = false;
+        let mut current_verified = expected_current.is_none();
         if let Ok(group_url) = self.api_url(&["proxies", &group], None) {
             if let Ok(response) = self
                 .api_client
@@ -372,26 +396,48 @@ impl ControllerClient {
                 .send()
                 .await
             {
-                if let Ok(value) = response.json::<serde_json::Value>().await {
-                    previous_proxy = value
-                        .get("now")
-                        .and_then(|value| value.as_str())
-                        .filter(|value| !value.is_empty())
-                        .map(str::to_string);
-                    if let Some(nodes) = value.get("all").and_then(|v| v.as_array()) {
-                        let names: Vec<&str> = nodes.iter().filter_map(|v| v.as_str()).collect();
-                        if !names.iter().any(|name| *name == proxy) {
-                            if let Some(replacement) = fuzzy_proxy_match(&proxy, &names) {
-                                info!(
-                                    "Resolved stale proxy selection '{}' -> '{}'",
-                                    proxy, replacement
-                                );
-                                proxy = replacement.to_string();
+                if response.status().is_success() {
+                    if let Ok(value) = response.json::<serde_json::Value>().await {
+                        previous_proxy = value
+                            .get("now")
+                            .and_then(|value| value.as_str())
+                            .filter(|value| !value.is_empty())
+                            .map(str::to_string);
+                        current_verified = expected_current
+                            .is_none_or(|expected| previous_proxy.as_deref() == Some(expected));
+                        if !current_verified {
+                            return Err(Error::Other(
+                                "Current proxy selection changed before failover".to_string(),
+                            ));
+                        }
+                        if let Some(nodes) = value.get("all").and_then(|v| v.as_array()) {
+                            let names: Vec<&str> =
+                                nodes.iter().filter_map(|v| v.as_str()).collect();
+                            candidate_verified = names.contains(&proxy.as_str());
+                            if !candidate_verified {
+                                if !allow_fuzzy_match {
+                                    return Err(Error::Other(
+                                        "Selected proxy is no longer a member of the group"
+                                            .to_string(),
+                                    ));
+                                }
+                                if let Some(replacement) = fuzzy_proxy_match(proxy, &names) {
+                                    info!(
+                                        "Resolved stale proxy selection '{}' -> '{}'",
+                                        proxy, replacement
+                                    );
+                                    *proxy = replacement.to_string();
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+        if !allow_fuzzy_match && (!candidate_verified || !current_verified) {
+            return Err(Error::Other(
+                "Unable to verify selected proxy group membership".to_string(),
+            ));
         }
         let url = self.api_url(&["proxies", &group], None)?;
         let resp = self
@@ -406,7 +452,7 @@ impl ControllerClient {
             info!("Selected {} -> {}", group, proxy);
             let mut targets = vec![group.as_str()];
             if let Some(previous) = previous_proxy.as_deref() {
-                if previous != proxy {
+                if previous != proxy.as_str() {
                     targets.push(previous);
                 }
             }
