@@ -17,6 +17,12 @@ pub struct ProxySubgroupInfo {
     pub is_selected: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TakeoverStatus {
+    pub system_proxy_active: Option<bool>,
+    pub tun_active: Option<bool>,
+}
+
 /// 「不透明 ID → (组名, 节点名)」映射。调用方必须在 `set_menu` 成功后再
 pub fn build_tray_menu(
     app: &AppHandle,
@@ -429,8 +435,7 @@ pub fn update_tray_menu(
     app: &AppHandle,
     tray: &tauri::tray::TrayIcon,
     core_status: &CoreStatus,
-    system_proxy_active: Option<bool>,
-    tun_active: Option<bool>,
+    takeover: TakeoverStatus,
     proxies: &[ProxyGroupInfo],
     config: &Config,
     i18n: &I18n,
@@ -442,8 +447,8 @@ pub fn update_tray_menu(
     tray.set_icon(Some(build_tray_icon(
         config,
         core_status,
-        system_proxy_active,
-        tun_active,
+        takeover.system_proxy_active,
+        takeover.tun_active,
     )?))
     .map_err(crate::util::error::Error::from)?;
     let tooltip = tray_tooltip(config);

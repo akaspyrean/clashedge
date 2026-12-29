@@ -513,8 +513,10 @@ pub(crate) async fn refresh_tray(app: &AppHandle) -> Result<()> {
             &handle,
             tray,
             &core_status,
-            system_proxy_active,
-            tun_active,
+            crate::tray::builder::TakeoverStatus {
+                system_proxy_active,
+                tun_active,
+            },
             &proxies,
             &config,
             &i18n,
