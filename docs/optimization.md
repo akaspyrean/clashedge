@@ -87,6 +87,20 @@ Get-Content tests/fixtures/subscription/01_basic_ss_vmess.yaml -Raw \
 | T-09 | 五平台构建矩阵 | Windows/macOS/Linux/Android/iOS 编译与模拟器结果 | 部分（CI 平台作业） |
 | T-10 | DNS/IPv6/TUN 泄漏测试 | 代理故障时不直连、正常直连规则不受影响 | 静态审计完成；抓包验证待真机 |
 
+## 隐私与安全加固台账（feat/privacy-security-hardening）
+
+阶段 1–7 及三轮复审修复已提交至 `58511c3`（基线含 `309e843`、`c0143af`）。全量验收：check/clippy 双包、core 123 tests、client 323 tests/1 ignored、前端 32 files/199 tests、CI 44 tests、typecheck、diff-check 全绿。终轮独立复审子 Agent 两次因模型用量限制未运行，五项收敛修复由源码级逐项核实替代（durable rename 语义、geodata 锁顺序、Android stop token 单次失效、退出单临界区、supervisor 收尾/重启分离）。
+
+| 编号 | 项目 | NOT_VERIFIED 原因 | 所需验证条件 | 验证方法 |
+|---|---|---|---|---|
+| S-01 | Windows WFP kill switch 实机行为 | 需管理员权限真实网卡环境 | Windows 实机 + 管理员会话 | 开启 kill switch + TUN 后断开核心，确认全部流量被阻断且无直连泄漏；`netsh wfp show state` 核对过滤器 |
+| S-02 | Android 真机 VPN 生命周期 | 无 Android SDK/设备 | 真机 + 已安装 debug 构建 | 启动/停止/重启 VPN、profile 切换触发 restart、后台切换 kill switch 生效；`adb shell dumpsys` 核对 tunnel 状态 |
+| S-03 | 真实流量 DNS/IPv6 泄漏抓包 | 需真实流量与抓包工具 | 实机 + Wireshark/tcpdump | 代理故障时观察 53/853 明文 DNS 与 IPv6 直连；对照 kill switch 开关两种状态 |
+| S-04 | 断电故障注入（marker durability） | 需强制断电不可在本环境复现 | 实机或 VM 快照回滚 | 在 backup restore 各阶段强制断电，重启后核对 marker/config/profiles/enabled 同属一个快照 |
+| S-05 | Mihomo stdout/stderr 落盘脱敏 | 已接受残留风险 | 后续阶段评估 | 检查日志文件是否含节点凭据/订阅 token；如需修复应在写盘前过 scrub 层 |
+
+已接受残留风险：S-05；用户主动导出的备份/配置文件本身包含节点凭据与订阅 token（属预期功能，非泄漏路径）。
+
 ## 测量记录
 
 | 日期 | 项目 | 方法 | 结果 |
