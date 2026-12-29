@@ -147,6 +147,7 @@ class ClashVpnService : VpnService() {
             return false
         }
         tun = descriptor
+        tunnelActive = true
         return true
     }
 
@@ -228,9 +229,10 @@ class ClashVpnService : VpnService() {
         if (!killSwitch) return
         retryCount += 1
         if (retryCount > KILL_SWITCH_MAX_RETRIES) {
-            Log.e(TAG, "Kill switch retry budget exhausted; releasing the VPN")
-            release()
-            stopSelf()
+            // Kill switch must never tear down the tunnel: a failed core keeps
+            // the tunnel as a black hole until the user stops the VPN or the
+            // system revokes the permission. Only stop retrying; keep state.
+            Log.e(TAG, "Kill switch retry budget exhausted; keeping tunnel blocked, no further retries")
             return
         }
         handler.removeCallbacks(retryStart)
@@ -283,6 +285,7 @@ class ClashVpnService : VpnService() {
         unregisterNetworkCallback()
         stopCore()
         killSwitchArmed = false
+        tunnelActive = false
         tun?.close()
         tun = null
         currentConfig = null
@@ -329,6 +332,9 @@ class ClashVpnService : VpnService() {
         @Volatile
         var killSwitchArmed: Boolean = false
 
+        @Volatile
+        var tunnelActive: Boolean = false
+
         const val EXTRA_KILL_SWITCH = "killSwitch"
         private const val KEY_KILL_SWITCH = "killSwitch"
         private const val KILL_SWITCH_MAX_RETRIES = 20
@@ -364,11 +370,6 @@ class ClashVpnService : VpnService() {
         fun persistedDisallowedApps(context: Context): List<String> =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getStringSet(KEY_DISALLOWED_APPS, emptySet())?.toList() ?: emptyList()
-
-        fun persistDisallowedApps(context: Context, packages: List<String>) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putStringSet(KEY_DISALLOWED_APPS, packages.toSet()).apply()
-        }
 
         fun persistDisallowedApps(context: Context, packages: List<String>) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

@@ -61,6 +61,8 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
     fun vpnStatus(invoke: Invoke) {
         val result = JSObject()
         result.put("running", ClashVpnService.isRunning)
+        result.put("coreRunning", ClashVpnService.isRunning)
+        result.put("tunnelActive", ClashVpnService.tunnelActive)
         result.put("platform", "android")
         result.put("killSwitch", ClashVpnService.killSwitchArmed)
         ClashVpnService.lastError?.let { result.put("error", it) }

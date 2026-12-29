@@ -35,7 +35,7 @@ pub async fn get_security_status(
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .get_config();
     let tun_active = crate::security::tun_active(&app).await;
-    Ok(crate::security::status_for(&config, tun_active))
+    Ok(crate::security::status_for(&app, &config, tun_active))
 }
 
 #[command]

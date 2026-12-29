@@ -27,6 +27,11 @@ impl From<tauri::plugin::mobile::PluginInvokeError> for Error {
 #[derive(Debug, Clone, Serialize)]
 pub struct VpnStatus {
     pub running: bool,
+    /// The core process itself is alive (Mihomo started within the tunnel).
+    pub core_running: bool,
+    /// The TUN interface is actually up; traffic inside the tunnel may still
+    /// be black-holed if the core failed but kill switch is armed.
+    pub tunnel_active: bool,
     pub platform: &'static str,
     /// The VPN service is running with kill switch armed (core failure keeps
     /// the tunnel up as a black hole instead of tearing it down).
@@ -54,16 +59,18 @@ struct StartArgs {
 
 #[cfg(mobile)]
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Empty {}
 
 #[cfg(mobile)]
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct MobileStatus {
     running: bool,
-    #[serde(default)]
-    error: Option<String>,
-    #[serde(default)]
+    tunnel_active: bool,
+    core_running: bool,
     kill_switch: bool,
+    error: Option<String>,
 }
 
 pub fn start<R: Runtime>(
@@ -143,6 +150,8 @@ fn mobile_status<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<VpnStatus, Err
     let status: MobileStatus = handle.0.run_mobile_plugin("vpnStatus", Empty {})?;
     Ok(VpnStatus {
         running: status.running,
+        core_running: status.core_running,
+        tunnel_active: status.tunnel_active,
         platform: if cfg!(target_os = "android") {
             "android"
         } else {
@@ -174,6 +183,8 @@ fn mobile_stop<R: Runtime>(_app: &tauri::AppHandle<R>) -> Result<(), Error> {
 fn mobile_status<R: Runtime>(_app: &tauri::AppHandle<R>) -> Result<VpnStatus, Error> {
     Ok(VpnStatus {
         running: false,
+        core_running: false,
+        tunnel_active: false,
         platform: "desktop",
         kill_switch: false,
         error: None,

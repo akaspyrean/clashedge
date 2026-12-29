@@ -153,6 +153,8 @@ pub(crate) async fn core_lifecycle_coordinated(
     op: LifecycleOp,
     scope: CoordinationScope,
 ) -> Result<()> {
+    #[cfg(not(windows))]
+    let _ = scope;
     #[cfg(windows)]
     pre_lifecycle_protection(app).await?;
     let state = app.state::<crate::AppState>();
