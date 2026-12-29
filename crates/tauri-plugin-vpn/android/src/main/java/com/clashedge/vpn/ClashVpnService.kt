@@ -76,6 +76,11 @@ class ClashVpnService : VpnService() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
+        // A new start cycle must not inherit a pending retry from a previous
+        // failed one.
+        handler.removeCallbacks(retryStart)
+        retryCount = 0
+
         // A second start with a new profile must not leave the old core running.
         if (coreStarted) {
             stopCore()
@@ -163,6 +168,8 @@ class ClashVpnService : VpnService() {
         }
         coreStarted = true
         isRunning = true
+        retryCount = 0
+        handler.removeCallbacks(retryStart)
         lastError = null
         return true
     }
@@ -213,12 +220,14 @@ class ClashVpnService : VpnService() {
 
     private fun retryStartCore() {
         val config = currentConfig ?: return
+        // A retry is only meaningful while the kill switch holds a tunnel and
+        // the core is still down; a later start cycle owns recovery otherwise.
+        if (!killSwitch || coreStarted) return
         if (tun == null && !establishTunnel()) {
             scheduleKillSwitchRetry()
             return
         }
         if (startCore(config)) {
-            retryCount = 0
             registerNetworkCallback()
         } else {
             scheduleKillSwitchRetry()
@@ -282,6 +291,8 @@ class ClashVpnService : VpnService() {
     }
 
     private fun release() {
+        handler.removeCallbacks(retryStart)
+        retryCount = 0
         unregisterNetworkCallback()
         stopCore()
         killSwitchArmed = false

@@ -50,7 +50,7 @@ pub(crate) fn sync_doh_endpoints(app: &AppHandle) {
 
 /// 开启系统代理前必须调用——绝不能让 Windows 指向无人监听的代理端口（死代理）。
 /// 调用方必须已持有 AppController 事务锁：本函数可能启动/重启核心。
-pub(crate) async fn ensure_core_serving(app: &AppHandle) -> Result<()> {
+pub(crate) async fn ensure_core_serving(app: &AppHandle, scope: CoordinationScope) -> Result<()> {
     let state = app.state::<crate::AppState>();
     let port = { state.config_manager.lock().unwrap().mixed_port() };
 
@@ -81,7 +81,7 @@ pub(crate) async fn ensure_core_serving(app: &AppHandle) -> Result<()> {
 
     if let Some(op) = action {
         // 配置事务内的嵌套生命周期协调：只能收紧保护，不得解除。
-        core_lifecycle_coordinated(app, op, CoordinationScope::NestedInCommit).await?;
+        core_lifecycle_coordinated(app, op, scope).await?;
     }
 
     // 终局校验：端口必须真实可连接，否则视为失败

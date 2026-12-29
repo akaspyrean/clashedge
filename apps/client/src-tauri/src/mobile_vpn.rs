@@ -147,7 +147,9 @@ async fn stop_locked(app: &AppHandle) -> Result<()> {
     tauri_plugin_vpn::stop(app).map_err(|error| Error::Other(error.to_string()))?;
     let deadline = tokio::time::Instant::now() + STOP_TIMEOUT;
     loop {
-        if !vpn_status(app)?.running {
+        // Kill-switch black-hole state keeps the service alive with a stopped
+        // core; completion is signalled only when the tunnel is released.
+        if !vpn_status(app)?.tunnel_active {
             project_core_status(app, false);
             return Ok(());
         }
@@ -158,11 +160,12 @@ async fn stop_locked(app: &AppHandle) -> Result<()> {
     }
 }
 
-/// Restart only when the VPN is currently serving (config changes must apply
-/// to a live tunnel, but a stopped product must stay stopped).
+/// Restart only when the VPN currently holds a tunnel (config changes must
+/// apply to a live tunnel — including a kill-switch black hole — but a fully
+/// stopped product must stay stopped).
 pub async fn restart(app: &AppHandle) -> Result<()> {
     let _guard = lifecycle_lock().lock().await;
-    if !vpn_status(app)?.running {
+    if !vpn_status(app)?.tunnel_active {
         return Ok(());
     }
     stop_locked(app).await?;

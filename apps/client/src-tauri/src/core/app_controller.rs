@@ -53,7 +53,11 @@ impl AppController {
     pub async fn apply_system_proxy(&self, app: &AppHandle, enable: bool) -> Result<()> {
         let _tx = self.tx.lock().await;
         if enable {
-            crate::core::runtime::ensure_core_serving(app).await?;
+            crate::core::runtime::ensure_core_serving(
+                app,
+                crate::core::runtime::CoordinationScope::Standalone,
+            )
+            .await?;
             Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
         }
         crate::core::runtime::apply_system_proxy_locked(app, enable).await
@@ -653,7 +657,12 @@ async fn rollback_config_runtime_and_proxy(
 
     if old_proxy_intent {
         if let ProxyTransition::Released(expected_baseline) = transition {
-            match crate::core::runtime::ensure_core_serving(app).await {
+            match crate::core::runtime::ensure_core_serving(
+                app,
+                crate::core::runtime::CoordinationScope::NestedInCommit,
+            )
+            .await
+            {
                 Ok(()) => {
                     let data_dir = crate::util::paths::get_app_data_dir(app)?;
                     if let Err(e) = crate::proxy::journal::acquire_system_proxy_if_unchanged(
@@ -697,7 +706,11 @@ async fn sync_windows_side_effects(
     let data_dir = crate::util::paths::get_app_data_dir(app)?;
 
     if cfg.general.system_proxy {
-        crate::core::runtime::ensure_core_serving(app).await?;
+        crate::core::runtime::ensure_core_serving(
+            app,
+            crate::core::runtime::CoordinationScope::NestedInCommit,
+        )
+        .await?;
         match transition {
             ProxyTransition::Released(expected_baseline) => {
                 crate::proxy::journal::acquire_system_proxy_if_unchanged(

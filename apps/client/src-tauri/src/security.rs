@@ -161,7 +161,7 @@ pub async fn tun_active(app: &AppHandle) -> bool {
     #[cfg(mobile)]
     {
         tauri_plugin_vpn::status(app)
-            .map(|status| status.running)
+            .map(|status| status.tunnel_active)
             .unwrap_or(false)
     }
     #[cfg(not(mobile))]
