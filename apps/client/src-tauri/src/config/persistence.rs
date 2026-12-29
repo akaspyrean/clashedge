@@ -118,17 +118,22 @@ impl ConfigManager {
     pub fn prepare_update(&self, value: serde_json::Value) -> Result<Config> {
         let mut config: Config = serde_json::from_value(value)?;
         crate::config::model::validate_external_controller(&config.proxy.external_controller)?;
-        // extra.proxies 会在无激活 profile 时成为生效节点，必须与订阅同标准
-        // 校验；update_config_fields / import / backup 都经此入口。
-        if let Some(proxies) = config.extra.get("proxies").and_then(|v| v.as_sequence()) {
-            clashedge_core::validate::validate_proxies_nodes(proxies).map_err(|error| {
-                Error::InvalidArgument(format!("extra.proxies 未通过节点校验：{}", error))
-            })?;
+        // Existing persisted nodes may predate the strict server checks. Let
+        // unrelated edits and removals proceed, but validate any changed set.
+        let current = self.get_config();
+        let incoming_proxies = config.extra.get("proxies");
+        let current_proxies = current.extra.get("proxies");
+        if incoming_proxies != current_proxies {
+            if let Some(proxies) = incoming_proxies.and_then(|v| v.as_sequence()) {
+                clashedge_core::validate::validate_proxies_nodes(proxies).map_err(|error| {
+                    Error::InvalidArgument(format!("extra.proxies 未通过节点校验：{}", error))
+                })?;
+            }
         }
         if config.proxy.secret == crate::config::model::SECRET_REDACTED
             || config.proxy.secret.is_empty()
         {
-            config.proxy.secret = self.get_config().proxy.secret;
+            config.proxy.secret = current.proxy.secret;
         }
         Ok(config)
     }
@@ -313,6 +318,27 @@ mod tests {
                 { "name": "n", "type": "ss", "server": "1.1.1.1", "port": 8388,
                   "cipher": "aes-128-gcm", "password": "x" }
             ]),
+        );
+        manager.prepare_update(value).unwrap();
+    }
+
+    #[test]
+    fn prepare_update_allows_unrelated_edits_to_legacy_unsafe_proxies() {
+        let manager = ConfigManager::default();
+        let mut current = Config::default();
+        current.extra.insert(
+            serde_norway::Value::String("proxies".to_string()),
+            serde_norway::from_str(
+                "[{name: n, type: ss, server: 127.0.0.1, port: 8388, cipher: aes-128-gcm, password: x}]",
+            )
+            .unwrap(),
+        );
+        *manager.config.write() = current;
+
+        let mut value = serde_json::to_value(manager.get_config()).unwrap();
+        value.as_object_mut().unwrap().insert(
+            "locale".to_string(),
+            serde_json::Value::String("en-US".to_string()),
         );
         manager.prepare_update(value).unwrap();
     }

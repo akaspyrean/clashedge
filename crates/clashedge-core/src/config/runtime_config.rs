@@ -345,35 +345,29 @@ fn build_runtime_config_inner(
             if let Some(plist) = gmap.get_mut("proxies").and_then(|p| p.as_sequence_mut()) {
                 plist.retain(|v| v.as_str() != Some(GROUP_AUTO));
             }
-            let Some(gname) = gmap
-                .get("name")
-                .and_then(|n| n.as_str())
-                .map(str::to_string)
-            else {
-                continue;
+        }
+    }
+    for group in groups.iter_mut() {
+        let Some(gmap) = group.as_mapping_mut() else {
+            continue;
+        };
+        if gmap.get("name").and_then(Value::as_str) != Some(GROUP_MANUAL) {
+            continue;
+        }
+        let is_empty = gmap
+            .get("proxies")
+            .and_then(Value::as_sequence)
+            .is_none_or(|proxies| proxies.is_empty());
+        if is_empty {
+            let fallback = if app.general.kill_switch && app.tun.enable {
+                "REJECT"
+            } else {
+                "DIRECT"
             };
-            if gname == GROUP_MANUAL {
-                let is_empty = gmap
-                    .get("proxies")
-                    .and_then(|p| p.as_sequence())
-                    .map(|s| s.is_empty())
-                    .unwrap_or(true);
-                if is_empty {
-                    // With the kill switch armed, an empty manual group must
-                    // fail closed: auto-injecting DIRECT would silently turn
-                    // every matched rule into plaintext egress whenever the
-                    // subscription has no usable nodes.
-                    let fallback = if app.general.kill_switch && app.tun.enable {
-                        "REJECT"
-                    } else {
-                        "DIRECT"
-                    };
-                    gmap.insert(
-                        Value::from("proxies"),
-                        Value::Sequence(vec![Value::from(fallback)]),
-                    );
-                }
-            }
+            gmap.insert(
+                Value::from("proxies"),
+                Value::Sequence(vec![Value::from(fallback)]),
+            );
         }
     }
     put!("proxy-groups", Value::Sequence(groups));
@@ -790,6 +784,30 @@ mod tests {
             .filter_map(|p| p.as_str())
             .collect();
         assert_eq!(names, vec!["REJECT"]);
+    }
+
+    #[test]
+    fn zero_nodes_without_auto_group_keeps_manual_fail_closed() {
+        let mut app = test_app();
+        app.general.kill_switch = true;
+        app.tun.enable = true;
+        app.proxy_groups
+            .retain(|group| group.get("name").and_then(Value::as_str) != Some(GROUP_AUTO));
+
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let groups = runtime
+            .as_mapping()
+            .unwrap()
+            .get("proxy-groups")
+            .unwrap()
+            .as_sequence()
+            .unwrap();
+        let manual = groups
+            .iter()
+            .find(|group| group.get("name").and_then(Value::as_str) == Some(GROUP_MANUAL))
+            .unwrap();
+        let proxies = manual.get("proxies").and_then(Value::as_sequence).unwrap();
+        assert_eq!(proxies, &[Value::from("REJECT")]);
     }
 
     #[test]

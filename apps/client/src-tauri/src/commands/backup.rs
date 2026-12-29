@@ -57,20 +57,33 @@ fn build_backup(
     })
 }
 
-fn validate_backup_profiles(backup: &clashedge_core::backup::Backup) -> Result<()> {
+async fn validate_backup_profiles(
+    app: &AppHandle,
+    backup: &clashedge_core::backup::Backup,
+) -> Result<()> {
     // 备份是唯一绕过订阅落盘校验的 profile 入口；恢复前必须按订阅标准校验，
     // 否则恶意备份可植入内网/本机 server 节点直达运行时配置。
     for profile in &backup.profiles {
-        clashedge_core::validate::validate_subscription_content(&profile.content).map_err(
-            |error| {
+        let normalized = crate::util::normalizer::normalize_subscription(app, &profile.content)
+            .await
+            .map_err(|error| {
                 Error::InvalidArgument(format!(
-                    "备份中的 profile '{}' 未通过订阅校验：{}",
+                    "备份中的 profile '{}' 未通过订阅解析：{}",
                     profile.name, error
                 ))
-            },
-        )?;
+            })?;
+        validate_backup_profile_nodes(&profile.name, &normalized.proxies)?;
     }
     Ok(())
+}
+
+fn validate_backup_profile_nodes(name: &str, proxies: &[serde_norway::Value]) -> Result<()> {
+    clashedge_core::validate::validate_proxies_nodes(proxies).map_err(|error| {
+        Error::InvalidArgument(format!(
+            "备份中的 profile '{}' 未通过节点校验：{}",
+            name, error
+        ))
+    })
 }
 
 fn stage_profiles(data_dir: &Path, profiles: &[BackupProfile]) -> Result<PathBuf> {
@@ -189,7 +202,7 @@ pub async fn import_backup(
 ) -> Result<()> {
     let backup = clashedge_core::backup::decode(&json)
         .map_err(|error| Error::InvalidArgument(error.to_string()))?;
-    validate_backup_profiles(&backup)?;
+    validate_backup_profiles(&app, &backup).await?;
     let data_dir = crate::util::paths::get_app_data_dir(&app)?;
     let profiles_dir = crate::util::paths::get_profiles_dir(&app)?;
     let old_enabled = crate::config::profile_state::enabled_profiles(
@@ -338,45 +351,29 @@ mod tests {
     }
 
     #[test]
-    fn backup_profiles_with_unsafe_nodes_are_rejected() {
-        let mut backup = Backup {
-            format: FORMAT.to_string(),
-            version: VERSION,
-            created_at: 0,
-            config: None,
-            active: None,
-            enabled: vec![],
-            profiles: vec![BackupProfile {
-                name: "A".to_string(),
-                content:
-                    "proxies: [{name: n, type: ss, server: 127.0.0.1, port: 8388, cipher: aes-256-gcm, password: x}]"
-                        .to_string(),
-            }],
-        };
-        let error = validate_backup_profiles(&backup).unwrap_err();
-        assert!(error.to_string().contains('A'), "got: {error}");
+    fn backup_profile_nodes_from_yaml_inline_and_uri_are_validated() {
+        let unsafe_profiles = [
+            "proxies: [{name: n, type: ss, server: 127.0.0.1, port: 8388, cipher: aes-256-gcm, password: x}]",
+            "proxy-providers:\n  P:\n    type: inline\n    proxies:\n      - {name: n, type: ss, server: 192.168.1.1, port: 8388, cipher: aes-256-gcm, password: x}\n",
+            "trojan://x@169.254.169.254:443#n",
+        ];
+        for content in unsafe_profiles {
+            let parsed = clashedge_core::subscription_payload::parse_payload(content).unwrap();
+            let error = validate_backup_profile_nodes("A", &parsed.proxies).unwrap_err();
+            assert!(error.to_string().contains('A'), "got: {error}");
+        }
 
-        backup.profiles[0].content =
-            "proxies: [{name: n, type: ss, server: 1.2.3.4, port: 8388, cipher: aes-256-gcm, password: x}]"
-                .to_string();
-        validate_backup_profiles(&backup).unwrap();
+        let safe = clashedge_core::subscription_payload::parse_payload(
+            "proxies: [{name: n, type: ss, server: 1.2.3.4, port: 8388, cipher: aes-256-gcm, password: x}]",
+        )
+        .unwrap();
+        validate_backup_profile_nodes("A", &safe.proxies).unwrap();
     }
 
     #[test]
     fn backup_profiles_allow_empty_proxies() {
-        let backup = Backup {
-            format: FORMAT.to_string(),
-            version: VERSION,
-            created_at: 0,
-            config: None,
-            active: None,
-            enabled: vec![],
-            profiles: vec![BackupProfile {
-                name: "A".to_string(),
-                content: "proxies: []\n".to_string(),
-            }],
-        };
-        validate_backup_profiles(&backup).unwrap();
+        let parsed = clashedge_core::subscription_payload::parse_payload("proxies: []\n").unwrap();
+        validate_backup_profile_nodes("A", &parsed.proxies).unwrap();
     }
 
     #[test]
