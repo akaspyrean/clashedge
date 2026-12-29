@@ -202,7 +202,6 @@ const sessionLine = computed(() =>
       <section class="ce-card core-card" :aria-label="$t('dashboard.core_status')">
         <CeStatusCore
           :state="coreState"
-          :trident-state="tridentState"
           :operation="running ? 'stop' : 'start'"
           :label="coreLabel"
           :error-message="coreErrorMessage"
@@ -220,7 +219,11 @@ const sessionLine = computed(() =>
             <div class="ce-core__actions">
               <span
                 class="core-status-label"
-                :class="`is-${tridentState}`"
+                :class="{
+                  'is-idle': running && !carrying && !linkDegraded,
+                  'is-warn': linkDegraded,
+                  'is-error': coreError,
+                }"
                 role="status"
               >{{ statusText }}</span>
 
@@ -404,12 +407,41 @@ const sessionLine = computed(() =>
   background: var(--ce-idle);
 }
 
-.core-status-label.is-stopped::before { background: var(--ce-trident-status-stopped); }
-.core-status-label.is-rule::before { background: var(--ce-trident-status-rule); }
-.core-status-label.is-global::before { background: var(--ce-trident-status-global); }
-.core-status-label.is-direct::before { background: var(--ce-trident-status-direct); }
-.core-status-label.is-error { background: var(--ce-danger-soft); color: var(--ce-danger-fg); }
-.core-status-label.is-error::before { background: var(--ce-trident-status-error); }
+.core-card :deep(.ce-core[data-state="running"]) .core-status-label:not(.is-idle):not(.is-warn):not(.is-error) {
+  background: var(--ce-success-soft);
+  color: var(--ce-success-fg);
+}
+
+.core-card :deep(.ce-core[data-state="running"]) .core-status-label:not(.is-idle):not(.is-warn):not(.is-error)::before {
+  background: var(--ce-success-solid);
+}
+
+.core-status-label.is-idle {
+  background: var(--ce-fill-soft);
+  color: var(--ce-text-secondary);
+}
+
+.core-status-label.is-idle::before {
+  background: var(--ce-idle);
+}
+
+.core-status-label.is-warn {
+  background: var(--ce-warning-soft);
+  color: var(--ce-warning-fg);
+}
+
+.core-status-label.is-warn::before {
+  background: var(--ce-warning-solid);
+}
+
+.core-status-label.is-error {
+  background: var(--ce-danger-soft);
+  color: var(--ce-danger-fg);
+}
+
+.core-status-label.is-error::before {
+  background: var(--ce-danger-solid);
+}
 
 .core-divider {
   height: 1px;

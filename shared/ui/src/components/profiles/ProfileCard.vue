@@ -15,6 +15,7 @@ import { formatBytes, maskUrl, parseUserinfo } from "@/utils/format";
 const props = defineProps<{
   profile: ProfileInfo;
   busy?: boolean;
+  activating?: boolean;
   failed?: boolean;
   errorMessage?: string;
 }>();
@@ -73,6 +74,7 @@ const primary = computed<Primary>(() => {
   return { kind: "edit", label: t("profiles.raw_edit") };
 });
 function onPrimary() {
+  if (props.busy || props.activating) return;
   if (primary.value.kind === "activate") emit("activate");
   else if (primary.value.kind === "refresh") emit("refresh");
   else emit("edit");
@@ -87,11 +89,11 @@ function onPrimary() {
       <div class="actions">
         <CeButton
           size="small"
-          :loading="primary.kind === 'refresh' && busy"
-          :aria-label="`${primary.label}: ${profile.name}`"
+          :loading="(primary.kind === 'refresh' && busy) || (primary.kind === 'activate' && activating)"
+          :aria-label="`${activating ? t('profiles.activating') : primary.label}: ${profile.name}`"
           @click="onPrimary"
         >
-          {{ primary.label }}
+          {{ activating ? t("profiles.activating") : primary.label }}
         </CeButton>
         <CeDropdown>
           <CeButton

@@ -8,13 +8,11 @@
 import { computed, useSlots } from "vue";
 import { useI18n } from "vue-i18n";
 import { Power, TriangleAlert, AlertCircle } from "@lucide/vue";
-import type { TridentState } from "@/utils/trident-status";
 
 export type CoreState = "stopped" | "starting" | "running" | "error";
 
 const props = defineProps<{
   state: CoreState;
-  tridentState?: TridentState;
   operation?: "start" | "stop";
   label?: string;
   errorMessage?: string;
@@ -48,7 +46,7 @@ const showErrorDetail = computed(() => props.state === "error" && props.errorMes
     <button
       type="button"
       class="ce-core__button"
-      :class="[`is-${state}`, tridentState && `is-status-${tridentState}`]"
+      :class="`is-${state}`"
       :aria-label="ariaLabel"
       :aria-busy="state === 'starting' ? 'true' : undefined"
       :disabled="state === 'starting'"
@@ -133,41 +131,6 @@ const showErrorDetail = computed(() => props.state === "error" && props.errorMes
   border: 2px solid var(--ce-danger-solid);
   background: var(--ce-danger-soft);
   color: var(--ce-danger-fg);
-}
-
-.ce-core__button.is-status-stopped {
-  border-color: var(--ce-border);
-  background: var(--ce-trident-status-stopped);
-  color: var(--ce-text-primary);
-  box-shadow: 0 0 0 6px var(--ce-fill-soft);
-}
-
-.ce-core__button.is-status-rule {
-  border-color: transparent;
-  background: var(--ce-trident-status-rule);
-  color: var(--ce-text-primary);
-  box-shadow: 0 0 0 6px color-mix(in srgb, var(--ce-trident-status-rule) 22%, transparent);
-}
-
-.ce-core__button.is-status-global {
-  border-color: transparent;
-  background: var(--ce-trident-status-global);
-  color: var(--ce-text-primary);
-  box-shadow: 0 0 0 6px color-mix(in srgb, var(--ce-trident-status-global) 22%, transparent);
-}
-
-.ce-core__button.is-status-direct {
-  border-color: var(--ce-border);
-  background: var(--ce-trident-status-direct);
-  color: var(--ce-text-primary);
-  box-shadow: 0 0 0 6px var(--ce-fill-soft);
-}
-
-.ce-core__button.is-status-error {
-  border-color: var(--ce-danger-solid);
-  background: var(--ce-trident-status-error);
-  color: var(--ce-text-primary);
-  box-shadow: 0 0 0 6px var(--ce-danger-soft);
 }
 
 .ce-core__middle {

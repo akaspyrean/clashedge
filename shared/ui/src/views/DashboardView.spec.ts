@@ -152,13 +152,14 @@ describe("Dashboard 状态核心 / 模式 / 快捷切换", () => {
   it("核心运行且系统代理开启 → 显示「已连接」", async () => {
     const w = await mountDashboard({ running: true, systemProxy: true });
     expect(w.find('[role="status"]').text()).toBe("ui.core.running");
-    expect(w.find(".ce-core__button").classes()).toContain("is-status-rule");
+    expect(w.find(".ce-core__button").classes()).toContain("is-running");
   });
 
   it("核心运行但系统代理与 TUN 都关闭 → 如实说明尚未接管流量", async () => {
     const w = await mountDashboard({ running: true });
     expect(w.find('[role="status"]').text()).toBe("dashboard.status_idle");
-    expect(w.find(".ce-core__button").classes()).toContain("is-status-stopped");
+    expect(w.find(".ce-core__button").classes()).toContain("is-running");
+    expect(w.find('[role="status"]').classes()).toContain("is-idle");
   });
 
   it("核心与系统代理都开启但链路巡检判定失活 → 显示降级而不是已连接", async () => {
@@ -172,7 +173,7 @@ describe("Dashboard 状态核心 / 模式 / 快捷切换", () => {
   it("接管失败显示异常，但首页主按钮仍停止正在运行的核心", async () => {
     const w = await mountDashboard({ running: true, systemProxy: true, systemProxyActive: false });
     expect(w.find('[role="status"]').classes()).toContain("is-error");
-    expect(w.find(".ce-core__button").classes()).toContain("is-status-error");
+    expect(w.find(".ce-core__button").classes()).toContain("is-error");
     expect(w.find(".ce-core__button").attributes("aria-label")).toBe("ui.core.aria_stop");
     await w.find(".ce-core__button").trigger("click");
     await flushPromises();
@@ -212,7 +213,7 @@ describe("Dashboard 状态核心 / 模式 / 快捷切换", () => {
     await radios[1].trigger("click");
     await flushPromises();
     expect(invokeMock).toHaveBeenCalledWith("set_proxy_mode", { mode: "global" });
-    expect(w.find(".ce-core__button").classes()).toContain("is-status-global");
+    expect(w.find(".ce-core__button").classes()).toContain("is-running");
   });
 
   it("TUN 开关复用同一 set_tun_mode 动作", async () => {

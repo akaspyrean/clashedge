@@ -300,6 +300,7 @@ profiles:
   delete: "Delete"
   rename: "Rename"
   activate: "Activate"
+  activating: "Activating…"
   update: "Update"
   active: "Active"
   enable: "Enable"
