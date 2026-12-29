@@ -43,6 +43,15 @@
 分类规则有完整 fixture 测试（文档、品牌资源、前端、Core、Windows/Android/iOS 专属、依赖、
 CI、跨目录重命名、删除、未知路径）。
 
+### 发布产物命名契约
+
+- `packaging/release-assets.json` 是全部产品发布资产文件名模板、Android ABI 列表与 Gradle 产物前缀映射的唯一来源；
+- Rust `clashedge-tools`（编译期 `include_str!`）与 Node `scripts/release/asset-name.ts` 都读取该文件；
+- `ci-contract` 作业运行 `scripts/ci/check-release-assets.ts`，校验模板格式、Android ABI 与 Gradle 前缀映射、
+  签名/未签名命名配对，禁止工作流硬编码产物名，并要求发行工作流通过命名 helper 覆盖每种资产。修改模板、
+  命名脚本或门禁脚本会由 `release_contract` 触发该作业；发布时 `release-helper` 按当前版本与 Android
+  签名模式绑定校验和与上传清单。
+
 ### 修改规则的步骤
 
 1. 在 `SCOPE_RULES` 增加或调整路径规则（不要写宽泛前缀）。

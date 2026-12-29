@@ -538,7 +538,7 @@ mod tests {
         };
         let manifest = serde_json::json!({
             "version": "9.9.9",
-            "url": format!("{}v9.9.9/ClashEdge-portable-win64.zip", DOWNLOAD_URL_PREFIX),
+            "url": format!("{}v9.9.9/ClashEdge-desktop-9.9.9-win64.zip", DOWNLOAD_URL_PREFIX),
             "sha256": manifest_sha,
             "notes": ""
         });

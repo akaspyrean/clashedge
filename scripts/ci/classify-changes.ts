@@ -151,6 +151,15 @@ export const SCOPE_RULES: ScopeRule[] = [
     scopes: ["windows-package"],
   },
   {
+    name: "release-assets",
+    match: (p) =>
+      p === "packaging/release-assets.json" ||
+      p.startsWith("scripts/release/") ||
+      p === "scripts/ci/check-release-assets.ts" ||
+      p === "scripts/ci/release-assets.test.ts",
+    scopes: ["release-assets"],
+  },
+  {
     name: "android-packaging",
     match: startsWith("packaging/android/"),
     scopes: ["android"],
@@ -257,7 +266,7 @@ function deriveImpact(scopes: Set<string>, full: boolean, assumeValidated = fals
     );
   }
   const any = (values: string[]): boolean => values.some((value) => scopes.has(value));
-  const rust = any(["rust-core", "rust-tools", "rust-bench", "rust-workspace", "rust-deps", "shell", "launcher", "vpn"]);
+  const rust = any(["rust-core", "rust-tools", "rust-bench", "rust-workspace", "rust-deps", "shell", "launcher", "vpn", "release-assets"]);
   const desktop = any(["shell", "rust-core", "rust-tools", "rust-bench", "rust-workspace", "rust-deps", "vpn"]);
   const impact: Record<string, boolean> = {
     basic: true,
@@ -275,8 +284,8 @@ function deriveImpact(scopes: Set<string>, full: boolean, assumeValidated = fals
     ios_build: any(["ios", "vpn", "shell", "go-mihomo", "mihomo-desktop", "ci-aar", "rust-deps", "rust-workspace"]),
     go: scopes.has("go-mihomo"),
     mihomo: any(["go-mihomo", "mihomo-desktop", "ci-aar", "ci-basic"]),
-    packaging: any(["windows-package", "desktop-package", "ci-release", "release-contract"]),
-    release_contract: any(["ci-release", "ci-basic", "mihomo-desktop"]) || scopes.has("rust-tools") || scopes.has("windows-package"),
+    packaging: any(["windows-package", "desktop-package", "ci-release", "release-contract", "release-assets"]),
+    release_contract: any(["ci-release", "ci-basic", "mihomo-desktop", "release-assets"]) || scopes.has("rust-tools") || scopes.has("windows-package"),
   };
   if (full) {
     for (const key of Object.keys(impact)) impact[key] = true;

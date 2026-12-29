@@ -186,13 +186,13 @@ ClashEdge 异常退出时由内核回收；Unix 上核心运行在独立进程�
 ```text
 push v* tag → Quality（fmt/clippy/test/audit/前端测试/build）
            → build：Tauri --no-bundle → prepare-assets 取内核 → package-portable 组包
-           → ZIP（稳定名 ClashEdge-portable-win64.zip）+ SHA256
+           → ZIP（ClashEdge-desktop-<ver>-win64.zip）+ SHA256
            → manifest + minisign 签名 → dry-run 校验 → attest → 发布
 ```
 
 - 触发只有 `push: tags: v*`；tag 不可变由 GitHub Rulesets 保证（仓库设置，非脚本）。
 - manifest 强制签名（`TAURI_SIGNING_PRIVATE_KEY`），公钥编译期注入客户端（`update/mod.rs`）。
-- Updater 按稳定 ZIP 名下载，验 SHA256 + minisign 签名；已验签清单与签名随 ZIP 一起暂存，启动器在
+- Updater 按已签名清单中的版本化 ZIP URL 下载，验 SHA256 + minisign 签名；已验签清单与签名随 ZIP 一起暂存，启动器在
   应用更新前调用当前已安装的内层程序 `--verify-staged` 复验（不信任 `pending.json` 自带哈希），
   应用仍在运行时启动器跳过更新并保留暂存区；应用内"重启并安装"用 `--wait-pid` 等旧进程退出。
 - 发布流水线按权限拆分：`build`（只读令牌、无签名私钥，运行第三方构建代码）→ `publish`（写权限+私钥，

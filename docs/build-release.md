@@ -60,13 +60,13 @@ Mihomo 只随 ClashEdge 发布同步更新，不提供应用内独立内核更�
 
 | 平台 | 产物 |
 |---|---|
-| Windows | `ClashEdge-portable-win64.zip`（便携，x64；ARM64 视 Rust/Tauri 能力） |
+| Windows | `ClashEdge-desktop-<ver>-win64.zip`（便携，x64；ARM64 视 Rust/Tauri 能力） |
 | macOS | `ClashEdge-desktop-<ver>-macos.dmg`（Ad-hoc 签名，无需 Developer ID） |
 | Linux | `ClashEdge-desktop-<ver>-linux.AppImage`、`.deb` |
 | Android | `ClashEdge-android-<ver>-<abi>.apk` / `.aab`（arm64-v8a、armeabi-v7a） |
 | iOS | `ClashEdge-ios-<ver>-simulator.zip`、`ClashEdge-ios-<ver>-project.zip`（未签名，无 IPA/设备归档） |
 
-具体架构以 Mihomo、Tauri、系统依赖与实际构建能力为准。
+命名模板、Android ABI 列表与 Gradle 产物前缀映射唯一维护在 `packaging/release-assets.json`；Rust 打包/清单工具与发行工作流都从该文件派生文件名，CI 门禁 `scripts/ci/check-release-assets.ts` 禁止工作流手写产物名。具体架构以 Mihomo、Tauri、系统依赖与实际构建能力为准。
 
 ### 签名策略
 
