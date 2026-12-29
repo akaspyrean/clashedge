@@ -350,9 +350,18 @@ fn build_runtime_config_inner(
                     .map(|s| s.is_empty())
                     .unwrap_or(true);
                 if is_empty {
+                    // With the kill switch armed, an empty manual group must
+                    // fail closed: auto-injecting DIRECT would silently turn
+                    // every matched rule into plaintext egress whenever the
+                    // subscription has no usable nodes.
+                    let fallback = if app.general.kill_switch && app.tun.enable {
+                        "REJECT"
+                    } else {
+                        "DIRECT"
+                    };
                     gmap.insert(
                         Value::from("proxies"),
-                        Value::Sequence(vec![Value::from("DIRECT")]),
+                        Value::Sequence(vec![Value::from(fallback)]),
                     );
                 }
             }
@@ -726,8 +735,10 @@ mod tests {
     }
 
     #[test]
-    fn zero_nodes_drops_auto_group_keeps_manual_direct() {
-        let app = test_app();
+    fn zero_nodes_drops_auto_group_keeps_manual_fail_closed() {
+        let mut app = test_app();
+        app.general.kill_switch = true;
+        app.tun.enable = true;
         let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
         let groups = runtime
             .as_mapping()
@@ -757,6 +768,34 @@ mod tests {
                 "{name} must not reference dropped auto group"
             );
         }
+        let manual = groups
+            .iter()
+            .find(|g| g.get("name").and_then(|n| n.as_str()) == Some(GROUP_MANUAL))
+            .unwrap();
+        let names: Vec<&str> = manual
+            .get("proxies")
+            .unwrap()
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.as_str())
+            .collect();
+        assert_eq!(names, vec!["REJECT"]);
+    }
+
+    #[test]
+    fn zero_nodes_without_kill_switch_keeps_manual_direct() {
+        let mut app = test_app();
+        app.general.kill_switch = false;
+        app.tun.enable = true;
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let groups = runtime
+            .as_mapping()
+            .unwrap()
+            .get("proxy-groups")
+            .unwrap()
+            .as_sequence()
+            .unwrap();
         let manual = groups
             .iter()
             .find(|g| g.get("name").and_then(|n| n.as_str()) == Some(GROUP_MANUAL))
