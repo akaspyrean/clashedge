@@ -62,11 +62,6 @@ concurrency:
   # half-published state (draft with partial assets / inconsistent signatures).
   cancel-in-progress: false
 
-env:
-  # Single ZIP name for the whole flow (matches crates/clashedge-tools ZIP_ASSET.
-  # Manifest, signature, attestation and upload must all reference this name.
-  ZIP_NAME: ClashEdge-portable-win64.zip
-
 jobs:
   # Resolves the release tag from the dispatch input, creates it at main
   # HEAD if it does not exist yet, and derives the version from it.
@@ -270,8 +265,6 @@ jobs:
     # No write access, no signing key: this job runs third-party build code.
     permissions:
       contents: read
-    outputs:
-      version: ${{ needs.prepare.outputs.version }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -319,6 +312,16 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
+      - name: Resolve portable package name
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          zip_name=$(node scripts/release/asset-name.ts windows-portable --version "$VERSION")
+          test -n "$zip_name"
+          printf 'ZIP_NAME=%s\n' "$zip_name" >> "$GITHUB_ENV"
+
       - name: Install frontend dependencies
         working-directory: apps/client
         run: pnpm install --frozen-lockfile
@@ -337,9 +340,9 @@ jobs:
 
       # No signing secrets in this job (it ran third-party code above). The
       # unsigned ZIP is signed in the `publish` job.
-      - name: Assemble portable package + SHA256 (unsigned)
+      - name: Assemble portable package (unsigned)
         shell: bash
-        run: ./apps/client/src-tauri/target/release/package-portable.exe --root .
+        run: ./apps/client/src-tauri/target/release/package-portable.exe --root . --version "${{ needs.prepare.outputs.version }}"
 
       # Fault-injection test for the launcher (recovery kill points, native
       # junction, JSON/quoting, DefaultData sync). Any failure aborts the release.
@@ -358,7 +361,6 @@ jobs:
         run: |
           mkdir -p publish-in
           cp "release/$ZIP_NAME" publish-in/
-          cp "release/$ZIP_NAME.sha256" publish-in/
           cp "apps/client/src-tauri/target/release/make-update-manifest.exe" publish-in/
           cp "apps/client/src-tauri/target/release/sign-portable.exe" publish-in/
           cp "apps/client/src-tauri/target/release/release-helper.exe" publish-in/
@@ -515,13 +517,15 @@ jobs:
           ver="$VERSION"
           root="$PWD"
           mkdir -p ios-artifacts
+          simulator_name=$(node scripts/release/asset-name.ts ios-simulator --version "$ver")
+          project_name=$(node scripts/release/asset-name.ts ios-project --version "$ver")
           APP=$(find apps/client/src-tauri/gen/apple -type d -name '*.app' | head -1)
           if [ -n "$APP" ]; then
-            (cd "$(dirname "$APP")" && zip -qr "$root/ios-artifacts/ClashEdge-ios-$ver-simulator.zip" "$(basename "$APP")")
+            (cd "$(dirname "$APP")" && zip -qr "$root/ios-artifacts/$simulator_name" "$(basename "$APP")")
           else
             echo "WARNING: no simulator .app found" >&2
           fi
-          (cd apps/client/src-tauri/gen/apple && zip -qr "$root/ios-artifacts/ClashEdge-ios-$ver-project.zip" . -x 'build/*')
+          (cd apps/client/src-tauri/gen/apple && zip -qr "$root/ios-artifacts/$project_name" . -x 'build/*')
           ls -lh ios-artifacts
       - name: Upload unsigned iOS artifacts
         if: always()
@@ -613,21 +617,15 @@ jobs:
           # directly under apk/release/, so locate them recursively.
           while IFS= read -r APK; do
             base=$(basename "$APK")
-            case "$base" in
-              app-arm64-*) abi=arm64-v8a ;;
-              app-arm-*)   abi=armeabi-v7a ;;
-              *) echo "unexpected APK: $base"; exit 1 ;;
-            esac
-            cp "$APK" "android-artifacts/ClashEdge-android-$VERSION-$abi-unsigned.apk"
+            abi=$(node scripts/release/asset-name.ts android-abi --artifact "$base")
+            name=$(node scripts/release/asset-name.ts android-apk-unsigned --version "$VERSION" --abi "$abi")
+            cp "$APK" "android-artifacts/$name"
           done < <(find apps/client/src-tauri/gen/android/app/build/outputs/apk -type f -name '*-unsigned.apk' 2>/dev/null)
           while IFS= read -r AAB; do
             base=$(basename "$AAB")
-            case "$base" in
-              app-arm64-*) abi=arm64-v8a ;;
-              app-arm-*)   abi=armeabi-v7a ;;
-              *) echo "unexpected AAB: $base"; exit 1 ;;
-            esac
-            cp "$AAB" "android-artifacts/ClashEdge-android-$VERSION-$abi-unsigned.aab"
+            abi=$(node scripts/release/asset-name.ts android-abi --artifact "$base")
+            name=$(node scripts/release/asset-name.ts android-aab-unsigned --version "$VERSION" --abi "$abi")
+            cp "$AAB" "android-artifacts/$name"
           done < <(find apps/client/src-tauri/gen/android/app/build/outputs/bundle -type f -name '*.aab' 2>/dev/null)
           ls -l android-artifacts
 
@@ -651,8 +649,6 @@ jobs:
     # regenerated per CI run.
     env:
       HAS_ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-    outputs:
-      version: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -674,28 +670,23 @@ jobs:
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
         run: |
           set -e
-          ver="${{ needs.prepare.outputs.version }}"
           cd release
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > keystore.jks
           shopt -s nullglob
-          UNSIGNED_APKS=(ClashEdge-android-$ver-*-unsigned.apk)
+          UNSIGNED_APKS=(*-unsigned.apk)
           if [ "${#UNSIGNED_APKS[@]}" -eq 0 ]; then echo "no unsigned APKs found"; exit 1; fi
           for UNSIGNED in "${UNSIGNED_APKS[@]}"; do
-            abi=$(basename "$UNSIGNED" | sed -E "s/^ClashEdge-android-$ver-(.+)-unsigned\.apk$/\1/")
-            SIGNED="ClashEdge-android-$ver-$abi.apk"
+            SIGNED="${UNSIGNED%-unsigned.apk}.apk"
             "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign --ks keystore.jks --ks-pass env:ANDROID_STORE_PASSWORD \
               --ks-key-alias "$ANDROID_KEY_ALIAS" --key-pass env:ANDROID_KEY_PASSWORD \
               --out "$SIGNED" "$UNSIGNED"
-            # Drop the unsigned intermediate so later verify/upload globs see
-            # only signed artifacts.
             rm -f "$UNSIGNED"
             echo "Signed APK: $SIGNED"
           done
           # AABs are JARs: sign them with jarsigner and the same keystore.
-          shopt -s nullglob
-          for UNSIGNED in ClashEdge-android-$ver-*-unsigned.aab; do
-            abi=$(basename "$UNSIGNED" | sed -E "s/^ClashEdge-android-$ver-(.+)-unsigned\.aab$/\1/")
-            SIGNED="ClashEdge-android-$ver-$abi.aab"
+          UNSIGNED_AABS=(*-unsigned.aab)
+          for UNSIGNED in "${UNSIGNED_AABS[@]}"; do
+            SIGNED="${UNSIGNED%-unsigned.aab}.aab"
             "$JAVA_HOME/bin/jarsigner" -keystore keystore.jks -storepass "$ANDROID_STORE_PASSWORD" \
               -keypass "$ANDROID_KEY_PASSWORD" -sigalg SHA256withRSA -digestalg SHA-256 \
               -signedjar "$SIGNED" "$UNSIGNED" "$ANDROID_KEY_ALIAS"
@@ -707,20 +698,20 @@ jobs:
         if: env.HAS_ANDROID_KEYSTORE == 'true'
         run: |
           set -e
-          ver="${{ needs.prepare.outputs.version }}"
           cd release
           APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
           AAPT2="$ANDROID_HOME/build-tools/34.0.0/aapt2"
           shopt -s nullglob
-          SIGNED_APKS=(ClashEdge-android-$ver-*.apk)
+          SIGNED_APKS=(*.apk)
           if [ "${#SIGNED_APKS[@]}" -eq 0 ]; then echo "no signed APKs found"; exit 1; fi
           for APK in "${SIGNED_APKS[@]}"; do
-            test -f "$APK" || { echo "APK not found: $APK"; exit 1; }
+            case "$APK" in *-unsigned.apk) echo "unsigned APK left in signed release: $APK" >&2; exit 1 ;; esac
             "$APKSIGNER" verify --print-certs "$APK"
             "$AAPT2" dump badging "$APK" | head -1
           done
-          for AAB in ClashEdge-android-$ver-*.aab; do
-            test -f "$AAB" || { echo "AAB not found: $AAB"; exit 1; }
+          SIGNED_AABS=(*.aab)
+          for AAB in "${SIGNED_AABS[@]}"; do
+            case "$AAB" in *-unsigned.aab) echo "unsigned AAB left in signed release: $AAB" >&2; exit 1 ;; esac
             "$JAVA_HOME/bin/jarsigner" -verify "$AAB"
           done
 
@@ -729,27 +720,27 @@ jobs:
         shell: bash
         run: |
           set -e
-          ver="${{ needs.prepare.outputs.version }}"
           cd release
-          shopt -s nullglob
-          APKS=(ClashEdge-android-$ver-*-unsigned.apk)
-          if [ "${#APKS[@]}" -eq 0 ]; then echo "no Android artifacts found"; exit 1; fi
           echo "No persistent Android release keystore is configured."
           echo "Publishing unsigned APKs; overwrite-upgrade capability is NOT claimed."
-          for src in "${APKS[@]}" ClashEdge-android-$ver-*-unsigned.aab; do
-            test -e "$src" || continue
+          shopt -s nullglob
+          UNSIGNED_APKS=(*-unsigned.apk)
+          if [ "${#UNSIGNED_APKS[@]}" -eq 0 ]; then echo "no unsigned APKs found"; exit 1; fi
+          UNSIGNED_AABS=(*-unsigned.aab)
+          for src in "${UNSIGNED_APKS[@]}" "${UNSIGNED_AABS[@]}"; do
             echo "  unsigned: $src ($(du -h "$src" | cut -f1))"
+          done
+          for src in *.apk *.aab; do
+            case "$src" in *-unsigned.apk|*-unsigned.aab) ;; *) echo "unexpected signed Android artifact without keystore: $src" >&2; exit 1 ;; esac
           done
 
       - name: Report Android artifacts
         shell: bash
         run: |
           set -e
-          ver="${{ needs.prepare.outputs.version }}"
           cd release
           shopt -s nullglob
-          for src in ClashEdge-android-$ver-*.apk ClashEdge-android-$ver-*.aab; do
-            test -e "$src" || continue
+          for src in *.apk *.aab; do
             echo "  artifact: $src ($(du -h "$src" | cut -f1))"
           done
 
@@ -758,8 +749,8 @@ jobs:
         with:
           name: android-release
           path: |
-            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-*.apk
-            release/ClashEdge-android-${{ needs.prepare.outputs.version }}-*.aab
+            release/*.apk
+            release/*.aab
           if-no-files-found: error
           retention-days: 7
 
@@ -782,6 +773,7 @@ jobs:
     # optional too; none of them gates the maturity of the release.
     env:
       HAS_UPDATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+      ANDROID_MODE: "${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && 'signed' || 'unsigned' }}"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -793,6 +785,16 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
+
+      - name: Resolve portable package name
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          zip_name=$(node scripts/release/asset-name.ts windows-portable --version "$VERSION")
+          test -n "$zip_name"
+          printf 'ZIP_NAME=%s\n' "$zip_name" >> "$GITHUB_ENV"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -829,12 +831,15 @@ jobs:
         run: |
           set -euo pipefail
           ver="$VERSION"
+          dmg_name=$(node scripts/release/asset-name.ts macos-dmg --version "$ver")
+          appimage_name=$(node scripts/release/asset-name.ts linux-appimage --version "$ver")
+          deb_name=$(node scripts/release/asset-name.ts linux-deb --version "$ver")
           DMG=$(find incoming/macos -type f -name '*.dmg' 2>/dev/null | head -1 || true)
-          if [ -n "$DMG" ]; then cp "$DMG" "release/ClashEdge-desktop-$ver-macos.dmg"; else echo "WARNING: no macOS DMG found" >&2; fi
+          if [ -n "$DMG" ]; then cp "$DMG" "release/$dmg_name"; else echo "WARNING: no macOS DMG found" >&2; fi
           APPIMAGE=$(find incoming/linux -type f -name '*.AppImage' 2>/dev/null | head -1 || true)
-          if [ -n "$APPIMAGE" ]; then cp "$APPIMAGE" "release/ClashEdge-desktop-$ver-linux.AppImage"; else echo "WARNING: no Linux AppImage found" >&2; fi
+          if [ -n "$APPIMAGE" ]; then cp "$APPIMAGE" "release/$appimage_name"; else echo "WARNING: no Linux AppImage found" >&2; fi
           DEB=$(find incoming/linux -type f -name '*.deb' 2>/dev/null | head -1 || true)
-          if [ -n "$DEB" ]; then cp "$DEB" "release/ClashEdge-desktop-$ver-linux.deb"; else echo "WARNING: no Linux DEB found" >&2; fi
+          if [ -n "$DEB" ]; then cp "$DEB" "release/$deb_name"; else echo "WARNING: no Linux DEB found" >&2; fi
           for f in incoming/ios/*.zip; do
             [ -e "$f" ] || continue
             cp "$f" "release/$(basename "$f")"
@@ -871,12 +876,12 @@ jobs:
         shell: bash
         run: |
           ./release/make-update-manifest.exe \
-            --version "${{ needs.build.outputs.version }}" \
+            --version "${{ needs.prepare.outputs.version }}" \
             --tag "${{ needs.prepare.outputs.tag }}" \
             --repo "akaspyrean/clashedge" \
             --dist "release" \
             --out "release/portable-manifest.json" \
-            --notes "ClashEdge ${{ needs.build.outputs.version }}"
+            --notes "ClashEdge ${{ needs.prepare.outputs.version }}"
 
       # The exact client binary that embeds the public key verifies the signature below.
       - name: Extract client verifier from the ZIP
@@ -898,7 +903,7 @@ jobs:
         run: |
           set -euo pipefail
           node node_modules/@tauri-apps/cli/tauri.js signer sign \
-            --app-version "${{ needs.build.outputs.version }}" \
+            --app-version "${{ needs.prepare.outputs.version }}" \
             ../../release/portable-manifest.json
           if [ ! -f ../../release/portable-manifest.json.sig ]; then
             echo "signature file was not produced" >&2
@@ -935,13 +940,23 @@ jobs:
       # about publisher identity.
       - name: Generate unified SHA256SUMS
         shell: bash
-        run: ./release/release-helper.exe sha256sums --dir release --out release/SHA256SUMS
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          ./release/release-helper.exe sha256sums --dir release --out release/SHA256SUMS \
+            --version "$VERSION" --android-mode "$ANDROID_MODE"
 
       # Dry-run check: SHA256SUMS must cover every uploaded asset and match its
       # final bytes; the optional update manifest must describe that same ZIP.
       - name: Validate release artifacts (dry-run)
         shell: bash
-        run: ./release/release-helper.exe validate-release --release-dir release --zip-name "$ZIP_NAME"
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          ./release/release-helper.exe validate-release --release-dir release --zip-name "$ZIP_NAME" \
+            --version "$VERSION" --android-mode "$ANDROID_MODE"
 
       # Only now that every build/sign/verify step succeeded: a failed release
       # never leaves an immutable tag or an empty draft to block a retry.
@@ -994,7 +1009,12 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            release/ClashEdge-*
+            release/*.apk
+            release/*.aab
+            release/*.dmg
+            release/*.AppImage
+            release/*.deb
+            release/*.zip
             release/SHA256SUMS
 
       - name: Attest update manifest
@@ -1009,21 +1029,20 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          ver="${{ needs.prepare.outputs.version }}"
-          shopt -s nullglob
-          apks=(release/ClashEdge-android-$ver-*.apk)
-          if [ ${#apks[@]} -eq 0 ]; then echo "No Android APK found in release/" >&2; exit 1; fi
-          upload=(release/$ZIP_NAME release/SHA256SUMS)
+          names=$(./release/release-helper.exe list-assets --dir release --version "$VERSION" --android-mode "$ANDROID_MODE")
+          if [ -z "$names" ]; then echo "No release assets found in release/" >&2; exit 1; fi
           if [ "$HAS_UPDATE_KEY" = "true" ]; then
-            upload+=(release/portable-manifest.json release/portable-manifest.json.minisig)
+            printf '%s\n' "$names" | grep -qx 'portable-manifest.json' || { echo "Missing portable-manifest.json" >&2; exit 1; }
+            printf '%s\n' "$names" | grep -qx 'portable-manifest.json.minisig' || { echo "Missing portable-manifest.json.minisig" >&2; exit 1; }
           fi
-          for f in release/ClashEdge-android-$ver-*.apk release/ClashEdge-android-$ver-*.aab \
-                   release/ClashEdge-desktop-* release/ClashEdge-ios-*; do
-            [ -e "$f" ] || continue
-            upload+=("$f")
-          done
+          upload=(release/SHA256SUMS)
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            upload+=("release/$name")
+          done <<< "$names"
           for f in "${upload[@]}"; do
             if [ ! -f "$f" ]; then echo "Upload source missing: $f" >&2; exit 1; fi
           done

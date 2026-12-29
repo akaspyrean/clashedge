@@ -756,12 +756,14 @@ jobs:
   # silently break the AAR build (this happened with the missing
   # "encoding/json" import). This job type-checks the wrapper on every PR
   # that touches the wrapper. It needs no Android SDK/NDK: plain
-  # `go build` is enough to catch compile errors.  # The CI contract itself: workflow syntax, action pinning and the
-  # classifier/gate tests. Runs whenever CI or its scripts change, and on full
-  # validation.
+  # `go build` is enough to catch compile errors.
+  #
+  # The CI and release contract: workflow syntax, action pinning, asset naming
+  # and the classifier/gate tests. Runs whenever CI or the release contract
+  # changes, and on full validation.
   ci-contract:
     needs: changes
-    if: needs.changes.outputs.ci == 'true'
+    if: needs.changes.outputs.ci == 'true' || needs.changes.outputs.release_contract == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -784,6 +786,8 @@ jobs:
         run: node --test scripts/ci/*.test.ts
       - name: Third-party actions are pinned to commit SHAs
         run: node scripts/ci/check-actions-pinned.ts
+      - name: Release asset naming contract
+        run: node scripts/ci/check-release-assets.ts
 
   # Layer 4: the only required status check. It never trusts a `skipped`
   # conclusion by itself - scripts/ci/job-contract.ts defines which skips are

@@ -13,6 +13,7 @@ export type CoreState = "stopped" | "starting" | "running" | "error";
 
 const props = defineProps<{
   state: CoreState;
+  operation?: "start" | "stop";
   label?: string;
   errorMessage?: string;
 }>();
@@ -22,6 +23,7 @@ const slots = useSlots();
 
 const statusText = computed(() => props.label ?? t(`ui.core.${props.state}`));
 const ariaLabel = computed(() => {
+  if (props.operation) return t(`ui.core.aria_${props.operation}`);
   switch (props.state) {
     case "running":
       return t("ui.core.aria_stop");
@@ -98,23 +100,6 @@ const showErrorDetail = computed(() => props.state === "error" && props.errorMes
     background-color var(--ce-dur-base) var(--ce-ease-standard),
     color var(--ce-dur-base) var(--ce-ease-standard),
     border-color var(--ce-dur-base) var(--ce-ease-standard);
-}
-
-
-.ce-core__button:hover:not(:disabled):not(.is-running):not(.is-error) {
-  background: var(--ce-fill-hover);
-  color: var(--ce-text-primary);
-  border-color: var(--ce-text-tertiary);
-}
-
-.ce-core__button.is-running:hover {
-  background: var(--ce-accent-bg-hover);
-  box-shadow: 0 0 0 6px var(--ce-accent-soft);
-}
-
-.ce-core__button.is-error:hover {
-  border-width: 2px;
-  background: color-mix(in srgb, var(--ce-danger-soft) 70%, var(--ce-bg-surface));
 }
 
 

@@ -19,7 +19,18 @@ pub async fn get_status(
         if let Some(core) = core_guard.as_ref() {
             Ok(core.get_status().await)
         } else {
-            Ok(serde_json::json!({"running": false}))
+            let config = state.config_manager.lock().unwrap().get_config();
+            let expected_proxy =
+                crate::proxy::system_proxy::managed_proxy_config(config.general.mixed_port);
+            let system_proxy_active = crate::proxy::system_proxy::get_system_proxy()
+                .ok()
+                .map(|actual| actual.enabled && actual.address == expected_proxy.address);
+            Ok(serde_json::json!({
+                "running": false,
+                "status": "stopped",
+                "system_proxy_active": system_proxy_active,
+                "tun_active": null,
+            }))
         }
     }
 }

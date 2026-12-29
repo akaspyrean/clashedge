@@ -29,12 +29,55 @@ import StatusBanner from "@/components/StatusBanner.vue";
 import CeConfirmDialog from "@/components/ui/CeConfirmDialog.vue";
 import CeToast from "@/components/ui/CeToast.vue";
 import { getTheme, setTheme } from "./theme";
+import brandMark from "./assets/clashedge-brand.svg?raw";
+import { resolveTridentState } from "@/utils/trident-status";
 
 const appStore = useAppStore();
 const configStore = useConfigStore();
 const coreStore = useCoreStore();
 const route = useRoute();
 const { t } = useI18n();
+const logoState = computed(() =>
+  resolveTridentState(
+    coreStore.status?.status ?? "stopped",
+    coreStore.status?.link ?? "unknown",
+    configStore.proxyMode,
+    {
+      systemProxyRequired: configStore.systemProxy,
+      systemProxyActive: coreStore.status?.system_proxy_active ?? false,
+      tunRequired: configStore.tunEnabled,
+      tunActive: coreStore.status?.tun_active ?? false,
+    },
+  ),
+);
+const logoLabel = computed(() => {
+  const status = coreStore.status?.status ?? "stopped";
+  const state = logoState.value;
+  const modeLabel = state === "error"
+    ? t("common.error")
+    : state === "stopped"
+      ? status === "running"
+        ? t("dashboard.status_idle")
+        : t("dashboard.stopped")
+      : t(`tray.mode_${state}`);
+  const lifecycleLabel = status.startsWith("recovering:")
+    ? t("dashboard.recovering")
+    : status === "starting"
+      ? t("dashboard.starting")
+      : status === "stopping"
+        ? t("dashboard.stopping")
+        : "";
+  const primaryLabel = lifecycleLabel
+    ? state === "error"
+      ? `${t("common.error")} · ${lifecycleLabel}`
+      : lifecycleLabel
+    : modeLabel;
+  const stateLabel = (value: boolean | null | undefined) =>
+    value === true ? t("common.enabled") : value === false ? t("common.disabled") : t("common.unknown");
+  const systemProxyLabel = `${t("dashboard.system_proxy")}: ${stateLabel(coreStore.status?.system_proxy_active)}`;
+  const tunLabel = `${t("dashboard.tun_mode")}: ${stateLabel(coreStore.status?.tun_active)}`;
+  return [primaryLabel, systemProxyLabel, tunLabel].join(" · ");
+});
 
 onMounted(async () => {
   setTheme(getTheme());
@@ -175,7 +218,17 @@ function onNarrowChange(e: MediaQueryListEvent) {
       <button type="button" class="skip-link" @click="focusMain">{{ $t("a11y.skip_to_content") }}</button>
       <header class="titlebar">
         <div class="titlebar-drag" data-tauri-drag-region>
-          <h1 class="titlebar-title" data-tauri-drag-region>ClashEdge</h1>
+          <h1 class="titlebar-title" data-tauri-drag-region>
+            <span
+              class="brand-mark"
+              :class="`brand-mark--${logoState}`"
+              role="img"
+              :aria-label="logoLabel"
+              :title="logoLabel"
+              v-html="brandMark"
+            />
+            <span>ClashEdge</span>
+          </h1>
         </div>
         <div class="titlebar-controls">
           <button
@@ -282,7 +335,32 @@ function onNarrowChange(e: MediaQueryListEvent) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: var(--ce-space-2);
 }
+
+.brand-mark {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.brand-mark :deep(svg) {
+  width: 100%;
+  height: 100%;
+}
+
+.brand-mark :deep(#proxy-status-trident) {
+  transition: fill var(--ce-dur-base) var(--ce-ease-standard);
+}
+
+.brand-mark--stopped :deep(#proxy-status-trident) { fill: var(--ce-trident-status-stopped); }
+.brand-mark--rule :deep(#proxy-status-trident) { fill: var(--ce-trident-status-rule); }
+.brand-mark--global :deep(#proxy-status-trident) { fill: var(--ce-trident-status-global); }
+.brand-mark--direct :deep(#proxy-status-trident) { fill: var(--ce-trident-status-direct); }
+.brand-mark--error :deep(#proxy-status-trident) { fill: var(--ce-trident-status-error); }
 
 .titlebar-controls {
   flex: none;

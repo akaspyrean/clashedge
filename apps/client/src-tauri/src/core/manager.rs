@@ -93,6 +93,7 @@ pub struct CoreManager {
     pub(super) started_at: Arc<Mutex<Option<std::time::Instant>>>,
     pub(super) applied_hash: Arc<Mutex<Option<String>>>,
     pub(super) lifecycle: Arc<tokio::sync::Mutex<()>>,
+    proxy_selection: tokio::sync::Mutex<()>,
     node_probe_limiter: NodeProbeLimiter,
 }
 
@@ -139,6 +140,7 @@ impl CoreManager {
             started_at: Arc::new(Mutex::new(None)),
             applied_hash: Arc::new(Mutex::new(None)),
             lifecycle: Arc::new(tokio::sync::Mutex::new(())),
+            proxy_selection: tokio::sync::Mutex::new(()),
             node_probe_limiter: NodeProbeLimiter::new(),
         })
     }
@@ -237,17 +239,22 @@ impl CoreManager {
         } else {
             None
         };
-        let link = self
-            .app_handle
-            .state::<crate::AppState>()
-            .link_health
-            .get()
-            .as_str();
+        let state = self.app_handle.state::<crate::AppState>();
+        let link = state.link_health.get().as_str();
+        let config = state.config_manager.lock().unwrap().get_config();
+        let expected_proxy =
+            crate::proxy::system_proxy::managed_proxy_config(config.general.mixed_port);
+        let system_proxy_active = crate::proxy::system_proxy::get_system_proxy()
+            .ok()
+            .map(|actual| actual.enabled && actual.address == expected_proxy.address);
+        let tun_active = self.get_tun_enable().await.ok();
         serde_json::json!({
             "running": running,
             "status": status.to_string(),
             "version": version,
             "link": link,
+            "system_proxy_active": system_proxy_active,
+            "tun_active": tun_active,
         })
     }
 
@@ -398,7 +405,25 @@ fn merge_resolved_regions(
 
 impl CoreManager {
     pub async fn select_proxy_group(&self, group: String, proxy: String) -> Result<()> {
+        let _guard = self.proxy_selection.lock().await;
         self.controller.select_proxy_group(group, proxy).await
+    }
+
+    pub async fn select_proxy_group_if_current(
+        &self,
+        group: String,
+        expected_current: &str,
+        proxy: String,
+    ) -> Result<bool> {
+        let _guard = self.proxy_selection.lock().await;
+        let proxies = self.controller.get_proxies_raw().await?;
+        if !manual_failover_snapshot_is_valid(&proxies, &group, expected_current, &proxy) {
+            return Ok(false);
+        }
+        self.controller
+            .select_proxy_group_exact(group, expected_current, proxy)
+            .await?;
+        Ok(true)
     }
 
     pub async fn test_proxy_latency(
@@ -484,9 +509,106 @@ impl CoreManager {
     }
 }
 
+fn manual_failover_snapshot_is_valid(
+    proxies: &serde_json::Value,
+    group: &str,
+    expected_current: &str,
+    candidate: &str,
+) -> bool {
+    let Some(map) = proxies
+        .get("proxies")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return false;
+    };
+    let Some(group_value) = map.get(group) else {
+        return false;
+    };
+    let current_matches =
+        group_value.get("now").and_then(serde_json::Value::as_str) == Some(expected_current);
+    let current_is_failed = map
+        .get(expected_current)
+        .and_then(|value| value.get("history"))
+        .and_then(serde_json::Value::as_array)
+        .and_then(|history| history.last())
+        .and_then(|last| last.get("delay"))
+        .and_then(serde_json::Value::as_u64)
+        == Some(0);
+    let candidate_is_member = group_value
+        .get("all")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|all| all.iter().any(|name| name.as_str() == Some(candidate)));
+    let candidate_is_healthy = map
+        .get(candidate)
+        .and_then(|value| value.get("history"))
+        .and_then(serde_json::Value::as_array)
+        .and_then(|history| history.last())
+        .and_then(|last| last.get("delay"))
+        .and_then(serde_json::Value::as_u64)
+        .is_some_and(|delay| delay > 0);
+    current_matches && current_is_failed && candidate_is_member && candidate_is_healthy
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_failover_requires_same_failed_selection_and_healthy_group_member() {
+        let snapshot = serde_json::json!({
+            "proxies": {
+                "人工优选": { "type": "Selector", "now": "A", "all": ["A", "B"] },
+                "A": { "history": [{ "delay": 0 }] },
+                "B": { "history": [{ "delay": 120 }] },
+                "Outside": { "history": [{ "delay": 80 }] }
+            }
+        });
+        assert!(manual_failover_snapshot_is_valid(
+            &snapshot,
+            "人工优选",
+            "A",
+            "B"
+        ));
+        assert!(!manual_failover_snapshot_is_valid(
+            &snapshot,
+            "人工优选",
+            "Other",
+            "B"
+        ));
+        assert!(!manual_failover_snapshot_is_valid(
+            &snapshot,
+            "人工优选",
+            "A",
+            "Outside"
+        ));
+
+        let mut recovered = snapshot.clone();
+        recovered["proxies"]["A"]["history"] = serde_json::json!([{ "delay": 120 }]);
+        assert!(!manual_failover_snapshot_is_valid(
+            &recovered,
+            "人工优选",
+            "A",
+            "B"
+        ));
+
+        let mut current_untested = snapshot.clone();
+        current_untested["proxies"]["A"]["history"] = serde_json::json!([]);
+        assert!(!manual_failover_snapshot_is_valid(
+            &current_untested,
+            "人工优选",
+            "A",
+            "B"
+        ));
+
+        let mut candidate_untested = snapshot.clone();
+        candidate_untested["proxies"]["B"]["history"] = serde_json::json!([]);
+        assert!(!manual_failover_snapshot_is_valid(
+            &candidate_untested,
+            "人工优选",
+            "A",
+            "B"
+        ));
+    }
 
     #[tokio::test]
     async fn node_probe_limiter_caps_parallel_health_probes() {

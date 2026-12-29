@@ -41,6 +41,31 @@ describe("ProfilesView", () => {
     w.unmount();
   });
 
+  it("shows progress and disables the activation action until the backend finishes", async () => {
+    let finishActivation!: () => void;
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "list_profiles") return Promise.resolve(profiles);
+      if (cmd === "activate_profile") {
+        return new Promise<void>((resolve) => {
+          finishActivation = resolve;
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+    const w = mountApp(ProfilesView, { attachTo: document.body });
+    await flushPromises();
+    const localCard = w.findAll("article.profile-card").find((card) => card.text().includes("local"))!;
+    const button = localCard.find("button.ce-btn");
+    await button.trigger("click");
+    expect(button.attributes("aria-busy")).toBe("true");
+    expect(button.attributes("disabled")).toBeDefined();
+    expect(button.text()).toContain("profiles.activating");
+    finishActivation();
+    await flushPromises();
+    expect(button.attributes("aria-busy")).toBeUndefined();
+    w.unmount();
+  });
+
   it("a failed activation surfaces an error and does not flip the active flag", async () => {
     const w = mountApp(ProfilesView, { attachTo: document.body });
     await flushPromises();

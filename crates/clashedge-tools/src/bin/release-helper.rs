@@ -5,33 +5,111 @@ use std::path::{Path, PathBuf};
 
 const SUMS_FILE: &str = "SHA256SUMS";
 
-fn is_release_asset(name: &str) -> bool {
-    if name == SUMS_FILE
-        || name == "ClashEdge-inner.exe"
-        || name.ends_with(".sha256")
-        || name.ends_with(".sig")
-    {
-        return false;
-    }
-    name.starts_with("ClashEdge-")
-        || matches!(
-            name,
-            "portable-manifest.json" | "portable-manifest.json.minisig"
-        )
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AndroidMode {
+    Signed,
+    Unsigned,
 }
 
-fn release_assets(dir: &Path) -> Result<Vec<String>> {
-    let mut names: Vec<String> = std::fs::read_dir(dir)?
-        .flatten()
-        .filter_map(|entry| {
-            let is_file = entry.file_type().map(|t| t.is_file()).unwrap_or(false);
-            if !is_file {
-                return None;
-            }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            is_release_asset(&name).then_some(name)
+impl AndroidMode {
+    fn parse(value: &str) -> Result<Self> {
+        match value {
+            "signed" => Ok(Self::Signed),
+            "unsigned" => Ok(Self::Unsigned),
+            other => bail!("invalid --android-mode {other:?}; expected signed or unsigned"),
+        }
+    }
+
+    fn apk_kind(self) -> &'static str {
+        match self {
+            Self::Signed => "android-apk",
+            Self::Unsigned => "android-apk-unsigned",
+        }
+    }
+
+    fn allows_kind(self, kind: &str) -> bool {
+        match self {
+            Self::Signed => matches!(kind, "android-apk" | "android-aab"),
+            Self::Unsigned => matches!(kind, "android-apk-unsigned" | "android-aab-unsigned"),
+        }
+    }
+}
+
+struct ReleaseExpectation {
+    version: String,
+    android_mode: AndroidMode,
+    abis: Vec<String>,
+}
+
+impl ReleaseExpectation {
+    fn from_args(args: &Args) -> Result<Self> {
+        let version = args.required("version")?.to_string();
+        clashedge_tools::release_asset_name("windows-portable", &version, None)?;
+        let android_mode = AndroidMode::parse(args.required("android-mode")?)?;
+        Ok(Self {
+            version,
+            android_mode,
+            abis: clashedge_tools::release_android_abis()?,
         })
-        .collect();
+    }
+}
+
+fn expected_release_asset_names(expectation: &ReleaseExpectation) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for kind in clashedge_tools::release_asset_kinds()? {
+        if kind.starts_with("android-") {
+            if !expectation.android_mode.allows_kind(&kind) {
+                continue;
+            }
+            for abi in &expectation.abis {
+                names.push(clashedge_tools::release_asset_name(
+                    &kind,
+                    &expectation.version,
+                    Some(abi),
+                )?);
+            }
+        } else {
+            names.push(clashedge_tools::release_asset_name(
+                &kind,
+                &expectation.version,
+                None,
+            )?);
+        }
+    }
+    Ok(names)
+}
+
+fn release_assets(dir: &Path, expectation: &ReleaseExpectation) -> Result<Vec<String>> {
+    let expected = expected_release_asset_names(expectation)?;
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == SUMS_FILE || name.ends_with(".sha256") || name.ends_with(".sig") {
+            continue;
+        }
+        if matches!(
+            name.as_str(),
+            "portable-manifest.json" | "portable-manifest.json.minisig"
+        ) {
+            names.push(name);
+            continue;
+        }
+        let Some(kind) = clashedge_tools::release_asset_kind(&name)? else {
+            continue;
+        };
+        if !expected.iter().any(|allowed| allowed == &name) {
+            bail!(
+                "unexpected release asset for version {} in {:?} release: {name} ({kind})",
+                expectation.version,
+                expectation.android_mode
+            );
+        }
+        names.push(name);
+    }
     names.sort();
     Ok(names)
 }
@@ -61,9 +139,13 @@ fn read_sums(path: &Path) -> Result<Vec<(String, String)>> {
     Ok(entries)
 }
 
-fn verify_sums(dir: &Path, sum_path: &Path) -> Result<Vec<(String, String)>> {
+fn verify_sums(
+    dir: &Path,
+    sum_path: &Path,
+    expectation: &ReleaseExpectation,
+) -> Result<Vec<(String, String)>> {
     let mut entries = read_sums(sum_path)?;
-    let mut present = release_assets(dir)?;
+    let mut present = release_assets(dir, expectation)?;
     let mut covered: Vec<String> = entries.iter().map(|(_, name)| name.clone()).collect();
     covered.sort();
     if covered != present {
@@ -84,7 +166,7 @@ fn main() -> Result<()> {
     let mut argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.is_empty() {
         bail!(
-            "usage: release-helper <extract-inner|sha256sums|verify-sha256sums|unwrap-minisig|validate-release> [options]"
+            "usage: release-helper <extract-inner|sha256sums|verify-sha256sums|unwrap-minisig|validate-release|list-assets> [options]"
         );
     }
     let command = argv.remove(0);
@@ -95,8 +177,18 @@ fn main() -> Result<()> {
         "verify-sha256sums" => verify_sums_command(&args),
         "unwrap-minisig" => unwrap_minisig(&args),
         "validate-release" => validate_release(&args),
+        "list-assets" => list_assets_command(&args),
         other => bail!("unknown command: {other}"),
     }
+}
+
+fn list_assets_command(args: &Args) -> Result<()> {
+    let dir = PathBuf::from(args.required("dir")?);
+    let expectation = ReleaseExpectation::from_args(args)?;
+    for name in release_assets(&dir, &expectation)? {
+        println!("{name}");
+    }
+    Ok(())
 }
 
 fn unwrap_minisig(args: &Args) -> Result<()> {
@@ -140,7 +232,8 @@ fn decode_tauri_signature(raw: &[u8]) -> Result<String> {
 fn sha256sums(args: &Args) -> Result<()> {
     let dir = PathBuf::from(args.required("dir")?);
     let out = PathBuf::from(args.get("out").unwrap_or(SUMS_FILE));
-    let names = release_assets(&dir)?;
+    let expectation = ReleaseExpectation::from_args(args)?;
+    let names = release_assets(&dir, &expectation)?;
     if names.is_empty() {
         bail!("no release assets found in {}", dir.display());
     }
@@ -156,7 +249,8 @@ fn sha256sums(args: &Args) -> Result<()> {
 fn verify_sums_command(args: &Args) -> Result<()> {
     let dir = PathBuf::from(args.required("dir")?);
     let sum_path = dir.join(args.get("file").unwrap_or(SUMS_FILE));
-    let entries = verify_sums(&dir, &sum_path)?;
+    let expectation = ReleaseExpectation::from_args(args)?;
+    let entries = verify_sums(&dir, &sum_path, &expectation)?;
     for (hash, name) in &entries {
         println!("  ok  {name}  {hash}");
     }
@@ -193,21 +287,34 @@ fn extract_inner(args: &Args) -> Result<()> {
 fn validate_release(args: &Args) -> Result<()> {
     let dir = PathBuf::from(args.required("release-dir")?);
     let zip_name = args.required("zip-name")?;
+    let expectation = ReleaseExpectation::from_args(args)?;
+    let expected_zip = clashedge_tools::portable_zip_name(&expectation.version)?;
+    if zip_name != expected_zip {
+        bail!(
+            "ZIP name {zip_name} does not match version {} (expected {expected_zip})",
+            expectation.version
+        );
+    }
     let zip = dir.join(zip_name);
     if !zip.is_file() {
         bail!("Missing release artifact: {}", zip.display());
     }
 
-    let entries = verify_sums(&dir, &dir.join(SUMS_FILE))?;
+    let entries = verify_sums(&dir, &dir.join(SUMS_FILE), &expectation)?;
     let actual_zip = entries
         .iter()
         .find(|(_, name)| name == zip_name)
         .map(|(hash, _)| hash.clone())
         .context("ZIP is not covered by SHA256SUMS")?;
-    if !entries
-        .iter()
-        .any(|(_, name)| name.starts_with("ClashEdge-android-") && name.ends_with(".apk"))
-    {
+    let mut has_android_apk = false;
+    for (_, name) in &entries {
+        if clashedge_tools::release_asset_kind(name)?.as_deref()
+            == Some(expectation.android_mode.apk_kind())
+        {
+            has_android_apk = true;
+        }
+    }
+    if !has_android_apk {
         bail!("No Android APK covered by SHA256SUMS in {}", dir.display());
     }
 
@@ -219,7 +326,6 @@ fn validate_release(args: &Args) -> Result<()> {
         }
     }
 
-    // install any unverified package. When present it must describe the final
     let manifest_path = dir.join("portable-manifest.json");
     if manifest_path.is_file() {
         let raw = std::fs::read_to_string(&manifest_path)?;
@@ -276,12 +382,19 @@ mod tests {
             path
         }
 
-        fn sums(&self) {
+        fn sums(&self, expectation: &ReleaseExpectation) {
             let args = Args::parse_from(vec![
                 "--dir".into(),
                 self.0.to_string_lossy().into_owned(),
                 "--out".into(),
                 self.0.join(SUMS_FILE).to_string_lossy().into_owned(),
+                "--version".into(),
+                expectation.version.clone(),
+                "--android-mode".into(),
+                match expectation.android_mode {
+                    AndroidMode::Signed => "signed".into(),
+                    AndroidMode::Unsigned => "unsigned".into(),
+                },
             ])
             .unwrap();
             sha256sums(&args).unwrap();
@@ -292,6 +405,21 @@ mod tests {
         }
     }
 
+    fn signed(version: &str) -> ReleaseExpectation {
+        ReleaseExpectation {
+            version: version.to_string(),
+            android_mode: AndroidMode::Signed,
+            abis: clashedge_tools::release_android_abis().unwrap(),
+        }
+    }
+
+    fn unsigned(version: &str) -> ReleaseExpectation {
+        ReleaseExpectation {
+            android_mode: AndroidMode::Unsigned,
+            ..signed(version)
+        }
+    }
+
     impl Drop for Fixture {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -299,38 +427,121 @@ mod tests {
     }
 
     #[test]
-    fn covers_only_product_assets() {
+    fn covers_only_current_version_assets_for_the_signing_mode() {
         let fx = Fixture::new();
-        fx.write("ClashEdge-portable-win64.zip", b"zip");
-        fx.write("ClashEdge-android-1.0.0-arm64-v8a.apk", b"apk");
+        let expectation = signed("1.0.0");
+        let zip = clashedge_tools::portable_zip_name("1.0.0").unwrap();
+        let apk =
+            clashedge_tools::release_asset_name("android-apk", "1.0.0", Some("arm64-v8a")).unwrap();
+        fx.write(&zip, b"zip");
+        fx.write(&apk, b"apk");
         fx.write("portable-manifest.json", b"{}");
-        fx.write("ClashEdge-portable-win64.zip.sha256", b"per-file");
+        fx.write(&format!("{zip}.sha256"), b"per-file");
+        fx.write("ClashEdge-portable-win64.zip", b"stale");
         fx.write("make-update-manifest.exe", b"tool");
-        fx.sums();
+        fx.sums(&expectation);
         let text = std::fs::read_to_string(fx.sum_path()).unwrap();
-        assert!(text.contains("  ClashEdge-portable-win64.zip\n"));
-        assert!(text.contains("  ClashEdge-android-1.0.0-arm64-v8a.apk\n"));
+        assert!(text.contains(&format!("  {zip}\n")));
+        assert!(text.contains(&format!("  {apk}\n")));
         assert!(text.contains("  portable-manifest.json\n"));
         assert!(!text.contains(".sha256"));
         assert!(!text.contains("make-update-manifest.exe"));
+        let assets = release_assets(&fx.0, &expectation).unwrap();
+        assert_eq!(assets, vec![apk, zip, "portable-manifest.json".to_string()]);
+    }
+
+    #[test]
+    fn rejects_stale_version_unknown_abi_and_mixed_signing_state() {
+        let fx = Fixture::new();
+        let expectation = signed("1.0.0");
+
+        let stale = clashedge_tools::release_asset_name("linux-deb", "0.9.0", None).unwrap();
+        fx.write(&stale, b"deb");
+        assert!(release_assets(&fx.0, &expectation).is_err());
+        std::fs::remove_file(fx.0.join(&stale)).unwrap();
+
+        let unknown_abi = "ClashEdge-android-1.0.0-x86_64.apk";
+        fx.write(unknown_abi, b"apk");
+        assert!(release_assets(&fx.0, &expectation).is_err());
+        std::fs::remove_file(fx.0.join(unknown_abi)).unwrap();
+
+        let unsigned_apk =
+            clashedge_tools::release_asset_name("android-apk-unsigned", "1.0.0", Some("arm64-v8a"))
+                .unwrap();
+        fx.write(&unsigned_apk, b"apk");
+        assert!(release_assets(&fx.0, &expectation).is_err());
+        assert!(release_assets(&fx.0, &unsigned("1.0.0")).is_ok());
+        assert!(release_assets(&fx.0, &expectation).is_err());
     }
 
     #[test]
     fn detects_tampering_and_missing_or_new_assets() {
         let fx = Fixture::new();
+        let expectation = signed("1.0.0");
         fx.write("ClashEdge-android-1.0.0-arm64-v8a.apk", b"apk");
-        fx.sums();
-        let entries = verify_sums(&fx.0, &fx.sum_path()).unwrap();
+        fx.sums(&expectation);
+        let entries = verify_sums(&fx.0, &fx.sum_path(), &expectation).unwrap();
         assert_eq!(entries.len(), 1);
 
         fx.write("ClashEdge-android-1.0.0-arm64-v8a.apk", b"tampered");
-        assert!(verify_sums(&fx.0, &fx.sum_path()).is_err());
+        assert!(verify_sums(&fx.0, &fx.sum_path(), &expectation).is_err());
 
         fx.write("ClashEdge-android-1.0.0-arm64-v8a.apk", b"apk");
-        assert!(verify_sums(&fx.0, &fx.sum_path()).is_ok());
+        assert!(verify_sums(&fx.0, &fx.sum_path(), &expectation).is_ok());
 
-        fx.write("ClashEdge-desktop-1.0.0.dmg", b"dmg");
-        assert!(verify_sums(&fx.0, &fx.sum_path()).is_err());
+        let dmg = clashedge_tools::release_asset_name("macos-dmg", "1.0.0", None).unwrap();
+        fx.write(&dmg, b"dmg");
+        assert!(verify_sums(&fx.0, &fx.sum_path(), &expectation).is_err());
+    }
+
+    #[test]
+    fn validate_release_binds_version_signing_mode_and_zip() {
+        let fx = Fixture::new();
+        let expectation = signed("1.0.0");
+        let zip = clashedge_tools::portable_zip_name("1.0.0").unwrap();
+        fx.write(&zip, b"zip");
+        let apk =
+            clashedge_tools::release_asset_name("android-apk", "1.0.0", Some("arm64-v8a")).unwrap();
+        fx.write(&apk, b"apk");
+        fx.sums(&expectation);
+
+        let validate = |zip_name: &str, mode: &str| {
+            let args = Args::parse_from(vec![
+                "--release-dir".into(),
+                fx.0.to_string_lossy().into_owned(),
+                "--zip-name".into(),
+                zip_name.into(),
+                "--version".into(),
+                "1.0.0".into(),
+                "--android-mode".into(),
+                mode.into(),
+            ])
+            .unwrap();
+            validate_release(&args)
+        };
+        validate(&zip, "signed").unwrap();
+        assert!(validate("ClashEdge-desktop-0.9.0-win64.zip", "signed").is_err());
+        assert!(validate(&zip, "unsigned").is_err());
+
+        let fx_aab = Fixture::new();
+        fx_aab.write(&zip, b"zip");
+        let aab =
+            clashedge_tools::release_asset_name("android-aab-unsigned", "1.0.0", Some("arm64-v8a"))
+                .unwrap();
+        fx_aab.write(&aab, b"aab");
+        fx_aab.sums(&unsigned("1.0.0"));
+        let args = Args::parse_from(vec![
+            "--release-dir".into(),
+            fx_aab.0.to_string_lossy().into_owned(),
+            "--zip-name".into(),
+            zip.clone(),
+            "--version".into(),
+            "1.0.0".into(),
+            "--android-mode".into(),
+            "unsigned".into(),
+        ])
+        .unwrap();
+        assert!(validate_release(&args).is_err());
     }
 
     #[test]
@@ -467,10 +678,11 @@ mod tests {
         use minisign::{KeyAlgorithm, KeyPair};
 
         let fx = Fixture::new();
-        let payload = fx.write("ClashEdge-portable-win64.zip", b"portable zip bytes");
+        let zip = clashedge_tools::portable_zip_name("9.9.9").unwrap();
+        let payload = fx.write(&zip, b"portable zip bytes");
         let payload_sha = sha256_file(&payload).unwrap();
         let manifest = format!(
-            "{{\"version\":\"9.9.9\",\"url\":\"https://github.com/akaspyrean/clashedge/releases/download/v9.9.9/ClashEdge-portable-win64.zip\",\"sha256\":\"{payload_sha}\",\"notes\":\"contract test\",\"released_at\":1700000000}}"
+            "{{\"version\":\"9.9.9\",\"url\":\"https://github.com/akaspyrean/clashedge/releases/download/v9.9.9/{zip}\",\"sha256\":\"{payload_sha}\",\"notes\":\"contract test\",\"released_at\":1700000000}}"
         );
         let manifest_path = fx.write("portable-manifest.json", manifest.as_bytes());
 
@@ -511,10 +723,17 @@ mod tests {
 
     const HELPER_COMMANDS: &[(&str, &[&str])] = &[
         ("extract-inner", &["zip", "out"]),
-        ("sha256sums", &["dir", "out"]),
-        ("verify-sha256sums", &["dir", "file"]),
+        ("sha256sums", &["dir", "out", "version", "android-mode"]),
+        (
+            "verify-sha256sums",
+            &["dir", "file", "version", "android-mode"],
+        ),
         ("unwrap-minisig", &["in", "out"]),
-        ("validate-release", &["release-dir", "zip-name"]),
+        (
+            "validate-release",
+            &["release-dir", "zip-name", "version", "android-mode"],
+        ),
+        ("list-assets", &["dir", "version", "android-mode"]),
     ];
 
     const TOOL_OPTIONS: &[(&str, &[&str])] = &[
@@ -522,6 +741,7 @@ mod tests {
         (
             "package-portable",
             &[
+                "version",
                 "root",
                 "release-exe",
                 "launcher-exe",
@@ -635,9 +855,11 @@ mod tests {
                 }
             }
         }
-        assert!(
-            helper_commands.contains("unwrap-minisig"),
-            "the release workflow must unwrap the Tauri signature, got {helper_commands:?}"
-        );
+        for required in ["unwrap-minisig", "list-assets", "validate-release"] {
+            assert!(
+                helper_commands.contains(required),
+                "the release workflow must use release-helper {required}, got {helper_commands:?}"
+            );
+        }
     }
 }

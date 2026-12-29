@@ -34,7 +34,7 @@ export function expectedJobs(impact: Record<string, boolean> | null, event: stri
     "quality-rust": yes("rust"),
     "quality-windows": yes("windows"),
     "dependency-policy": yes("rust", "ui"),
-    "ci-contract": yes("ci"),
+    "ci-contract": yes("ci", "release_contract"),
     "ios-core": yes("ios_core") && !yes("ios_build"),
     "ios-tauri": yes("ios_build"),
     "desktop-cross": yes("macos", "linux"),

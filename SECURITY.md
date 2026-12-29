@@ -51,6 +51,6 @@ Verify a downloaded release:
 
 ```powershell
 # Compute the hash and compare with the matching line in SHA256SUMS
-Get-FileHash ClashEdge-portable-win64.zip -Algorithm SHA256
+Get-FileHash ClashEdge-desktop-<version>-win64.zip -Algorithm SHA256
 Get-Content SHA256SUMS
 ```

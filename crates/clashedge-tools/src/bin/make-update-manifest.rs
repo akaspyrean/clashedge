@@ -3,8 +3,6 @@ use clashedge_tools::{sha256_file, unix_now, Args};
 use serde::Serialize;
 use std::path::PathBuf;
 
-const ZIP_ASSET: &str = "ClashEdge-portable-win64.zip";
-
 #[derive(Serialize)]
 struct Manifest {
     version: String,
@@ -23,24 +21,25 @@ fn main() -> Result<()> {
     let out = PathBuf::from(args.get("out").unwrap_or("portable-manifest.json"));
     let notes = args.get("notes").unwrap_or("");
 
-    let artifact = dist.join(ZIP_ASSET);
+    let asset = clashedge_tools::portable_zip_name(version)?;
+    let artifact = dist.join(&asset);
     if !artifact.is_file() {
         bail!(
-            "{ZIP_ASSET} not found in {} - refusing to write a manifest",
+            "{asset} not found in {} - refusing to write a manifest",
             dist.display()
         );
     }
 
     let manifest = Manifest {
         version: version.to_string(),
-        url: format!("https://github.com/{repo}/releases/download/{tag}/{ZIP_ASSET}"),
+        url: format!("https://github.com/{repo}/releases/download/{tag}/{asset}"),
         sha256: sha256_file(&artifact)?,
         notes: notes.to_string(),
         released_at: unix_now(),
     };
     std::fs::write(&out, serde_json::to_string_pretty(&manifest)? + "\n")?;
     println!(
-        "wrote {} ({ZIP_ASSET}, sha256={}...)",
+        "wrote {} ({asset}, sha256={}...)",
         out.display(),
         &manifest.sha256[..16.min(manifest.sha256.len())]
     );
@@ -53,9 +52,12 @@ mod tests {
 
     #[test]
     fn emitted_manifest_matches_the_shared_fixture() {
+        let asset = clashedge_tools::portable_zip_name("9.9.9").unwrap();
         let manifest = Manifest {
             version: "9.9.9".to_string(),
-            url: "https://github.com/akaspyrean/clashedge/releases/download/v9.9.9/ClashEdge-portable-win64.zip".to_string(),
+            url: format!(
+                "https://github.com/akaspyrean/clashedge/releases/download/v9.9.9/{asset}"
+            ),
             sha256: "0".repeat(64),
             notes: "shared fixture".to_string(),
             released_at: 1_700_000_000,

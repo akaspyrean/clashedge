@@ -17,6 +17,12 @@ pub struct ProxySubgroupInfo {
     pub is_selected: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TakeoverStatus {
+    pub system_proxy_active: Option<bool>,
+    pub tun_active: Option<bool>,
+}
+
 /// 「不透明 ID → (组名, 节点名)」映射。调用方必须在 `set_menu` 成功后再
 pub fn build_tray_menu(
     app: &AppHandle,
@@ -217,64 +223,71 @@ fn build_proxy_group_items(
     Ok((items, id_map))
 }
 
-fn tray_status_color(
-    config: &Config,
-    core_status: &CoreStatus,
-    light_taskbar: bool,
-) -> (u8, u8, u8, u8) {
+fn tray_mode_color(mode: &str) -> (u8, u8, u8, u8) {
     use crate::design_tokens as token;
-    let (idle, rule, global, direct) = if light_taskbar {
-        (
-            token::TRAY_INDICATOR_IDLE_LIGHT,
-            token::TRAY_INDICATOR_RULE_LIGHT,
-            token::TRAY_INDICATOR_GLOBAL_LIGHT,
-            token::TRAY_INDICATOR_DIRECT_LIGHT,
-        )
-    } else {
-        (
-            token::TRAY_INDICATOR_IDLE_DARK,
-            token::TRAY_INDICATOR_RULE_DARK,
-            token::TRAY_INDICATOR_GLOBAL_DARK,
-            token::TRAY_INDICATOR_DIRECT_DARK,
-        )
-    };
-    if !matches!(core_status, CoreStatus::Running) {
-        return idle;
-    }
-    match config.general.proxy_mode.as_str() {
-        "global" => global,
-        "direct" => direct,
-        _ => rule,
+    match mode {
+        "global" => token::TRIDENT_STATUS_GLOBAL_LIGHT,
+        "direct" => token::TRIDENT_STATUS_DIRECT_LIGHT,
+        _ => token::TRIDENT_STATUS_RULE_LIGHT,
     }
 }
 
-fn status_line_mask(img: &image::RgbaImage) -> Vec<bool> {
+fn tray_status_color(
+    config: &Config,
+    core_status: &CoreStatus,
+    system_proxy_active: Option<bool>,
+    tun_active: Option<bool>,
+) -> (u8, u8, u8, u8) {
+    use crate::design_tokens as token;
+    match core_status {
+        CoreStatus::Error(_) | CoreStatus::Degraded { .. } => token::TRIDENT_STATUS_ERROR_LIGHT,
+        CoreStatus::Stopped => {
+            if system_proxy_active == Some(true) || tun_active == Some(true) {
+                token::TRIDENT_STATUS_ERROR_LIGHT
+            } else {
+                token::TRIDENT_STATUS_STOPPED_LIGHT
+            }
+        }
+        CoreStatus::Starting => token::TRIDENT_STATUS_STOPPED_LIGHT,
+        CoreStatus::Recovering { .. } => token::TRIDENT_STATUS_ERROR_LIGHT,
+        CoreStatus::Stopping => {
+            if system_proxy_active == Some(true) || tun_active == Some(true) {
+                tray_mode_color(&config.general.proxy_mode)
+            } else {
+                token::TRIDENT_STATUS_STOPPED_LIGHT
+            }
+        }
+        CoreStatus::Running => {
+            if (config.general.system_proxy && system_proxy_active != Some(true))
+                || (config.tun.enable && tun_active != Some(true))
+            {
+                token::TRIDENT_STATUS_ERROR_LIGHT
+            } else if system_proxy_active == Some(true) || tun_active == Some(true) {
+                tray_mode_color(&config.general.proxy_mode)
+            } else {
+                token::TRIDENT_STATUS_STOPPED_LIGHT
+            }
+        }
+    }
+}
+
+fn status_trident_mask(img: &image::RgbaImage) -> Vec<bool> {
     let (width, height) = img.dimensions();
-    let mut mask = vec![false; (width * height) as usize];
-    let mut visited = vec![false; mask.len()];
-    let mut selected = Vec::new();
-    let mut selected_bottom = 0;
-    // The middle ribbon reaches furthest down; the short right sweep stays decorative.
+    let mut visited = vec![false; (width * height) as usize];
+    let mut largest = Vec::new();
     for y in 0..height {
         for x in 0..width {
             let start = (y * width + x) as usize;
-            if visited[start] {
+            if visited[start] || !is_trident_pixel(img.get_pixel(x, y).0) {
                 continue;
             }
-            let [r, g, b, a] = img.get_pixel(x, y).0;
-            if a == 0 || r < 128 || g < 128 || b < 160 {
-                continue;
-            }
-
             let mut component = Vec::new();
             let mut pending = vec![start];
-            let mut bottom = y;
             visited[start] = true;
             while let Some(index) = pending.pop() {
                 component.push(index);
                 let current_x = index as u32 % width;
                 let current_y = index as u32 / width;
-                bottom = bottom.max(current_y);
                 for (next_x, next_y) in [
                     (current_x.saturating_sub(1), current_y),
                     (current_x + 1, current_y),
@@ -285,45 +298,57 @@ fn status_line_mask(img: &image::RgbaImage) -> Vec<bool> {
                         continue;
                     }
                     let next = (next_y * width + next_x) as usize;
-                    if visited[next] {
-                        continue;
-                    }
-                    let [r, g, b, a] = img.get_pixel(next_x, next_y).0;
-                    if a > 0 && r >= 128 && g >= 128 && b >= 160 {
+                    if !visited[next] && is_trident_pixel(img.get_pixel(next_x, next_y).0) {
                         visited[next] = true;
                         pending.push(next);
                     }
                 }
             }
-            if bottom > selected_bottom
-                || (bottom == selected_bottom && component.len() > selected.len())
-            {
-                selected = component;
-                selected_bottom = bottom;
+            if component.len() > largest.len() {
+                largest = component;
             }
         }
     }
-    for index in selected {
+    let mut mask = vec![false; (width * height) as usize];
+    for index in largest {
         mask[index] = true;
     }
     mask
 }
 
+fn is_trident_pixel([r, _, _, a]: [u8; 4]) -> bool {
+    let bg = crate::design_tokens::TRIDENT_BRAND_BACKGROUND_LIGHT;
+    a >= 0x80 && r > bg.0 + 8
+}
+
+fn tint_trident_pixel(pixel: [u8; 4], color: (u8, u8, u8)) -> [u8; 4] {
+    let bg = crate::design_tokens::TRIDENT_BRAND_BACKGROUND_LIGHT;
+    let coverage = (pixel[0].saturating_sub(bg.0) as f32 / (0xFF - bg.0) as f32).clamp(0.0, 1.0);
+    let blend = |foreground: u8, background: u8| {
+        (foreground as f32 * coverage + background as f32 * (1.0 - coverage)).round() as u8
+    };
+    [
+        blend(color.0, bg.0),
+        blend(color.1, bg.1),
+        blend(color.2, bg.2),
+        pixel[3],
+    ]
+}
+
 pub fn build_tray_icon(
     config: &Config,
     core_status: &CoreStatus,
+    system_proxy_active: Option<bool>,
+    tun_active: Option<bool>,
 ) -> crate::util::error::Result<tauri::image::Image<'static>> {
     let bytes = include_bytes!("../../icons/32x32.png");
     let img = image::load_from_memory(bytes)
         .map_err(|e| crate::util::error::Error::Other(format!("tray icon decode failed: {}", e)))?
         .to_rgba8();
     let (w, h) = img.dimensions();
-    let status_mask = status_line_mask(&img);
-    let (status_r, status_g, status_b, _) = tray_status_color(
-        config,
-        core_status,
-        crate::util::autostart::is_light_taskbar(),
-    );
+    let status_mask = status_trident_mask(&img);
+    let (status_r, status_g, status_b, _) =
+        tray_status_color(config, core_status, system_proxy_active, tun_active);
 
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
@@ -333,7 +358,10 @@ pub fn build_tray_icon(
             if a == 0 {
                 rgba.extend_from_slice(&[r, g, b, a]);
             } else if status_mask[index] {
-                rgba.extend_from_slice(&[status_r, status_g, status_b, a]);
+                rgba.extend_from_slice(&tint_trident_pixel(
+                    [r, g, b, a],
+                    (status_r, status_g, status_b),
+                ));
             } else {
                 rgba.extend_from_slice(&[r, g, b, a]);
             }
@@ -384,7 +412,12 @@ pub fn build_tray(app: &AppHandle) -> crate::util::error::Result<()> {
             });
         });
 
-    builder = builder.icon(build_tray_icon(&config, &CoreStatus::default())?);
+    builder = builder.icon(build_tray_icon(
+        &config,
+        &CoreStatus::default(),
+        None,
+        None,
+    )?);
 
     let tray = builder
         .build(app)
@@ -402,6 +435,7 @@ pub fn update_tray_menu(
     app: &AppHandle,
     tray: &tauri::tray::TrayIcon,
     core_status: &CoreStatus,
+    takeover: TakeoverStatus,
     proxies: &[ProxyGroupInfo],
     config: &Config,
     i18n: &I18n,
@@ -410,8 +444,13 @@ pub fn update_tray_menu(
     tray.set_menu(Some(menu))
         .map_err(crate::util::error::Error::from)?;
     crate::tray::replace_tray_menu_map(id_map);
-    tray.set_icon(Some(build_tray_icon(config, core_status)?))
-        .map_err(crate::util::error::Error::from)?;
+    tray.set_icon(Some(build_tray_icon(
+        config,
+        core_status,
+        takeover.system_proxy_active,
+        takeover.tun_active,
+    )?))
+    .map_err(crate::util::error::Error::from)?;
     let tooltip = tray_tooltip(config);
     tray.set_tooltip(Some(&tooltip))
         .map_err(crate::util::error::Error::from)
@@ -422,36 +461,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tray_palette_tracks_proxy_state_and_mode() {
+    fn tray_palette_matches_confirmed_trident_tokens() {
+        use crate::design_tokens as token;
         let mut config = crate::config::model::Config::default();
+        config.general.proxy_mode = "rule".to_string();
         config.general.system_proxy = false;
         config.tun.enable = false;
-        let idle = tray_status_color(&config, &CoreStatus::Stopped, true);
-        config.general.proxy_mode = "rule".to_string();
-        let rule = tray_status_color(&config, &CoreStatus::Running, true);
-        config.general.proxy_mode = "global".to_string();
-        let global = tray_status_color(&config, &CoreStatus::Running, true);
-        config.general.proxy_mode = "direct".to_string();
-        let direct = tray_status_color(&config, &CoreStatus::Running, true);
-        for (a, b) in [
-            (idle, rule),
-            (rule, global),
-            (global, direct),
-            (direct, idle),
-        ] {
-            assert_ne!(a, b, "each state needs its own colour");
-        }
-        config.general.proxy_mode = "rule".to_string();
-        assert_eq!(tray_status_color(&config, &CoreStatus::Running, true), rule);
-        config.general.proxy_mode = "direct".to_string();
         assert_eq!(
-            tray_status_color(&config, &CoreStatus::Running, true),
-            direct
+            tray_status_color(&config, &CoreStatus::Stopped, Some(false), Some(false)),
+            token::TRIDENT_STATUS_STOPPED_LIGHT
         );
-        assert_eq!(tray_status_color(&config, &CoreStatus::Stopped, true), idle);
         assert_eq!(
-            tray_status_color(&config, &CoreStatus::Error("missing core".into()), true),
-            idle
+            tray_status_color(&config, &CoreStatus::Stopping, Some(false), Some(false)),
+            token::TRIDENT_STATUS_STOPPED_LIGHT
+        );
+        assert_eq!(
+            tray_status_color(&config, &CoreStatus::Running, Some(true), Some(false)),
+            token::TRIDENT_STATUS_RULE_LIGHT
+        );
+        config.general.proxy_mode = "global".to_string();
+        assert_eq!(
+            tray_status_color(&config, &CoreStatus::Running, Some(true), Some(false)),
+            token::TRIDENT_STATUS_GLOBAL_LIGHT
+        );
+        config.general.proxy_mode = "direct".to_string();
+        assert_eq!(
+            tray_status_color(&config, &CoreStatus::Running, Some(true), Some(false)),
+            token::TRIDENT_STATUS_DIRECT_LIGHT
+        );
+        assert_eq!(
+            tray_status_color(&config, &CoreStatus::Starting, Some(false), Some(false)),
+            token::TRIDENT_STATUS_STOPPED_LIGHT
         );
         assert_eq!(
             tray_status_color(
@@ -460,30 +500,71 @@ mod tests {
                     reason: "restart".into(),
                     attempt: 1,
                 },
-                true,
+                Some(false),
+                Some(false)
             ),
-            idle
+            token::TRIDENT_STATUS_ERROR_LIGHT
+        );
+        assert_eq!(
+            tray_status_color(
+                &config,
+                &CoreStatus::Error("missing core".into()),
+                Some(false),
+                Some(false)
+            ),
+            token::TRIDENT_STATUS_ERROR_LIGHT
+        );
+        assert_eq!(
+            tray_status_color(
+                &config,
+                &CoreStatus::Degraded {
+                    reason: "link".into()
+                },
+                Some(false),
+                Some(false)
+            ),
+            token::TRIDENT_STATUS_ERROR_LIGHT
+        );
+        assert_eq!(
+            tray_status_color(&config, &CoreStatus::Running, Some(false), Some(false)),
+            token::TRIDENT_STATUS_STOPPED_LIGHT
+        );
+        config.general.system_proxy = true;
+        assert_eq!(
+            tray_status_color(&config, &CoreStatus::Running, Some(false), Some(false)),
+            token::TRIDENT_STATUS_ERROR_LIGHT
+        );
+        assert_eq!(
+            tray_status_color(&config, &CoreStatus::Stopping, Some(false), Some(true)),
+            token::TRIDENT_STATUS_DIRECT_LIGHT
         );
     }
 
     #[test]
-    fn tray_status_recolours_the_middle_ribbon_only() {
+    fn tray_status_recolours_only_the_trident_keeping_brand_background() {
+        use crate::design_tokens as token;
         let source = image::load_from_memory(include_bytes!("../../icons/32x32.png"))
             .expect("source icon")
             .to_rgba8();
-        let status_mask = status_line_mask(&source);
-        let (width, _) = source.dimensions();
-        assert!(status_mask[(24 * width + 10) as usize]);
-        assert!(!status_mask[(18 * width + 27) as usize]);
-        assert!(!status_mask[(9 * width + 15) as usize]);
+        let status_mask = status_trident_mask(&source);
+        let (width, height) = source.dimensions();
+        assert!(status_mask[(height / 2 * width + width / 2) as usize]);
+        assert!(!status_mask[(width + 1) as usize]);
+        assert!(status_mask.iter().filter(|selected| **selected).count() > 100);
 
-        let mut rule_config = crate::config::model::Config::default();
-        rule_config.general.system_proxy = true;
-        rule_config.general.proxy_mode = "rule".to_string();
-        let mut global_config = rule_config.clone();
-        global_config.general.proxy_mode = "global".to_string();
-        let rule = build_tray_icon(&rule_config, &CoreStatus::Running).expect("rule icon");
-        let global = build_tray_icon(&global_config, &CoreStatus::Running).expect("global icon");
+        let mut config = crate::config::model::Config::default();
+        config.general.proxy_mode = "rule".to_string();
+        config.general.system_proxy = false;
+        let rule = build_tray_icon(&config, &CoreStatus::Running, Some(true), Some(false))
+            .expect("rule icon");
+        config.general.proxy_mode = "global".to_string();
+        let global = build_tray_icon(
+            &global_config_for_mode("global"),
+            &CoreStatus::Running,
+            Some(true),
+            Some(false),
+        )
+        .expect("global icon");
         let changed: Vec<usize> = rule
             .rgba()
             .as_chunks::<4>()
@@ -495,6 +576,63 @@ mod tests {
             .collect();
         assert!(!changed.is_empty());
         assert!(changed.iter().all(|index| status_mask[*index]));
+
+        let error_icon = build_tray_icon(
+            &config,
+            &CoreStatus::Error("crash".into()),
+            Some(false),
+            Some(false),
+        )
+        .expect("error icon");
+        let pixel = |index: usize| {
+            let offset = index * 4;
+            let rgba = error_icon.rgba();
+            [
+                rgba[offset],
+                rgba[offset + 1],
+                rgba[offset + 2],
+                rgba[offset + 3],
+            ]
+        };
+        let tuple = |t: (u8, u8, u8, u8)| [t.0, t.1, t.2, t.3];
+        assert_eq!(
+            pixel((16 * width + 2) as usize),
+            tuple(token::TRIDENT_BRAND_BACKGROUND_LIGHT)
+        );
+        assert_eq!(
+            pixel((16 * width + 16) as usize),
+            tuple(token::TRIDENT_STATUS_ERROR_LIGHT)
+        );
+    }
+
+    fn global_config_for_mode(mode: &str) -> crate::config::model::Config {
+        let mut config = crate::config::model::Config::default();
+        config.general.proxy_mode = mode.to_string();
+        config
+    }
+
+    #[test]
+    fn tray_multisize_assets_remain_recognisable() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../design/brand/trident-sizes");
+        for size in [16u32, 20, 24, 32, 48] {
+            let path = root.join(format!("{}x{}.png", size, size));
+            let bytes = std::fs::read(&path).expect("multi-size icon asset");
+            let img = image::load_from_memory(&bytes)
+                .expect("decode multi-size icon")
+                .to_rgba8();
+            assert_eq!(img.dimensions(), (size, size));
+            let trident = status_trident_mask(&img)
+                .iter()
+                .filter(|selected| **selected)
+                .count();
+            assert!(
+                trident >= 40,
+                "trident not recognisable at {}px: {}",
+                size,
+                trident
+            );
+        }
     }
 
     #[test]

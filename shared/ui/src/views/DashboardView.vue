@@ -17,6 +17,7 @@ import { pollIntervalFor, useConnectionsStore } from "@/stores/connections";
 import { useCoreStore } from "@/stores/core";
 import { useUpdateStatusStore } from "@/stores/updateStatus";
 import { formatBytes, splitRate } from "@/utils/format";
+import { resolveTridentState } from "@/utils/trident-status";
 
 const { t } = useI18n();
 const core = useCoreStore();
@@ -104,25 +105,51 @@ const subUpdateError = computed(() => {
 });
 
 const running = computed(() => core.status.running);
-
-const coreError = computed(() => (core.status.status ?? "").startsWith("error:"));
-const vpnSupported = computed(() => core.status.vpn_supported === true);
 const vpnRunning = computed(() => core.status.vpn_running === true);
-const carrying = computed(() => config.systemProxy || config.tunEnabled || vpnRunning.value);
+const tridentState = computed(() =>
+  resolveTridentState(core.status.status ?? "stopped", core.status.link ?? "unknown", config.proxyMode, {
+    systemProxyRequired: config.systemProxy,
+    systemProxyActive: core.status.system_proxy_active,
+    tunRequired: config.tunEnabled,
+    tunActive: core.status.tun_active === true || vpnRunning.value,
+  }),
+);
+const takeoverFailed = computed(
+  () =>
+    running.value &&
+    ((config.systemProxy && core.status.system_proxy_active !== true) ||
+      (config.tunEnabled && core.status.tun_active !== true)),
+);
+const takeoverResidual = computed(
+  () =>
+    !running.value &&
+    (core.status.system_proxy_active === true || core.status.tun_active === true),
+);
+const coreError = computed(
+  () => tridentState.value === "error",
+);
+const vpnSupported = computed(() => core.status.vpn_supported === true);
+const carrying = computed(
+  () =>
+    core.status.system_proxy_active === true ||
+    core.status.tun_active === true ||
+    vpnRunning.value,
+);
 const coreState = computed<CoreState>(() => {
-  if (core.starting) return "starting";
   if (coreError.value) return "error";
-  // 后台自愈/重启也会进入 starting；running=false 时不能误显示为已停止。
   const status = core.status.status ?? "";
-  if (status === "starting" || status.startsWith("recovering")) return "starting";
+  if (core.starting || status === "starting") return "starting";
   return running.value ? "running" : "stopped";
 });
 const coreErrorMessage = computed(() => {
   if (!coreError.value) return undefined;
   const status = core.status.status ?? "";
-  const prefix = "error: ";
-  const idx = status.indexOf(prefix);
-  return idx >= 0 ? status.slice(idx + prefix.length) : undefined;
+  if (status.startsWith("error:")) return status.slice("error:".length).trim();
+  if (status.startsWith("degraded:")) return status.slice("degraded:".length).trim();
+  if (core.status.link === "degraded") return t("dashboard.status_link_degraded");
+  if (takeoverResidual.value) return t("dashboard.status_takeover_residual");
+  if (takeoverFailed.value) return t("dashboard.status_takeover_failed");
+  return t("common.error");
 });
 const linkDegraded = computed(() => core.status.link === "degraded");
 const coreLabel = computed(() => {
@@ -136,7 +163,7 @@ const coreActionBusy = ref(false);
 const coreAction = useAction(coreActionBusy);
 const startStop = useAction();
 const onToggleCore = () =>
-  startStop.run(() => (running.value && !coreError.value ? core.stop() : core.start()));
+  startStop.run(() => (running.value ? core.stop() : core.start()));
 const onRestart = () => coreAction.run(() => core.restart());
 const onReload = () => coreAction.run(() => core.reload());
 
@@ -173,7 +200,13 @@ const sessionLine = computed(() =>
   <div class="page">
     <div class="dash-grid">
       <section class="ce-card core-card" :aria-label="$t('dashboard.core_status')">
-        <CeStatusCore :state="coreState" :label="coreLabel" :error-message="coreErrorMessage" @toggle="onToggleCore">
+        <CeStatusCore
+          :state="coreState"
+          :operation="running ? 'stop' : 'start'"
+          :label="coreLabel"
+          :error-message="coreErrorMessage"
+          @toggle="onToggleCore"
+        >
           <template #info>
             <div class="core-info">
               <div class="core-info-line">
@@ -186,7 +219,11 @@ const sessionLine = computed(() =>
             <div class="ce-core__actions">
               <span
                 class="core-status-label"
-                :class="{ 'is-idle': running && !carrying && !linkDegraded, 'is-warn': linkDegraded, 'is-error': coreError }"
+                :class="{
+                  'is-idle': running && !carrying && !linkDegraded,
+                  'is-warn': linkDegraded,
+                  'is-error': coreError,
+                }"
                 role="status"
               >{{ statusText }}</span>
 
@@ -370,22 +407,29 @@ const sessionLine = computed(() =>
   background: var(--ce-idle);
 }
 
-.core-card :deep(.ce-core[data-state="running"]) .core-status-label:not(.is-idle) {
+.core-card :deep(.ce-core[data-state="running"]) .core-status-label:not(.is-idle):not(.is-warn):not(.is-error) {
   background: var(--ce-success-soft);
   color: var(--ce-success-fg);
 }
 
-.core-card :deep(.ce-core[data-state="running"]) .core-status-label:not(.is-idle)::before {
+.core-card :deep(.ce-core[data-state="running"]) .core-status-label:not(.is-idle):not(.is-warn):not(.is-error)::before {
   background: var(--ce-success-solid);
 }
 
-.core-status-label.is-idle,
+.core-status-label.is-idle {
+  background: var(--ce-fill-soft);
+  color: var(--ce-text-secondary);
+}
+
+.core-status-label.is-idle::before {
+  background: var(--ce-idle);
+}
+
 .core-status-label.is-warn {
   background: var(--ce-warning-soft);
   color: var(--ce-warning-fg);
 }
 
-.core-status-label.is-idle::before,
 .core-status-label.is-warn::before {
   background: var(--ce-warning-solid);
 }

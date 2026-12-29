@@ -51,6 +51,7 @@ pub struct AppState {
     pub tray: std::sync::Mutex<Option<TrayHandle>>,
     pub log_stream: std::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     pub core_pid_cache: std::sync::atomic::AtomicU32,
+    pub tray_refresh_generation: std::sync::atomic::AtomicU64,
     /// `VERIFIED_UPDATE_TTL` 后缓存失效，必须重新 check_update，
     /// 防止用陈旧清单下载已被撤回/替换的版本。
     pub verified_update: std::sync::Mutex<Option<crate::update::VerifiedUpdate>>,
@@ -67,6 +68,7 @@ impl AppState {
             tray: std::sync::Mutex::new(None),
             log_stream: std::sync::Mutex::new(None),
             core_pid_cache: std::sync::atomic::AtomicU32::new(0),
+            tray_refresh_generation: std::sync::atomic::AtomicU64::new(0),
             verified_update: std::sync::Mutex::new(None),
             link_health: crate::core::link_health::LinkHealthCache::default(),
             traffic_ledger: std::sync::Mutex::new(Default::default()),

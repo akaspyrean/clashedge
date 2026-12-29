@@ -1,0 +1,18 @@
+{
+  "androidAbis": [
+    { "abi": "arm64-v8a", "gradleArtifactPrefix": "app-arm64-" },
+    { "abi": "armeabi-v7a", "gradleArtifactPrefix": "app-arm-" }
+  ],
+  "templates": {
+    "windows-portable": "ClashEdge-desktop-{version}-win64.zip",
+    "macos-dmg": "ClashEdge-desktop-{version}-macos.dmg",
+    "linux-appimage": "ClashEdge-desktop-{version}-linux.AppImage",
+    "linux-deb": "ClashEdge-desktop-{version}-linux.deb",
+    "android-apk": "ClashEdge-android-{version}-{abi}.apk",
+    "android-apk-unsigned": "ClashEdge-android-{version}-{abi}-unsigned.apk",
+    "android-aab": "ClashEdge-android-{version}-{abi}.aab",
+    "android-aab-unsigned": "ClashEdge-android-{version}-{abi}-unsigned.aab",
+    "ios-simulator": "ClashEdge-ios-{version}-simulator.zip",
+    "ios-project": "ClashEdge-ios-{version}-project.zip"
+  }
+}

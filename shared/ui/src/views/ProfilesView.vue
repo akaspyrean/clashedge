@@ -48,6 +48,7 @@ function open(kind: "rename" | "edit" | "ua", name: string, ua?: string | null) 
 }
 
 const refreshing = ref(new Set<string>());
+const activating = ref(new Set<string>());
 const failed = ref(new Set<string>());
 const failedMessages = ref(new Map<string, string>());
 
@@ -57,11 +58,17 @@ function onExport(name: string | null) {
 }
 
 async function onActivate(name: string) {
+  if (activating.value.has(name)) return;
+  activating.value = new Set(activating.value).add(name);
   try {
     await profiles.activate(name);
     notify.ok();
   } catch (e) {
     notify.fail(e);
+  } finally {
+    const next = new Set(activating.value);
+    next.delete(name);
+    activating.value = next;
   }
 }
 
@@ -140,6 +147,7 @@ async function onDelete(name: string) {
         <ProfileCard
           :profile="p"
           :busy="refreshing.has(p.name)"
+          :activating="activating.has(p.name)"
           :failed="failed.has(p.name)"
           :error-message="failedMessages.get(p.name)"
           @activate="onActivate(p.name)"

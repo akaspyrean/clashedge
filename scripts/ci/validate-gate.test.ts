@@ -181,4 +181,7 @@ test("the job contract only requires jobs that the classification needs", () => 
   assert.equal(deps["mihomo-aar"], true);
   assert.equal(deps["android-compile"], false);
   assert.equal(deps["android-product"], true);
+
+  const releaseContract = expectedJobs(classification({ release_contract: true }).impact, "pull_request");
+  assert.equal(releaseContract["ci-contract"], true);
 });
