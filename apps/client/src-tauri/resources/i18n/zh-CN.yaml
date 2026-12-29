@@ -300,6 +300,7 @@ profiles:
   delete: "删除"
   rename: "重命名"
   activate: "激活"
+  activating: "正在激活…"
   update: "更新"
   active: "当前激活"
   enabled: "已启用"
