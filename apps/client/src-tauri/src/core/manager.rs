@@ -239,17 +239,22 @@ impl CoreManager {
         } else {
             None
         };
-        let link = self
-            .app_handle
-            .state::<crate::AppState>()
-            .link_health
-            .get()
-            .as_str();
+        let state = self.app_handle.state::<crate::AppState>();
+        let link = state.link_health.get().as_str();
+        let config = state.config_manager.lock().unwrap().get_config();
+        let expected_proxy =
+            crate::proxy::system_proxy::managed_proxy_config(config.general.mixed_port);
+        let system_proxy_active = crate::proxy::system_proxy::get_system_proxy()
+            .ok()
+            .map(|actual| actual.enabled && actual.address == expected_proxy.address);
+        let tun_active = self.get_tun_enable().await.ok();
         serde_json::json!({
             "running": running,
             "status": status.to_string(),
             "version": version,
             "link": link,
+            "system_proxy_active": system_proxy_active,
+            "tun_active": tun_active,
         })
     }
 

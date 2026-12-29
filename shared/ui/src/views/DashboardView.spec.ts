@@ -124,14 +124,14 @@ describe("Dashboard 状态核心 / 模式 / 快捷切换", () => {
     { name: "GLOBAL", type: "Selector", now: "DIRECT", all: ["DIRECT"] },
   ];
 
-  function mockBackend(opts: { running: boolean; systemProxy?: boolean; tun?: boolean; link?: string; status?: string; vpnSupported?: boolean; vpnRunning?: boolean }) {
+  function mockBackend(opts: { running: boolean; systemProxy?: boolean; systemProxyActive?: boolean; tun?: boolean; tunActive?: boolean; link?: string; status?: string; vpnSupported?: boolean; vpnRunning?: boolean }) {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "get_config") {
         const c = baseConfig({ "system-proxy": opts.systemProxy ?? false });
         c.tun.enable = opts.tun ?? false;
         return Promise.resolve(c);
       }
-      if (cmd === "get_status") return Promise.resolve({ running: opts.running, status: opts.status ?? (opts.running ? "running" : "stopped"), version: "v1.19.2", link: opts.link ?? "unknown", vpn_supported: opts.vpnSupported ?? false, vpn_running: opts.vpnRunning ?? false });
+       if (cmd === "get_status") return Promise.resolve({ running: opts.running, status: opts.status ?? (opts.running ? "running" : "stopped"), version: "v1.19.2", link: opts.link ?? "unknown", vpn_supported: opts.vpnSupported ?? false, vpn_running: opts.vpnRunning ?? false, system_proxy_active: opts.systemProxyActive ?? opts.systemProxy ?? false, tun_active: opts.tunActive ?? opts.tun ?? false });
       if (cmd === "get_proxy_groups") return Promise.resolve(groups);
       return Promise.resolve(undefined);
     });
@@ -152,18 +152,31 @@ describe("Dashboard 状态核心 / 模式 / 快捷切换", () => {
   it("核心运行且系统代理开启 → 显示「已连接」", async () => {
     const w = await mountDashboard({ running: true, systemProxy: true });
     expect(w.find('[role="status"]').text()).toBe("ui.core.running");
+    expect(w.find(".ce-core__button").classes()).toContain("is-status-rule");
   });
 
   it("核心运行但系统代理与 TUN 都关闭 → 如实说明尚未接管流量", async () => {
     const w = await mountDashboard({ running: true });
     expect(w.find('[role="status"]').text()).toBe("dashboard.status_idle");
+    expect(w.find(".ce-core__button").classes()).toContain("is-status-stopped");
   });
 
   it("核心与系统代理都开启但链路巡检判定失活 → 显示降级而不是已连接", async () => {
     const w = await mountDashboard({ running: true, systemProxy: true, link: "degraded" });
     const label = w.find('[role="status"]');
-    expect(label.text()).toBe("dashboard.status_link_degraded");
-    expect(label.classes()).toContain("is-warn");
+    expect(w.find('[role="alert"]').text()).toBe("dashboard.status_link_degraded");
+    expect(label.classes()).toContain("is-error");
+    expect(w.find(".ce-core__button").attributes("aria-label")).toBe("ui.core.aria_stop");
+  });
+
+  it("接管失败显示异常，但首页主按钮仍停止正在运行的核心", async () => {
+    const w = await mountDashboard({ running: true, systemProxy: true, systemProxyActive: false });
+    expect(w.find('[role="status"]').classes()).toContain("is-error");
+    expect(w.find(".ce-core__button").classes()).toContain("is-status-error");
+    expect(w.find(".ce-core__button").attributes("aria-label")).toBe("ui.core.aria_stop");
+    await w.find(".ce-core__button").trigger("click");
+    await flushPromises();
+    expect(invokeMock).toHaveBeenCalledWith("stop_core");
   });
 
   it("后台自愈重启（running=false, status=starting）→ 仍显示启动中且按钮禁用", async () => {
@@ -199,6 +212,7 @@ describe("Dashboard 状态核心 / 模式 / 快捷切换", () => {
     await radios[1].trigger("click");
     await flushPromises();
     expect(invokeMock).toHaveBeenCalledWith("set_proxy_mode", { mode: "global" });
+    expect(w.find(".ce-core__button").classes()).toContain("is-status-global");
   });
 
   it("TUN 开关复用同一 set_tun_mode 动作", async () => {

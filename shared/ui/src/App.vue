@@ -42,19 +42,41 @@ const logoState = computed(() =>
     coreStore.status?.status ?? "stopped",
     coreStore.status?.link ?? "unknown",
     configStore.proxyMode,
+    {
+      systemProxyRequired: configStore.systemProxy,
+      systemProxyActive: coreStore.status?.system_proxy_active ?? false,
+      tunRequired: configStore.tunEnabled,
+      tunActive: coreStore.status?.tun_active ?? false,
+    },
   ),
 );
 const logoLabel = computed(() => {
   const status = coreStore.status?.status ?? "stopped";
   const state = logoState.value;
-  if (state === "error") return t("common.error");
-  if (status.startsWith("recovering:")) {
-    return `${t(`tray.mode_${state}`)} · ${t("dashboard.recovering")}`;
-  }
-  if (status === "starting") return `${t(`tray.mode_${state}`)} · ${t("dashboard.starting")}`;
-  if (status === "stopping") return `${t(`tray.mode_${state}`)} · ${t("dashboard.stopping")}`;
-  if (state === "stopped") return t("dashboard.stopped");
-  return t(`tray.mode_${state}`);
+  const modeLabel = state === "error"
+    ? t("common.error")
+    : state === "stopped"
+      ? status === "running"
+        ? t("dashboard.status_idle")
+        : t("dashboard.stopped")
+      : t(`tray.mode_${state}`);
+  const lifecycleLabel = status.startsWith("recovering:")
+    ? t("dashboard.recovering")
+    : status === "starting"
+      ? t("dashboard.starting")
+      : status === "stopping"
+        ? t("dashboard.stopping")
+        : "";
+  const primaryLabel = lifecycleLabel
+    ? state === "error"
+      ? `${t("common.error")} · ${lifecycleLabel}`
+      : lifecycleLabel
+    : modeLabel;
+  const stateLabel = (value: boolean | null | undefined) =>
+    value === true ? t("common.enabled") : value === false ? t("common.disabled") : t("common.unknown");
+  const systemProxyLabel = `${t("dashboard.system_proxy")}: ${stateLabel(coreStore.status?.system_proxy_active)}`;
+  const tunLabel = `${t("dashboard.tun_mode")}: ${stateLabel(coreStore.status?.tun_active)}`;
+  return [primaryLabel, systemProxyLabel, tunLabel].join(" · ");
 });
 
 onMounted(async () => {
@@ -206,7 +228,6 @@ function onNarrowChange(e: MediaQueryListEvent) {
               v-html="brandMark"
             />
             <span>ClashEdge</span>
-            <span class="brand-status">{{ logoLabel }}</span>
           </h1>
         </div>
         <div class="titlebar-controls">
@@ -340,13 +361,6 @@ function onNarrowChange(e: MediaQueryListEvent) {
 .brand-mark--global :deep(#proxy-status-trident) { fill: var(--ce-trident-status-global); }
 .brand-mark--direct :deep(#proxy-status-trident) { fill: var(--ce-trident-status-direct); }
 .brand-mark--error :deep(#proxy-status-trident) { fill: var(--ce-trident-status-error); }
-
-.brand-status {
-  flex: none;
-  font-weight: 500;
-  color: var(--ce-text-tertiary);
-  white-space: nowrap;
-}
 
 .titlebar-controls {
   flex: none;
