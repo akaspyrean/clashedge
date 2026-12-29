@@ -488,6 +488,15 @@ pub(crate) async fn refresh_tray(app: &AppHandle) -> Result<()> {
             reason: "link health degraded".to_string(),
         };
     }
+    let expected_proxy =
+        crate::proxy::system_proxy::managed_proxy_config(config.general.mixed_port);
+    let system_proxy_active = crate::proxy::system_proxy::get_system_proxy()
+        .ok()
+        .map(|actual| actual.enabled && actual.address == expected_proxy.address);
+    let tun_active = match state.core_manager.get() {
+        Some(core) => core.get_tun_enable().await.ok(),
+        None => None,
+    };
     let proxies = core_groups_to_tray(&groups);
 
     let tray_guard = state.tray.lock().unwrap();
@@ -504,6 +513,10 @@ pub(crate) async fn refresh_tray(app: &AppHandle) -> Result<()> {
             &handle,
             tray,
             &core_status,
+            crate::tray::builder::TakeoverStatus {
+                system_proxy_active,
+                tun_active,
+            },
             &proxies,
             &config,
             &i18n,

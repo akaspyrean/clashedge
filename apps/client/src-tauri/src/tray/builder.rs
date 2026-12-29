@@ -17,6 +17,12 @@ pub struct ProxySubgroupInfo {
     pub is_selected: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TakeoverStatus {
+    pub system_proxy_active: Option<bool>,
+    pub tun_active: Option<bool>,
+}
+
 /// 「不透明 ID → (组名, 节点名)」映射。调用方必须在 `set_menu` 成功后再
 pub fn build_tray_menu(
     app: &AppHandle,
@@ -226,15 +232,42 @@ fn tray_mode_color(mode: &str) -> (u8, u8, u8, u8) {
     }
 }
 
-fn tray_status_color(config: &Config, core_status: &CoreStatus) -> (u8, u8, u8, u8) {
+fn tray_status_color(
+    config: &Config,
+    core_status: &CoreStatus,
+    system_proxy_active: Option<bool>,
+    tun_active: Option<bool>,
+) -> (u8, u8, u8, u8) {
     use crate::design_tokens as token;
     match core_status {
         CoreStatus::Error(_) | CoreStatus::Degraded { .. } => token::TRIDENT_STATUS_ERROR_LIGHT,
-        CoreStatus::Stopped => token::TRIDENT_STATUS_STOPPED_LIGHT,
-        CoreStatus::Running
-        | CoreStatus::Starting
-        | CoreStatus::Stopping
-        | CoreStatus::Recovering { .. } => tray_mode_color(&config.general.proxy_mode),
+        CoreStatus::Stopped => {
+            if system_proxy_active == Some(true) || tun_active == Some(true) {
+                token::TRIDENT_STATUS_ERROR_LIGHT
+            } else {
+                token::TRIDENT_STATUS_STOPPED_LIGHT
+            }
+        }
+        CoreStatus::Starting => token::TRIDENT_STATUS_STOPPED_LIGHT,
+        CoreStatus::Recovering { .. } => token::TRIDENT_STATUS_ERROR_LIGHT,
+        CoreStatus::Stopping => {
+            if system_proxy_active == Some(true) || tun_active == Some(true) {
+                tray_mode_color(&config.general.proxy_mode)
+            } else {
+                token::TRIDENT_STATUS_STOPPED_LIGHT
+            }
+        }
+        CoreStatus::Running => {
+            if (config.general.system_proxy && system_proxy_active != Some(true))
+                || (config.tun.enable && tun_active != Some(true))
+            {
+                token::TRIDENT_STATUS_ERROR_LIGHT
+            } else if system_proxy_active == Some(true) || tun_active == Some(true) {
+                tray_mode_color(&config.general.proxy_mode)
+            } else {
+                token::TRIDENT_STATUS_STOPPED_LIGHT
+            }
+        }
     }
 }
 
@@ -305,6 +338,8 @@ fn tint_trident_pixel(pixel: [u8; 4], color: (u8, u8, u8)) -> [u8; 4] {
 pub fn build_tray_icon(
     config: &Config,
     core_status: &CoreStatus,
+    system_proxy_active: Option<bool>,
+    tun_active: Option<bool>,
 ) -> crate::util::error::Result<tauri::image::Image<'static>> {
     let bytes = include_bytes!("../../icons/32x32.png");
     let img = image::load_from_memory(bytes)
@@ -312,7 +347,8 @@ pub fn build_tray_icon(
         .to_rgba8();
     let (w, h) = img.dimensions();
     let status_mask = status_trident_mask(&img);
-    let (status_r, status_g, status_b, _) = tray_status_color(config, core_status);
+    let (status_r, status_g, status_b, _) =
+        tray_status_color(config, core_status, system_proxy_active, tun_active);
 
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
@@ -376,7 +412,12 @@ pub fn build_tray(app: &AppHandle) -> crate::util::error::Result<()> {
             });
         });
 
-    builder = builder.icon(build_tray_icon(&config, &CoreStatus::default())?);
+    builder = builder.icon(build_tray_icon(
+        &config,
+        &CoreStatus::default(),
+        None,
+        None,
+    )?);
 
     let tray = builder
         .build(app)
@@ -394,6 +435,7 @@ pub fn update_tray_menu(
     app: &AppHandle,
     tray: &tauri::tray::TrayIcon,
     core_status: &CoreStatus,
+    takeover: TakeoverStatus,
     proxies: &[ProxyGroupInfo],
     config: &Config,
     i18n: &I18n,
@@ -402,8 +444,13 @@ pub fn update_tray_menu(
     tray.set_menu(Some(menu))
         .map_err(crate::util::error::Error::from)?;
     crate::tray::replace_tray_menu_map(id_map);
-    tray.set_icon(Some(build_tray_icon(config, core_status)?))
-        .map_err(crate::util::error::Error::from)?;
+    tray.set_icon(Some(build_tray_icon(
+        config,
+        core_status,
+        takeover.system_proxy_active,
+        takeover.tun_active,
+    )?))
+    .map_err(crate::util::error::Error::from)?;
     let tooltip = tray_tooltip(config);
     tray.set_tooltip(Some(&tooltip))
         .map_err(crate::util::error::Error::from)
@@ -418,31 +465,33 @@ mod tests {
         use crate::design_tokens as token;
         let mut config = crate::config::model::Config::default();
         config.general.proxy_mode = "rule".to_string();
+        config.general.system_proxy = false;
+        config.tun.enable = false;
         assert_eq!(
-            tray_status_color(&config, &CoreStatus::Stopped),
+            tray_status_color(&config, &CoreStatus::Stopped, Some(false), Some(false)),
             token::TRIDENT_STATUS_STOPPED_LIGHT
         );
         assert_eq!(
-            tray_status_color(&config, &CoreStatus::Stopping),
-            token::TRIDENT_STATUS_RULE_LIGHT
+            tray_status_color(&config, &CoreStatus::Stopping, Some(false), Some(false)),
+            token::TRIDENT_STATUS_STOPPED_LIGHT
         );
         assert_eq!(
-            tray_status_color(&config, &CoreStatus::Running),
+            tray_status_color(&config, &CoreStatus::Running, Some(true), Some(false)),
             token::TRIDENT_STATUS_RULE_LIGHT
         );
         config.general.proxy_mode = "global".to_string();
         assert_eq!(
-            tray_status_color(&config, &CoreStatus::Running),
+            tray_status_color(&config, &CoreStatus::Running, Some(true), Some(false)),
             token::TRIDENT_STATUS_GLOBAL_LIGHT
         );
         config.general.proxy_mode = "direct".to_string();
         assert_eq!(
-            tray_status_color(&config, &CoreStatus::Running),
+            tray_status_color(&config, &CoreStatus::Running, Some(true), Some(false)),
             token::TRIDENT_STATUS_DIRECT_LIGHT
         );
         assert_eq!(
-            tray_status_color(&config, &CoreStatus::Starting),
-            token::TRIDENT_STATUS_DIRECT_LIGHT
+            tray_status_color(&config, &CoreStatus::Starting, Some(false), Some(false)),
+            token::TRIDENT_STATUS_STOPPED_LIGHT
         );
         assert_eq!(
             tray_status_color(
@@ -450,12 +499,19 @@ mod tests {
                 &CoreStatus::Recovering {
                     reason: "restart".into(),
                     attempt: 1,
-                }
+                },
+                Some(false),
+                Some(false)
             ),
-            token::TRIDENT_STATUS_DIRECT_LIGHT
+            token::TRIDENT_STATUS_ERROR_LIGHT
         );
         assert_eq!(
-            tray_status_color(&config, &CoreStatus::Error("missing core".into())),
+            tray_status_color(
+                &config,
+                &CoreStatus::Error("missing core".into()),
+                Some(false),
+                Some(false)
+            ),
             token::TRIDENT_STATUS_ERROR_LIGHT
         );
         assert_eq!(
@@ -463,9 +519,24 @@ mod tests {
                 &config,
                 &CoreStatus::Degraded {
                     reason: "link".into()
-                }
+                },
+                Some(false),
+                Some(false)
             ),
             token::TRIDENT_STATUS_ERROR_LIGHT
+        );
+        assert_eq!(
+            tray_status_color(&config, &CoreStatus::Running, Some(false), Some(false)),
+            token::TRIDENT_STATUS_STOPPED_LIGHT
+        );
+        config.general.system_proxy = true;
+        assert_eq!(
+            tray_status_color(&config, &CoreStatus::Running, Some(false), Some(false)),
+            token::TRIDENT_STATUS_ERROR_LIGHT
+        );
+        assert_eq!(
+            tray_status_color(&config, &CoreStatus::Stopping, Some(false), Some(true)),
+            token::TRIDENT_STATUS_DIRECT_LIGHT
         );
     }
 
@@ -483,10 +554,17 @@ mod tests {
 
         let mut config = crate::config::model::Config::default();
         config.general.proxy_mode = "rule".to_string();
-        let rule = build_tray_icon(&config, &CoreStatus::Running).expect("rule icon");
+        config.general.system_proxy = false;
+        let rule = build_tray_icon(&config, &CoreStatus::Running, Some(true), Some(false))
+            .expect("rule icon");
         config.general.proxy_mode = "global".to_string();
-        let global = build_tray_icon(&global_config_for_mode("global"), &CoreStatus::Running)
-            .expect("global icon");
+        let global = build_tray_icon(
+            &global_config_for_mode("global"),
+            &CoreStatus::Running,
+            Some(true),
+            Some(false),
+        )
+        .expect("global icon");
         let changed: Vec<usize> = rule
             .rgba()
             .chunks_exact(4)
@@ -497,8 +575,13 @@ mod tests {
         assert!(!changed.is_empty());
         assert!(changed.iter().all(|index| status_mask[*index]));
 
-        let error_icon =
-            build_tray_icon(&config, &CoreStatus::Error("crash".into())).expect("error icon");
+        let error_icon = build_tray_icon(
+            &config,
+            &CoreStatus::Error("crash".into()),
+            Some(false),
+            Some(false),
+        )
+        .expect("error icon");
         let pixel = |index: usize| {
             let offset = index * 4;
             let rgba = error_icon.rgba();

@@ -12,6 +12,8 @@ export interface CoreStatus {
   vpn_running?: boolean;
   vpn_error?: string | null;
   errorMessage?: string | null;
+  system_proxy_active?: boolean | null;
+  tun_active?: boolean | null;
 }
 
 export const coreApi = {
