@@ -4,7 +4,7 @@
      - 实时流量：速率由 connections store 的累计值求差得出（沿用轮询策略，不另起轮询） -->
 <script setup lang="ts">
 import CeButton from "@/components/ui/CeButton.vue";
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import CeSegmented from "@/components/ui/CeSegmented.vue";
 import CeSparkline from "@/components/ui/CeSparkline.vue";
@@ -24,6 +24,10 @@ const core = useCoreStore();
 const config = useConfigStore();
 const connections = useConnectionsStore();
 const updateStatus = useUpdateStatusStore();
+
+onMounted(() => {
+  void core.refresh();
+});
 
 usePolling(
   async () => {

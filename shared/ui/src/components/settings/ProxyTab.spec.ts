@@ -45,10 +45,10 @@ function baseConfig(): ClashConfig {
   } as unknown as ClashConfig;
 }
 
-async function mountTab() {
+async function mountTab(securityStatus?: unknown) {
   const pinia = freshPinia();
   useConfigStore().config = baseConfig();
-  invokeMock.mockResolvedValue({
+  invokeMock.mockResolvedValue(securityStatus ?? {
     killSwitch: {
       desired: true,
       enforced: false,
@@ -76,6 +76,32 @@ describe("ProxyTab: kill switch", () => {
     expect(status.exists()).toBe(true);
     expect(status.attributes("data-state")).toBe("unavailable");
     expect(status.text()).toContain("general.kill_switch_status_unavailable");
+  });
+
+  it("offers an elevated restart when persistent Windows protection needs admin rights", async () => {
+    const wrapper = await mountTab({
+      killSwitch: {
+        desired: true,
+        enforced: false,
+        state: "unavailable",
+        mechanism: "none",
+        reason: "Persistent Windows protection is not installed; administrator permission may be required",
+      },
+    });
+    expect(wrapper.find(".kill-switch-status").text()).toContain(
+      "general.kill_switch_status_admin_required",
+    );
+    confirmMock.mockResolvedValue(true);
+    const action = wrapper.find(".kill-switch-elevation");
+    expect(action.exists()).toBe(true);
+    await action.trigger("click");
+    expect(confirmMock).toHaveBeenCalledWith("general.kill_switch_elevation_confirm");
+    expect(invokeMock).toHaveBeenCalledWith("relaunch_for_protection");
+  });
+
+  it("does not offer elevation when the unavailable reason is unrelated", async () => {
+    const wrapper = await mountTab();
+    expect(wrapper.find(".kill-switch-elevation").exists()).toBe(false);
   });
 
   it("keeps kill switch enabled when the privacy-risk confirmation is declined", async () => {

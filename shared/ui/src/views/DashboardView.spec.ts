@@ -69,6 +69,7 @@ describe("Dashboard system-proxy ↔ 后端状态联动", () => {
     mockBackendSystemProxy(false);
     const wrapper = mount(DashboardView, mountOptions);
     await flushPromises();
+    expect(invokeMock).toHaveBeenCalledWith("get_status");
     const cfg = useConfigStore();
     expect(cfg.systemProxy).toBe(false);
     const input = wrapper.find(".set-row input[type=checkbox]").element as HTMLInputElement;

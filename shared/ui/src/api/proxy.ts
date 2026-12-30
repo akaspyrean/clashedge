@@ -31,6 +31,7 @@ export const proxyApi = {
   setSystemProxy: (enable: boolean) => invoke<void>("set_system_proxy", { enable }),
   setTunMode: (enable: boolean) => invoke<void>("set_tun_mode", { enable }),
   relaunchForTun: () => invoke<void>("relaunch_for_tun"),
+  relaunchForProtection: () => invoke<void>("relaunch_for_protection"),
   setProxyMode: (mode: string) => invoke<void>("set_proxy_mode", { mode }),
   testLatency: (group: string, url?: string) =>
     invoke<DelayResult[]>("test_proxy_latency", { group, url }),

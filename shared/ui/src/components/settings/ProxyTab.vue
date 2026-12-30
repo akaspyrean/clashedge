@@ -5,6 +5,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { ClashConfig } from "@/api/config";
 import { securityApi, type SecurityStatus } from "@/api/security";
+import { proxyApi } from "@/api/proxy";
 import PrefList from "@/components/PrefList.vue";
 import PrefRow from "@/components/PrefRow.vue";
 import { useAction } from "@/composables/useAction";
@@ -41,8 +42,16 @@ const killSwitchStatus = computed(() => {
     return t("general.kill_switch_status_enforced", { mechanism: status.mechanism });
   }
   if (status.state === "disabled") return t("general.kill_switch_status_disabled");
+  if (/Persistent Windows protection is not installed/i.test(status.reason ?? "")) {
+    return t("general.kill_switch_status_admin_required");
+  }
   return t("general.kill_switch_status_unavailable", { reason: status.reason ?? "" });
 });
+const killSwitchNeedsElevation = computed(
+  () =>
+    security.value?.killSwitch.state === "unavailable" &&
+    /administrator permission/i.test(security.value.killSwitch.reason ?? ""),
+);
 
 async function onKillSwitch(e: Event) {
   const input = e.target as HTMLInputElement;
@@ -57,8 +66,15 @@ async function onKillSwitch(e: Event) {
   cfg.value["kill-switch"] = enable;
 }
 
+async function relaunchForProtection() {
+  const ok = await confirm(t("general.kill_switch_elevation_confirm"));
+  if (!ok) return;
+  await protectionElevation.run(() => proxyApi.relaunchForProtection());
+}
+
 const mode = useAction();
 const systemProxy = useAction();
+const protectionElevation = useAction();
 
 const proxyModes = ["rule", "global", "direct"];
 
@@ -125,6 +141,14 @@ async function onAllowLan(val: boolean | string | number) {
           role="status"
         >
           {{ killSwitchStatus }}
+          <button
+            v-if="killSwitchNeedsElevation"
+            type="button"
+            class="kill-switch-elevation"
+            @click="relaunchForProtection"
+          >
+            {{ t("general.kill_switch_elevation_action") }}
+          </button>
         </div>
       </template>
       <template #default="{ label }">
@@ -233,5 +257,16 @@ async function onAllowLan(val: boolean | string | number) {
 
 .kill-switch-status[data-state="unavailable"] {
   color: var(--ce-warning-fg);
+}
+
+.kill-switch-elevation {
+  margin-inline-start: var(--ce-space-2);
+  border: 0;
+  padding: 0;
+  color: var(--ce-accent-fg);
+  background: transparent;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 </style>
