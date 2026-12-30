@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Emitter};
 
+use crate::util::error::Error;
+
 const MAX_LINE_BUFFER: usize = 1024 * 1024;
 const MAX_TOTAL_BUFFER: usize = 4 * 1024 * 1024;
 const MAX_LOG_MESSAGE_BYTES: usize = 16 * 1024;
@@ -97,7 +99,8 @@ pub fn spawn_log_stream(
                             }
                             Ok(None) => break,
                             Err(e) => {
-                                emit_error(&app, &mut down, &e.to_string());
+                                // Error::from 强制 without_url：错误文本不得携带请求 URL
+                                emit_error(&app, &mut down, &Error::from(e).to_string());
                                 break;
                             }
                         }
@@ -117,7 +120,7 @@ pub fn spawn_log_stream(
                     );
                 }
                 Err(e) => {
-                    emit_error(&app, &mut down, &e.to_string());
+                    emit_error(&app, &mut down, &Error::from(e).to_string());
                 }
             }
             if session_up {

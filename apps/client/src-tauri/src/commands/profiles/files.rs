@@ -65,15 +65,18 @@ pub(super) fn commit_profile_file(temp_path: &Path, target: &Path) -> Result<()>
 
     if target.exists() {
         let _ = std::fs::remove_file(&backup);
-        std::fs::rename(target, &backup)?;
+        if let Err(e) = crate::util::atomic::rename_durable(target, &backup) {
+            let _ = std::fs::remove_file(&backup);
+            return Err(e);
+        }
     }
 
-    if let Err(e) = std::fs::rename(temp_path, target) {
+    if let Err(e) = crate::util::atomic::rename_durable(temp_path, target) {
         if backup.exists() && !target.exists() {
-            let _ = std::fs::rename(&backup, target);
+            let _ = crate::util::atomic::rename_durable(&backup, target);
         }
         let _ = std::fs::remove_file(temp_path);
-        return Err(e.into());
+        return Err(e);
     }
     Ok(())
 }

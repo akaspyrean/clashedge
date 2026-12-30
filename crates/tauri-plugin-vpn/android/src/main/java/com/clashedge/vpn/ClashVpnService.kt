@@ -25,9 +25,12 @@ class ClashVpnService : VpnService() {
     private var coreStarted = false
     private var allowedApps: List<String> = emptyList()
     private var disallowedApps: List<String> = emptyList()
+    private var killSwitch = false
+    private var retryCount = 0
 
     private val handler = Handler(Looper.getMainLooper())
     private val restartTunnel = Runnable { restartAfterNetworkChange() }
+    private val retryStart = Runnable { retryStartCore() }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val config = intent?.getStringExtra(EXTRA_CONFIG)?.takeIf { it.isNotBlank() }
@@ -55,6 +58,13 @@ class ClashVpnService : VpnService() {
         } else {
             disallowedApps = persistedDisallowedApps(this)
         }
+        if (intent?.hasExtra(EXTRA_KILL_SWITCH) == true) {
+            killSwitch = intent.getBooleanExtra(EXTRA_KILL_SWITCH, false)
+            persistKillSwitch(this, killSwitch)
+        } else {
+            killSwitch = persistedKillSwitch(this)
+        }
+        killSwitchArmed = killSwitch
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -66,15 +76,29 @@ class ClashVpnService : VpnService() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
+        // A new start cycle must not inherit a pending retry from a previous
+        // failed one.
+        handler.removeCallbacks(retryStart)
+        retryCount = 0
+
         // A second start with a new profile must not leave the old core running.
         if (coreStarted) {
             stopCore()
         }
         if (tun == null && !establishTunnel()) {
+            // No tunnel exists to protect; report and stop.
+            lastError = "Failed to establish the VPN tunnel"
             stopSelf()
             return START_NOT_STICKY
         }
         if (!startCore(config)) {
+            if (killSwitch && tun != null) {
+                // Kill switch: the tunnel stays up as a black hole so traffic
+                // cannot fall back to DIRECT while the core is retried.
+                lastError = "Mihomo core failed to start; kill switch keeps the tunnel blocking traffic"
+                scheduleKillSwitchRetry()
+                return START_STICKY
+            }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -128,6 +152,7 @@ class ClashVpnService : VpnService() {
             return false
         }
         tun = descriptor
+        tunnelActive = true
         return true
     }
 
@@ -143,6 +168,8 @@ class ClashVpnService : VpnService() {
         }
         coreStarted = true
         isRunning = true
+        retryCount = 0
+        handler.removeCallbacks(retryStart)
         lastError = null
         return true
     }
@@ -161,13 +188,64 @@ class ClashVpnService : VpnService() {
             return
         }
         stopCore()
-        tun?.close()
+        // Kill switch: keep the existing tunnel alive while the replacement is
+        // attempted, so a failed re-establish never leaves traffic unprotected.
+        val oldTun = tun
         tun = null
-        if (!establishTunnel() || !startCore(config)) {
+        if (!establishTunnel()) {
+            if (killSwitch && oldTun != null) {
+                tun = oldTun
+                lastError = "Failed to re-establish the tunnel after a network change; kill switch keeps blocking traffic"
+                scheduleKillSwitchRetry()
+                return
+            }
+            oldTun?.close()
+            Log.e(TAG, "Recovery after network change failed")
+            release()
+            stopSelf()
+            return
+        }
+        oldTun?.close()
+        if (!startCore(config)) {
+            if (killSwitch) {
+                lastError = "Mihomo failed to restart after a network change; kill switch keeps the tunnel blocking traffic"
+                scheduleKillSwitchRetry()
+                return
+            }
             Log.e(TAG, "Recovery after network change failed")
             release()
             stopSelf()
         }
+    }
+
+    private fun retryStartCore() {
+        val config = currentConfig ?: return
+        // A retry is only meaningful while the kill switch holds a tunnel and
+        // the core is still down; a later start cycle owns recovery otherwise.
+        if (!killSwitch || coreStarted) return
+        if (tun == null && !establishTunnel()) {
+            scheduleKillSwitchRetry()
+            return
+        }
+        if (startCore(config)) {
+            registerNetworkCallback()
+        } else {
+            scheduleKillSwitchRetry()
+        }
+    }
+
+    private fun scheduleKillSwitchRetry() {
+        if (!killSwitch) return
+        retryCount += 1
+        if (retryCount > KILL_SWITCH_MAX_RETRIES) {
+            // Kill switch must never tear down the tunnel: a failed core keeps
+            // the tunnel as a black hole until the user stops the VPN or the
+            // system revokes the permission. Only stop retrying; keep state.
+            Log.e(TAG, "Kill switch retry budget exhausted; keeping tunnel blocked, no further retries")
+            return
+        }
+        handler.removeCallbacks(retryStart)
+        handler.postDelayed(retryStart, KILL_SWITCH_RETRY_MS)
     }
 
     private fun registerNetworkCallback() {
@@ -213,8 +291,12 @@ class ClashVpnService : VpnService() {
     }
 
     private fun release() {
+        handler.removeCallbacks(retryStart)
+        retryCount = 0
         unregisterNetworkCallback()
         stopCore()
+        killSwitchArmed = false
+        tunnelActive = false
         tun?.close()
         tun = null
         currentConfig = null
@@ -258,6 +340,17 @@ class ClashVpnService : VpnService() {
         @Volatile
         var lastError: String? = null
 
+        @Volatile
+        var killSwitchArmed: Boolean = false
+
+        @Volatile
+        var tunnelActive: Boolean = false
+
+        const val EXTRA_KILL_SWITCH = "killSwitch"
+        private const val KEY_KILL_SWITCH = "killSwitch"
+        private const val KILL_SWITCH_MAX_RETRIES = 20
+        private const val KILL_SWITCH_RETRY_MS = 2_000L
+
         fun persistedConfig(context: Context): String? =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getString(KEY_CONFIG, null)
@@ -292,6 +385,15 @@ class ClashVpnService : VpnService() {
         fun persistDisallowedApps(context: Context, packages: List<String>) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putStringSet(KEY_DISALLOWED_APPS, packages.toSet()).apply()
+        }
+
+        fun persistedKillSwitch(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_KILL_SWITCH, false)
+
+        fun persistKillSwitch(context: Context, killSwitch: Boolean) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_KILL_SWITCH, killSwitch).apply()
         }
 
         fun clearPersistedConfig(context: Context) {

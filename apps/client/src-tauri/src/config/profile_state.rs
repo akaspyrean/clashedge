@@ -69,6 +69,14 @@ pub fn enabled_profiles(data_dir: &Path, active: &str) -> BTreeSet<String> {
 }
 
 fn write(data_dir: &Path, enabled: &BTreeSet<String>) -> crate::util::error::Result<()> {
+    write_with_durability(data_dir, enabled, false)
+}
+
+fn write_with_durability(
+    data_dir: &Path,
+    enabled: &BTreeSet<String>,
+    durable: bool,
+) -> crate::util::error::Result<()> {
     let state = StateFile {
         version: STATE_VERSION,
         enabled: enabled.clone(),
@@ -76,7 +84,11 @@ fn write(data_dir: &Path, enabled: &BTreeSet<String>) -> crate::util::error::Res
     let bytes = serde_json::to_vec_pretty(&state).map_err(|error| {
         crate::util::error::Error::Other(format!("serialize {STATE_FILE}: {error}"))
     })?;
-    crate::util::atomic::atomic_write(&state_path(data_dir), &bytes)
+    if durable {
+        crate::util::atomic::atomic_write_durable(&state_path(data_dir), &bytes)
+    } else {
+        crate::util::atomic::atomic_write(&state_path(data_dir), &bytes)
+    }
 }
 
 pub fn set_enabled(
@@ -98,11 +110,19 @@ pub fn remove_profile(data_dir: &Path, active: &str, name: &str) -> crate::util:
     set_enabled(data_dir, active, name, false)
 }
 
+#[cfg(test)]
 pub fn replace_enabled(
     data_dir: &Path,
     enabled: &BTreeSet<String>,
 ) -> crate::util::error::Result<()> {
     write(data_dir, enabled)
+}
+
+pub fn replace_enabled_durable(
+    data_dir: &Path,
+    enabled: &BTreeSet<String>,
+) -> crate::util::error::Result<()> {
+    write_with_durability(data_dir, enabled, true)
 }
 
 pub fn rename_profile(

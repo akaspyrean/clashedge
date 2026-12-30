@@ -168,7 +168,17 @@ fn build_runtime_config_inner(
         "external-controller-pipe",
         Value::from(external_controller_pipe.to_string())
     );
-    put!("tun", ser(&app.tun)?);
+    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+    let mut tun_value = ser(&app.tun)?;
+    #[cfg(target_os = "windows")]
+    if let Some(tun_map) = tun_value.as_mapping_mut() {
+        tun_map.remove(Value::String("interface-name".to_string()));
+        tun_map.insert(
+            Value::String("device".to_string()),
+            Value::String(app.tun.effective_windows_interface_name().to_string()),
+        );
+    }
+    put!("tun", tun_value);
     if app.general.sniffer {
         put!("sniffer", sniffer_val().clone());
     }
@@ -181,6 +191,15 @@ fn build_runtime_config_inner(
             dns_map.insert(
                 Value::String("nameserver".to_string()),
                 ser(&app.dns.proxy_server_nameserver)?,
+            );
+        }
+        // mihomo requires proxy-server-nameserver for respect-rules; without
+        // it the core refuses to start. Upstream DNS queries then follow the
+        // routing rules instead of always egressing directly.
+        if !app.dns.proxy_server_nameserver.is_empty() {
+            dns_map.insert(
+                Value::String("respect-rules".to_string()),
+                Value::Bool(true),
             );
         }
     }
@@ -319,6 +338,11 @@ fn build_runtime_config_inner(
     }
     if drop_auto_group {
         groups.retain(|g| g.get("name").and_then(|n| n.as_str()).unwrap_or("") != GROUP_AUTO);
+    }
+    let auto_group_present = groups
+        .iter()
+        .any(|group| group.get("name").and_then(Value::as_str) == Some(GROUP_AUTO));
+    if !auto_group_present {
         for group in groups.iter_mut() {
             let Some(gmap) = group.as_mapping_mut() else {
                 continue;
@@ -326,26 +350,29 @@ fn build_runtime_config_inner(
             if let Some(plist) = gmap.get_mut("proxies").and_then(|p| p.as_sequence_mut()) {
                 plist.retain(|v| v.as_str() != Some(GROUP_AUTO));
             }
-            let Some(gname) = gmap
-                .get("name")
-                .and_then(|n| n.as_str())
-                .map(str::to_string)
-            else {
-                continue;
+        }
+    }
+    for group in groups.iter_mut() {
+        let Some(gmap) = group.as_mapping_mut() else {
+            continue;
+        };
+        if gmap.get("name").and_then(Value::as_str) != Some(GROUP_MANUAL) {
+            continue;
+        }
+        let is_empty = gmap
+            .get("proxies")
+            .and_then(Value::as_sequence)
+            .is_none_or(|proxies| proxies.is_empty());
+        if is_empty {
+            let fallback = if app.general.kill_switch && app.tun.enable {
+                "REJECT"
+            } else {
+                "DIRECT"
             };
-            if gname == GROUP_MANUAL {
-                let is_empty = gmap
-                    .get("proxies")
-                    .and_then(|p| p.as_sequence())
-                    .map(|s| s.is_empty())
-                    .unwrap_or(true);
-                if is_empty {
-                    gmap.insert(
-                        Value::from("proxies"),
-                        Value::Sequence(vec![Value::from("DIRECT")]),
-                    );
-                }
-            }
+            gmap.insert(
+                Value::from("proxies"),
+                Value::Sequence(vec![Value::from(fallback)]),
+            );
         }
     }
     put!("proxy-groups", Value::Sequence(groups));
@@ -549,6 +576,34 @@ mod tests {
         assert!(map.get("rule-providers").is_some());
     }
 
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn maps_configured_tun_interface_name_to_mihomo_device() {
+        let mut app = test_app();
+        app.tun.interface_name = Some("EdgeTunnel".to_string());
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let tun = runtime.get("tun").unwrap();
+
+        assert_eq!(
+            tun.get("device").and_then(Value::as_str),
+            Some("EdgeTunnel")
+        );
+        assert!(tun.get("interface-name").is_none());
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn uses_a_stable_windows_tun_device_when_no_name_is_configured() {
+        let app = test_app();
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let tun = runtime.get("tun").unwrap();
+
+        assert_eq!(
+            tun.get("device").and_then(Value::as_str),
+            Some(crate::contracts::configuration::model::DEFAULT_WINDOWS_TUN_INTERFACE_NAME)
+        );
+    }
+
     #[test]
     fn injects_nodes_into_leaf_groups() {
         let app = test_app();
@@ -688,8 +743,10 @@ mod tests {
     }
 
     #[test]
-    fn zero_nodes_drops_auto_group_keeps_manual_direct() {
-        let app = test_app();
+    fn zero_nodes_drops_auto_group_keeps_manual_fail_closed() {
+        let mut app = test_app();
+        app.general.kill_switch = true;
+        app.tun.enable = true;
         let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
         let groups = runtime
             .as_mapping()
@@ -731,7 +788,101 @@ mod tests {
             .iter()
             .filter_map(|p| p.as_str())
             .collect();
+        assert_eq!(names, vec!["REJECT"]);
+    }
+
+    #[test]
+    fn zero_nodes_without_auto_group_keeps_manual_fail_closed() {
+        let mut app = test_app();
+        app.general.kill_switch = true;
+        app.tun.enable = true;
+        app.proxy_groups
+            .retain(|group| group.get("name").and_then(Value::as_str) != Some(GROUP_AUTO));
+
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let groups = runtime
+            .as_mapping()
+            .unwrap()
+            .get("proxy-groups")
+            .unwrap()
+            .as_sequence()
+            .unwrap();
+        let manual = groups
+            .iter()
+            .find(|group| group.get("name").and_then(Value::as_str) == Some(GROUP_MANUAL))
+            .unwrap();
+        let proxies = manual.get("proxies").and_then(Value::as_sequence).unwrap();
+        assert_eq!(proxies, &[Value::from("REJECT")]);
+        let ladder = groups
+            .iter()
+            .find(|group| group.get("name").and_then(Value::as_str) == Some(GROUP_LADDER))
+            .unwrap();
+        let ladder_proxies = ladder.get("proxies").and_then(Value::as_sequence).unwrap();
+        assert_eq!(
+            ladder_proxies.first().and_then(Value::as_str),
+            Some(GROUP_MANUAL)
+        );
+        assert!(!ladder_proxies
+            .iter()
+            .any(|proxy| proxy.as_str() == Some(GROUP_AUTO)));
+    }
+
+    #[test]
+    fn zero_nodes_without_kill_switch_keeps_manual_direct() {
+        let mut app = test_app();
+        app.general.kill_switch = false;
+        app.tun.enable = true;
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let groups = runtime
+            .as_mapping()
+            .unwrap()
+            .get("proxy-groups")
+            .unwrap()
+            .as_sequence()
+            .unwrap();
+        let manual = groups
+            .iter()
+            .find(|g| g.get("name").and_then(|n| n.as_str()) == Some(GROUP_MANUAL))
+            .unwrap();
+        let names: Vec<&str> = manual
+            .get("proxies")
+            .unwrap()
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.as_str())
+            .collect();
         assert_eq!(names, vec!["DIRECT"]);
+    }
+
+    #[test]
+    fn respect_rules_is_pinned_only_with_proxy_server_nameserver() {
+        let app = test_app();
+        assert!(!app.dns.proxy_server_nameserver.is_empty());
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let dns = runtime
+            .as_mapping()
+            .unwrap()
+            .get("dns")
+            .unwrap()
+            .as_mapping()
+            .unwrap();
+        assert_eq!(
+            dns.get("respect-rules").and_then(Value::as_bool),
+            Some(true)
+        );
+
+        let mut app = test_app();
+        app.dns.proxy_server_nameserver.clear();
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let dns = runtime
+            .as_mapping()
+            .unwrap()
+            .get("dns")
+            .unwrap()
+            .as_mapping()
+            .unwrap();
+        assert!(dns.get("respect-rules").is_none());
     }
 
     #[test]

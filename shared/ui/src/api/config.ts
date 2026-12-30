@@ -49,6 +49,7 @@ export interface ClashConfig {
   mode: string;
   profile: string;
   "system-proxy": boolean;
+  "kill-switch": boolean;
   "external-controller": string;
   secret: string;
   tun: TunConfig;

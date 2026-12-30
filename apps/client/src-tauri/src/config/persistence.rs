@@ -90,9 +90,21 @@ impl ConfigManager {
     }
 
     pub fn set_config(&mut self, config: Config) -> Result<()> {
+        self.set_config_with_durability(config, false)
+    }
+
+    pub fn set_config_durable(&mut self, config: Config) -> Result<()> {
+        self.set_config_with_durability(config, true)
+    }
+
+    fn set_config_with_durability(&mut self, config: Config, durable: bool) -> Result<()> {
         let mut config = config;
         self.ensure_secure_secret(&mut config);
-        write_config(&self.config_path(), &config)?;
+        if durable {
+            write_config_durable(&self.config_path(), &config)?;
+        } else {
+            write_config(&self.config_path(), &config)?;
+        }
         *self.config.write() = config;
         self.degraded.store(false, Ordering::SeqCst);
         Ok(())
@@ -116,20 +128,44 @@ impl ConfigManager {
     }
 
     pub fn prepare_update(&self, value: serde_json::Value) -> Result<Config> {
-        let mut config: Config = serde_json::from_value(value)?;
+        let config: Config = serde_json::from_value(value)?;
         crate::config::model::validate_external_controller(&config.proxy.external_controller)?;
-        if config.proxy.secret == crate::config::model::SECRET_REDACTED
-            || config.proxy.secret.is_empty()
-        {
-            config.proxy.secret = self.get_config().proxy.secret;
-        }
+        self.validate_update_proxies(&config)?;
         Ok(config)
+    }
+
+    pub fn preserve_secret_from(current: &Config, incoming: &mut Config) {
+        if incoming.proxy.secret == crate::config::model::SECRET_REDACTED
+            || incoming.proxy.secret.is_empty()
+        {
+            incoming.proxy.secret = current.proxy.secret.clone();
+        }
+    }
+
+    pub fn validate_update_proxies(&self, config: &Config) -> Result<()> {
+        // Repeated by the controller while holding its transaction lock: a
+        // stale prepared snapshot must not restore a legacy node after removal.
+        let current = self.get_config();
+        let incoming_proxies = config.extra.get("proxies");
+        if incoming_proxies != current.extra.get("proxies") {
+            if let Some(proxies) = incoming_proxies.and_then(|v| v.as_sequence()) {
+                clashedge_core::validate::validate_proxies_nodes(proxies).map_err(|error| {
+                    Error::InvalidArgument(format!("extra.proxies 未通过节点校验：{}", error))
+                })?;
+            }
+        }
+        Ok(())
     }
 
     pub fn prepare_import(&self, yaml: String) -> Result<Config> {
         let config: Config = serde_norway::from_str(&yaml)
             .map_err(|e| Error::ConfigParse(format!("Invalid config YAML: {}", e)))?;
         crate::config::model::validate_external_controller(&config.proxy.external_controller)?;
+        if let Some(proxies) = config.extra.get("proxies").and_then(|v| v.as_sequence()) {
+            clashedge_core::validate::validate_proxies_nodes(proxies).map_err(|error| {
+                Error::InvalidArgument(format!("extra.proxies 未通过节点校验：{}", error))
+            })?;
+        }
         // SSRF 防护：rule-providers 中的 URL 必须通过同源/私网/IP 校验（复用订阅下载守卫）
         for (name, provider) in &config.rule_providers {
             if let Some(url) = provider.get("url").and_then(|v| v.as_str()) {
@@ -143,6 +179,10 @@ impl ConfigManager {
 
     pub fn config_path(&self) -> PathBuf {
         self.data_dir.join("config.yaml")
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
     }
 }
 
@@ -269,12 +309,126 @@ pub fn write_config(config_path: &Path, config: &Config) -> Result<()> {
     Ok(())
 }
 
+pub fn write_config_durable(config_path: &Path, config: &Config) -> Result<()> {
+    let yaml = serde_norway::to_string(config)?;
+    crate::util::atomic::atomic_write_durable(config_path, yaml.as_bytes())?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+    /// extra.proxies 会在无激活 profile 时成为生效节点，任何更新入口注入
+    /// 内网/本机 server 节点都必须被拒。
+    #[test]
+    fn prepare_update_rejects_unsafe_extra_proxies() {
+        let manager = ConfigManager::default();
+        let mut value = serde_json::to_value(Config::default()).unwrap();
+        let obj = value.as_object_mut().unwrap();
+        obj.insert(
+            "proxies".to_string(),
+            serde_json::json!([
+                { "name": "n", "type": "ss", "server": "127.0.0.1", "port": 8388,
+                  "cipher": "aes-128-gcm", "password": "x" }
+            ]),
+        );
+        let error = manager.prepare_update(value).unwrap_err();
+        assert!(error.to_string().contains("extra.proxies"), "got: {error}");
+
+        let mut value = serde_json::to_value(Config::default()).unwrap();
+        let obj = value.as_object_mut().unwrap();
+        obj.insert(
+            "proxies".to_string(),
+            serde_json::json!([
+                { "name": "n", "type": "ss", "server": "1.1.1.1", "port": 8388,
+                  "cipher": "aes-128-gcm", "password": "x" }
+            ]),
+        );
+        manager.prepare_update(value).unwrap();
+    }
+
+    #[test]
+    fn prepare_update_allows_unrelated_edits_to_legacy_unsafe_proxies() {
+        let manager = ConfigManager::default();
+        let mut current = Config::default();
+        current.extra.insert(
+            serde_norway::Value::String("proxies".to_string()),
+            serde_norway::from_str(
+                "[{name: n, type: ss, server: 127.0.0.1, port: 8388, cipher: aes-128-gcm, password: x}]",
+            )
+            .unwrap(),
+        );
+        *manager.config.write() = current;
+
+        let mut value = serde_json::to_value(manager.get_config()).unwrap();
+        value.as_object_mut().unwrap().insert(
+            "locale".to_string(),
+            serde_json::Value::String("en-US".to_string()),
+        );
+        manager.prepare_update(value).unwrap();
+    }
+
+    #[test]
+    fn redacted_secret_is_preserved_from_latest_locked_config() {
+        let manager = ConfigManager::default();
+        let mut value = serde_json::to_value(Config::default()).unwrap();
+        value.as_object_mut().unwrap().insert(
+            "secret".to_string(),
+            serde_json::Value::String(crate::config::model::SECRET_REDACTED.to_string()),
+        );
+        let mut prepared = manager.prepare_update(value).unwrap();
+        assert_eq!(prepared.proxy.secret, crate::config::model::SECRET_REDACTED);
+
+        let mut latest = Config::default();
+        latest.proxy.secret = "latest-secret".to_string();
+        ConfigManager::preserve_secret_from(&latest, &mut prepared);
+
+        assert_eq!(prepared.proxy.secret, "latest-secret");
+    }
+
+    #[test]
+    fn locked_revalidation_rejects_stale_legacy_proxy_restore() {
+        let manager = ConfigManager::default();
+        let mut legacy = Config::default();
+        legacy.extra.insert(
+            serde_norway::Value::String("proxies".to_string()),
+            serde_norway::from_str(
+                "[{name: n, type: ss, server: 127.0.0.1, port: 8388, cipher: aes-128-gcm, password: x}]",
+            )
+            .unwrap(),
+        );
+        *manager.config.write() = legacy.clone();
+        manager.validate_update_proxies(&legacy).unwrap();
+
+        let mut removed = legacy.clone();
+        removed
+            .extra
+            .remove(serde_norway::Value::String("proxies".to_string()));
+        *manager.config.write() = removed;
+        assert!(manager.validate_update_proxies(&legacy).is_err());
+
+        let controller_path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core/app_controller.rs");
+        let controller = std::fs::read_to_string(controller_path).unwrap();
+        let commit = controller
+            .split("async fn commit_config_locked")
+            .nth(1)
+            .unwrap();
+        assert!(commit.contains(".validate_update_proxies(&new_config)?;"));
+        let restore = controller
+            .split("pub async fn restore_backup")
+            .nth(1)
+            .unwrap()
+            .split("pub async fn update_config_fields")
+            .next()
+            .unwrap();
+        assert!(restore.contains("let _tx = self.tx.lock().await;"));
+        assert!(restore.contains(".validate_update_proxies(config)"));
+    }
 
     /// geodata-mode / profile 必须原样落盘（真实激活依赖 profile 持久化），
     #[test]

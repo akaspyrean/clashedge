@@ -65,12 +65,16 @@ Windows 上常规控制器请求走由 `secret` 派生的命名管道；`/logs` 
 | `stack` | `mixed`（`mixed` / `system` / `gvisor`） |
 | `auto-route` | `true` |
 | `auto-detect-interface` | `true` |
-| `interface-name` | 空 |
+| `interface-name` | 空（Windows 运行时使用 `ClashEdge`） |
 | `strict-route` | `true` |
 | `endpoint-independent-nat` | `true` |
 | `dns-hijack` | `["any:53", "tcp://any:53"]` |
 
 开启 TUN 需要管理员权限。
+Windows 运行时将此名称作为 Mihomo TUN 设备名，并用精确网卡别名识别 WFP 放行接口；
+未配置时固定使用 `ClashEdge`，不通过默认路由猜测网卡。
+Kill Switch 保留本地网段连接，但会阻止非 Mihomo 进程绕过 TUN 向任意 DNS 服务器发起
+TCP/UDP 53 请求。
 
 ### DNS
 

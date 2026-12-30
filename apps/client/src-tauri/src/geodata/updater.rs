@@ -17,11 +17,25 @@ static GEODATA_UPDATE_LOCK: Lazy<tokio::sync::Mutex<()>> =
     Lazy::new(|| tokio::sync::Mutex::new(()));
 
 pub async fn update_geodata(app_handle: &tauri::AppHandle) -> Result<()> {
-    let _guard = GEODATA_UPDATE_LOCK.lock().await;
-    let result = update_geodata_inner(app_handle).await;
+    update_geodata_entry(app_handle, true).await
+}
+
+#[cfg(mobile)]
+pub async fn update_geodata_for_start(app_handle: &tauri::AppHandle) -> Result<()> {
+    update_geodata_entry(app_handle, false).await
+}
+
+async fn update_geodata_entry(app_handle: &tauri::AppHandle, reload: bool) -> Result<()> {
+    // 更新锁必须先释放再请求 controller gate：Android 启动在持有 controller
+    // gate 时也要拿更新锁，先拿更新锁等 gate 会形成反向加锁死锁。
+    let result = {
+        let _guard = GEODATA_UPDATE_LOCK.lock().await;
+        update_geodata_inner(app_handle).await
+    };
+    let needs_reload = result.as_ref().ok().copied().unwrap_or(false);
     if let Ok(data_dir) = crate::util::paths::get_app_data_dir(app_handle) {
         let (ok, err) = match &result {
-            Ok(()) => (true, String::new()),
+            Ok(_) => (true, String::new()),
             Err(e) => (false, e.to_string()),
         };
         crate::util::update_status::record(
@@ -32,17 +46,22 @@ pub async fn update_geodata(app_handle: &tauri::AppHandle) -> Result<()> {
         );
     }
     let (ok, msg) = match &result {
-        Ok(()) => (true, "ok".to_string()),
+        Ok(_) => (true, "ok".to_string()),
         Err(e) => (false, e.to_string()),
     };
     let _ = app_handle.emit(
         "geodata-updated",
         serde_json::json!({ "ok": ok, "error": msg }),
     );
-    result
+    if reload && needs_reload {
+        if let Err(e) = crate::geodata::rules::reload_core(app_handle).await {
+            warn!("GeoData/rules replaced but core reload failed: {}", e);
+        }
+    }
+    result.map(|_| ())
 }
 
-async fn update_geodata_inner(app: &tauri::AppHandle) -> Result<()> {
+async fn update_geodata_inner(app: &tauri::AppHandle) -> Result<bool> {
     let mut covered: Vec<String> = Vec::new();
     let mut rules_updated = false;
     match crate::geodata::rules::update_rules(app).await {
@@ -59,17 +78,10 @@ async fn update_geodata_inner(app: &tauri::AppHandle) -> Result<()> {
         Err(e) => warn!("Signed rules update skipped: {}", e),
     }
     let geo_result = update_geo_files(app, &covered).await;
-    let geo_updated = matches!(&geo_result, Ok(true));
-
-    if rules_updated || geo_updated {
-        if let Err(e) = crate::geodata::rules::reload_core(app).await {
-            warn!("GeoData/rules replaced but core reload failed: {}", e);
-        }
-    }
-
-    geo_result.map(|_| ())?;
+    let needs_reload = matches!(&geo_result, Ok(true)) || rules_updated;
+    geo_result?;
     stamp_updated(app);
-    Ok(())
+    Ok(needs_reload)
 }
 
 async fn update_geo_files(app: &tauri::AppHandle, signed_covered: &[String]) -> Result<bool> {

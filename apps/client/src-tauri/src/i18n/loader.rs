@@ -135,6 +135,8 @@ mod tests {
                 "general.gdm_manual",
                 "general.gdm_use-external",
                 "general.auto_update_subscription_hint",
+                "general.kill_switch",
+                "general.kill_switch_disable_confirm",
                 "tun.auto_route_hint",
             ] {
                 assert!(table.contains_key(key), "{locale} missing key {key}");

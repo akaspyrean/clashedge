@@ -115,6 +115,9 @@ fn merge_legacy_value(value: &serde_norway::Value) -> Config {
     if let Some(v) = as_string(field(map, "profile")) {
         general.profile = v;
     }
+    if let Some(v) = as_bool(field(map, "kill-switch")) {
+        general.kill_switch = v;
+    }
 
     let controller_section = sub_mapping(map, "proxy");
     if let Some(v) = as_string(
@@ -245,6 +248,18 @@ tun:
         assert!(config.tun.enable);
         assert_eq!(config.tun.stack, "gvisor");
         assert!(!config.dns.nameserver.is_empty());
+    }
+
+    #[test]
+    fn legacy_layout_defaults_kill_switch_on_and_preserves_explicit_off() {
+        let legacy = migrate_content("mixed-port: 7897\n").unwrap();
+        assert!(
+            legacy.general.kill_switch,
+            "legacy config without kill-switch must migrate to enabled"
+        );
+
+        let explicit_off = migrate_content("mixed-port: 7897\nkill-switch: false\n").unwrap();
+        assert!(!explicit_off.general.kill_switch);
     }
 
     #[test]

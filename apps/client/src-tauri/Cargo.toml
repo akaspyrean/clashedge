@@ -48,6 +48,8 @@ serde = { version = "1", features = ["derive"] }
 serde_norway.workspace = true
 serde_json = "1"
 tokio.workspace = true
+# SyncIoBridge：把 tokio 管道转同步 Read，供 Mihomo 日志脱敏线程阻塞式读取。
+tokio-util = { version = "0.7", default-features = false, features = ["io-util"] }
 # "log" feature: without it (and with no tracing subscriber installed) every tracing::info!/warn!
 # event is silently dropped and the log plugin never sees it (release logs were 0 bytes).
 tracing = { version = "0.1", features = ["log"] }
@@ -105,4 +107,4 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 # Windows-only APIs: registry, WinINet, ACL, job objects, network table.
 winreg = "0.56"
-windows-sys = { version = "0.61", features = ["Win32_Networking_WinInet", "Win32_Security", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry"] }
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinInet", "Win32_Security", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_NetworkManagement_WindowsFilteringPlatform", "Win32_Networking_WinSock", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_System_Rpc", "Win32_Storage_FileSystem"] }

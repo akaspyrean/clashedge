@@ -2,8 +2,10 @@
 mod windows {
     use std::net::Ipv4Addr;
     use windows_sys::Win32::NetworkManagement::IpHelper::{
-        GetBestRoute, GetIpForwardTable, MIB_IPFORWARDROW, MIB_IPFORWARDTABLE,
+        ConvertInterfaceAliasToLuid, GetBestRoute, GetIpForwardTable, MIB_IPFORWARDROW,
+        MIB_IPFORWARDTABLE,
     };
+    use windows_sys::Win32::NetworkManagement::Ndis::NET_LUID_LH;
 
     const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 
@@ -23,6 +25,18 @@ mod windows {
             "if{}:gw{}:src{:?}",
             route.dwForwardIfIndex, gateway, source
         ))
+    }
+
+    pub(super) fn interface_luid(interface_name: &str) -> Option<u64> {
+        let interface_name: Vec<u16> = interface_name
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut luid: NET_LUID_LH = unsafe { std::mem::zeroed() };
+        if unsafe { ConvertInterfaceAliasToLuid(interface_name.as_ptr(), &mut luid) } != 0 {
+            return None;
+        }
+        Some(unsafe { luid.Value })
     }
 
     pub(super) fn ipv4_default_routes_identity() -> Option<String> {
@@ -66,6 +80,16 @@ mod windows {
         defaults.sort();
         Some(defaults.join(","))
     }
+}
+
+#[cfg(windows)]
+pub fn active_tun_interface_luid(interface_name: &str) -> Option<u64> {
+    windows::interface_luid(interface_name)
+}
+
+#[cfg(not(windows))]
+pub fn active_tun_interface_luid(_interface_name: &str) -> Option<u64> {
+    None
 }
 
 fn ipv6_route_source() -> Option<String> {

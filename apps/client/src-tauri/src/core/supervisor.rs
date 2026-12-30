@@ -128,6 +128,29 @@ impl CoreManager {
                     break;
                 }
 
+                let state = app_handle.state::<crate::AppState>();
+                // 崩溃收尾（发布状态 + 安全释放已拥有的代理）与自动重启分离：
+                // controller gate 被拒绝（如备份恢复待处理）时仍必须完成收尾，
+                // 但绝不能写配置或自动重启。
+                let crash_gate = match state
+                    .controller
+                    .acquire_background_lifecycle_gate(&app_handle)
+                    .await
+                {
+                    Ok(guard) => Some(guard),
+                    Err(error) => {
+                        warn!("Crash finalization degraded by controller state: {error}");
+                        None
+                    }
+                };
+                let crash_lifecycle_guard = if crash_gate.is_some() {
+                    Some(lifecycle.lock().await)
+                } else {
+                    None
+                };
+                if !gen_valid(&gen_counter, generation) {
+                    break;
+                }
                 *status_arc
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner()) =
@@ -141,17 +164,17 @@ impl CoreManager {
                 );
                 crate::core::runtime::schedule_tray_refresh(&app_handle);
 
-                let sys_proxy_intent = {
+                let (sys_proxy_intent, crash_port) = {
                     let state = app_handle.state::<crate::AppState>();
                     let cfg_mgr = state
                         .config_manager
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    cfg_mgr.get_config().general.system_proxy
+                    let config = cfg_mgr.get_config();
+                    (config.general.system_proxy, config.general.mixed_port)
                 };
                 let proxy_restore_target = if sys_proxy_intent {
-                    let port = config.read().general.mixed_port;
-                    match crate::proxy::journal::release_owned_proxy(&data_dir, port) {
+                    match crate::proxy::journal::release_owned_proxy(&data_dir, crash_port) {
                         Ok(crate::proxy::journal::ReleaseOutcome::Restored {
                             restored, ..
                         }) => Some(restored),
@@ -160,11 +183,15 @@ impl CoreManager {
                             warn!(
                                 "System proxy is no longer owned after core crash; preserving Windows state"
                             );
-                            Self::give_up_system_proxy_after_restore_failure(
-                                &app_handle,
-                                &Error::Other("system proxy ownership changed".to_string()),
-                            )
-                            .await;
+                            if let Some(_gate) = crash_gate.as_ref() {
+                                state
+                                    .controller
+                                    .disable_system_proxy_intent_locked(
+                                        &app_handle,
+                                        "system proxy ownership changed",
+                                    )
+                                    .await;
+                            }
                             None
                         }
                         Err(e) => {
@@ -178,6 +205,12 @@ impl CoreManager {
                 } else {
                     None
                 };
+                if crash_gate.is_none() {
+                    // gate 拒绝说明恢复待处理或已降级：不写配置、不自动重启。
+                    break;
+                }
+                drop(crash_lifecycle_guard);
+                drop(crash_gate);
 
                 if user_stopped.load(std::sync::atomic::Ordering::SeqCst) {
                     info!("User stopped core; not auto-restarting");
@@ -245,10 +278,29 @@ impl CoreManager {
                     break;
                 }
 
-                let lifecycle_guard = lifecycle.lock().await;
+                let state = app_handle.state::<crate::AppState>();
+                let _controller_guard = match state
+                    .controller
+                    .acquire_background_lifecycle_gate(&app_handle)
+                    .await
+                {
+                    Ok(guard) => guard,
+                    Err(error) => {
+                        warn!("Automatic core restart blocked by controller state: {error}");
+                        break;
+                    }
+                };
+                let _lifecycle_guard = lifecycle.lock().await;
                 if !gen_valid(&gen_counter, generation) {
                     break;
                 }
+                let latest_config = state
+                    .config_manager
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .get_config();
+                let sys_proxy_intent = latest_config.general.system_proxy;
+                let proxy_port_unchanged = latest_config.general.mixed_port == crash_port;
                 *status_arc
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner()) = CoreStatus::Starting;
@@ -324,7 +376,21 @@ impl CoreManager {
                             .wait_ready_and_check_port()
                             .await
                             .and_then(|()| detect_bind_conflict_in(&data_dir, stdout_offset));
-                        drop(lifecycle_guard);
+                        if !gen_valid(&gen_counter, generation) {
+                            let mut child = child_handle
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                .take();
+                            if let Some(child) = child.as_mut() {
+                                let _ = child.kill().await;
+                            }
+                            app_handle
+                                .state::<crate::AppState>()
+                                .core_pid_cache
+                                .store(0, std::sync::atomic::Ordering::SeqCst);
+                            spawn::clear_session(&data_dir);
+                            break;
+                        }
                         match ready {
                             Ok(()) => {
                                 *status_arc
@@ -349,9 +415,10 @@ impl CoreManager {
                                 );
                                 crate::core::runtime::schedule_tray_refresh(&app_handle);
                                 // 自愈成功后必须按用户意图与真实端口恢复，否则出现
-                                if let Some(expected) = proxy_restore_target.as_ref() {
-                                    let port = config.read().general.mixed_port;
-                                    match crate::proxy::journal::acquire_system_proxy_if_unchanged(
+                                if sys_proxy_intent && proxy_port_unchanged {
+                                    if let Some(expected) = proxy_restore_target.as_ref() {
+                                        let port = latest_config.general.mixed_port;
+                                        match crate::proxy::journal::acquire_system_proxy_if_unchanged(
                                         &data_dir,
                                         port,
                                         Some(expected),
@@ -366,21 +433,31 @@ impl CoreManager {
                                                  auto-restart: {}",
                                                 e
                                             );
-                                            Self::give_up_system_proxy_after_restore_failure(
+                                            Self::give_up_system_proxy_after_restore_failure_locked(
                                                 &app_handle,
                                                 &e,
                                             ).await;
                                         }
                                     }
+                                    } else {
+                                        Self::give_up_system_proxy_after_restore_failure_locked(
+                                            &app_handle,
+                                            &Error::Other(
+                                                "system proxy ownership could not be confirmed after core restart"
+                                                    .to_string(),
+                                            ),
+                                        )
+                                        .await;
+                                    }
                                 } else if sys_proxy_intent {
-                                    let port = config.read().general.mixed_port;
+                                    let port = latest_config.general.mixed_port;
                                     let managed =
                                         crate::proxy::system_proxy::managed_proxy_config(port);
                                     if crate::proxy::system_proxy::get_system_proxy()
                                         .map(|current| current != managed)
                                         .unwrap_or(true)
                                     {
-                                        Self::give_up_system_proxy_after_restore_failure(
+                                        Self::give_up_system_proxy_after_restore_failure_locked(
                                             &app_handle,
                                             &Error::Other(
                                                 "system proxy ownership could not be confirmed after core restart"
@@ -444,11 +521,14 @@ impl CoreManager {
 
     /// 此时绝不能让 UI 继续把系统代理当作 ON——
     /// 并推送事件，绝不再直接写注册表形成第四套恢复逻辑。
-    async fn give_up_system_proxy_after_restore_failure(app_handle: &AppHandle, err: &Error) {
+    async fn give_up_system_proxy_after_restore_failure_locked(
+        app_handle: &AppHandle,
+        err: &Error,
+    ) {
         let state = app_handle.state::<crate::AppState>();
         state
             .controller
-            .disable_system_proxy_intent(app_handle, &err.to_string())
+            .disable_system_proxy_intent_locked(app_handle, &err.to_string())
             .await;
     }
 }

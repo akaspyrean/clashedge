@@ -174,10 +174,16 @@ pub struct GeneralConfig {
 
     #[serde(default)]
     pub system_proxy: bool,
+
+    #[serde(default = "default_kill_switch")]
+    pub kill_switch: bool,
 }
 
 fn default_mixed_port() -> u16 {
     7890
+}
+pub fn default_kill_switch() -> bool {
+    true
 }
 fn default_log_level() -> String {
     "error".to_string()
@@ -219,6 +225,7 @@ impl Default for GeneralConfig {
             proxy_mode: default_proxy_mode(),
             profile: String::new(),
             system_proxy: false,
+            kill_switch: default_kill_switch(),
         }
     }
 }
@@ -285,6 +292,8 @@ pub struct TunConfig {
     pub dns_hijack: Vec<String>,
 }
 
+pub const DEFAULT_WINDOWS_TUN_INTERFACE_NAME: &str = "ClashEdge";
+
 impl Default for TunConfig {
     fn default() -> Self {
         Self {
@@ -297,6 +306,16 @@ impl Default for TunConfig {
             endpoint_independent_nat: default_tun_endpoint_independent_nat(),
             dns_hijack: default_dns_hijack(),
         }
+    }
+}
+
+impl TunConfig {
+    pub fn effective_windows_interface_name(&self) -> &str {
+        self.interface_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(DEFAULT_WINDOWS_TUN_INTERFACE_NAME)
     }
 }
 
@@ -820,6 +839,41 @@ hosts:
         let config2: ApplicationConfig =
             serde_norway::from_str(yaml2).expect("parse string geodata-mode");
         assert_eq!(config2.general.geodata_mode.as_str(), Some("manual"));
+    }
+
+    #[test]
+    fn kill_switch_defaults_on_and_legacy_config_inherits_it() {
+        assert!(ApplicationConfig::default().general.kill_switch);
+
+        let legacy = "mixed-port: 7890\nmode: rule\n";
+        let config: ApplicationConfig =
+            serde_norway::from_str(legacy).expect("parse legacy config without kill-switch");
+        assert!(
+            config.general.kill_switch,
+            "legacy config missing kill-switch must default to enabled"
+        );
+
+        let out = serde_norway::to_string(&config).expect("serialize");
+        assert!(
+            out.lines().any(|line| line == "kill-switch: true"),
+            "kill-switch must serialize as a top-level key:\n{}",
+            out
+        );
+    }
+
+    #[test]
+    fn kill_switch_explicit_false_roundtrips() {
+        let yaml = "kill-switch: false\nmixed-port: 7890\n";
+        let config: ApplicationConfig = serde_norway::from_str(yaml).expect("parse");
+        assert!(!config.general.kill_switch);
+        let out = serde_norway::to_string(&config).expect("serialize");
+        assert!(
+            out.lines().any(|line| line == "kill-switch: false"),
+            "explicit false must persist:\n{}",
+            out
+        );
+        let again: ApplicationConfig = serde_norway::from_str(&out).expect("re-parse");
+        assert!(!again.general.kill_switch);
     }
 
     #[test]

@@ -14,7 +14,11 @@ const HEADER_KEYS: &[&str] = &[
 
 fn header_value<'a>(content: &'a str, key: &str) -> Option<&'a str> {
     content.lines().find_map(|line| {
-        let rest = line.trim().strip_prefix('#')?.trim_start();
+        let rest = line
+            .trim()
+            .trim_start_matches('\u{feff}')
+            .strip_prefix('#')?
+            .trim_start();
         let value = rest.strip_prefix(key)?.trim();
         (!value.is_empty()).then_some(value)
     })
@@ -22,6 +26,7 @@ fn header_value<'a>(content: &'a str, key: &str) -> Option<&'a str> {
 
 fn is_header_line(line: &str, key: &str) -> bool {
     line.trim_start()
+        .trim_start_matches('\u{feff}')
         .strip_prefix('#')
         .map(|rest| rest.trim_start().starts_with(key))
         .unwrap_or(false)
@@ -49,11 +54,17 @@ pub fn extract_subscribe_user_agent(content: &str) -> Option<String> {
 
 /// Base64 payloads cannot contain comment lines, so the header must be gone
 pub fn strip_subscribe_header(content: &str) -> String {
-    content
+    let has_bom = content.starts_with('\u{feff}');
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
+    let mut stripped = content
         .lines()
         .filter(|line| !HEADER_KEYS.iter().any(|key| is_header_line(line, key)))
         .collect::<Vec<_>>()
-        .join("\n")
+        .join("\n");
+    if has_bom {
+        stripped.insert(0, '\u{feff}');
+    }
+    stripped
 }
 
 fn sanitize_visible_ascii(raw: &str, max_len: usize) -> Option<String> {
@@ -119,6 +130,8 @@ pub fn append_last_modified(header: &mut String, last_modified: Option<&str>) {
 }
 
 pub fn apply_header_user_agent(content: &str, user_agent: Option<&str>) -> String {
+    let has_bom = content.starts_with('\u{feff}');
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
     let ends_with_newline = content.ends_with('\n');
     let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
     let ua_idx = lines
@@ -142,6 +155,9 @@ pub fn apply_header_user_agent(content: &str, user_agent: Option<&str>) -> Strin
     }
 
     let mut out = lines.join("\n");
+    if has_bom {
+        out.insert(0, '\u{feff}');
+    }
     if ends_with_newline {
         out.push('\n');
     }
@@ -184,6 +200,22 @@ proxies:\n  - name: a\n";
     }
 
     #[test]
+    fn reads_subscription_url_after_bom_and_document_marker() {
+        assert_eq!(
+            extract_subscribe_url(
+                "\u{feff}# subscribe-url: https://example.com/first\nproxies: []\n"
+            )
+            .as_deref(),
+            Some("https://example.com/first")
+        );
+        assert_eq!(
+            extract_subscribe_url("\u{feff}--- # document start\n# subscribe-url: https://example.com/after-marker\nproxies: []\n")
+                .as_deref(),
+            Some("https://example.com/after-marker")
+        );
+    }
+
+    #[test]
     fn accepts_compact_header_spelling() {
         let compact = "#subscribe-url: https://example.com/x\n#subscribe-user-agent: ua\n";
         assert_eq!(
@@ -196,6 +228,16 @@ proxies:\n  - name: a\n";
     #[test]
     fn strip_removes_header_only() {
         assert_eq!(strip_subscribe_header(SAMPLE), "proxies:\n  - name: a");
+    }
+
+    #[test]
+    fn stripping_bom_prefixed_subscription_header_keeps_bom() {
+        assert_eq!(
+            strip_subscribe_header(
+                "\u{feff}# subscribe-url: https://example.com/token\nproxies: []\n"
+            ),
+            "\u{feff}proxies: []"
+        );
     }
 
     #[test]
@@ -224,6 +266,21 @@ proxies:\n  - name: a\n";
         assert!(updated.ends_with('\n'));
 
         let removed = apply_header_user_agent(&updated, None);
+        assert_eq!(extract_subscribe_user_agent(&removed), None);
+    }
+
+    #[test]
+    fn bom_prefixed_first_line_user_agent_can_be_replaced_and_removed() {
+        let input = "\u{feff}# subscribe-user-agent: old-agent\nproxies: []\n";
+        let replaced = apply_header_user_agent(input, Some("new-agent"));
+        assert!(replaced.starts_with("\u{feff}# subscribe-user-agent: new-agent\n"));
+        assert_eq!(
+            extract_subscribe_user_agent(&replaced).as_deref(),
+            Some("new-agent")
+        );
+
+        let removed = apply_header_user_agent(input, None);
+        assert!(removed.starts_with("\u{feff}proxies: []\n"));
         assert_eq!(extract_subscribe_user_agent(&removed), None);
     }
 

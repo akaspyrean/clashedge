@@ -49,22 +49,23 @@ pub(crate) fn sync_doh_endpoints(app: &AppHandle) {
 }
 
 /// 开启系统代理前必须调用——绝不能让 Windows 指向无人监听的代理端口（死代理）。
-pub(crate) async fn ensure_core_serving(app: &AppHandle) -> Result<()> {
+/// 调用方必须已持有 AppController 事务锁：本函数可能启动/重启核心。
+pub(crate) async fn ensure_core_serving(app: &AppHandle, scope: CoordinationScope) -> Result<()> {
     let state = app.state::<crate::AppState>();
     let port = { state.config_manager.lock().unwrap().mixed_port() };
 
-    let ensured = {
+    let action = {
         let guard = state.core_manager.get();
         match guard.as_ref() {
             Some(core) if core.status() == crate::core::manager::CoreStatus::Running => {
                 if port_alive(port).await {
-                    Ok(())
+                    None
                 } else {
                     warn!(
                         "Core status=running but mixed-port {} not accepting; restarting",
                         port
                     );
-                    core.restart().await
+                    Some(LifecycleOp::Restart)
                 }
             }
             Some(core) => {
@@ -72,16 +73,15 @@ pub(crate) async fn ensure_core_serving(app: &AppHandle) -> Result<()> {
                     "System proxy requested but core not running ({}); starting",
                     core.status()
                 );
-                core.start().await
+                Some(LifecycleOp::Start)
             }
-            None => Err(Error::Other("core manager unavailable".to_string())),
+            None => return Err(Error::Other("core manager unavailable".to_string())),
         }
     };
-    if let Err(e) = ensured {
-        return Err(Error::Other(format!(
-            "拒绝开启系统代理：内核未运行且自动启动失败（{}）",
-            e
-        )));
+
+    if let Some(op) = action {
+        // 配置事务内的嵌套生命周期协调：只能收紧保护，不得解除。
+        core_lifecycle_coordinated(app, op, scope).await?;
     }
 
     // 终局校验：端口必须真实可连接，否则视为失败
@@ -91,6 +91,85 @@ pub(crate) async fn ensure_core_serving(app: &AppHandle) -> Result<()> {
             port
         )));
     }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum LifecycleOp {
+    Start,
+    Restart,
+}
+
+/// 协调范围：独立生命周期操作（post 可按配置解除保护）与配置事务内的
+/// 嵌套操作（只能收紧，解除保护只允许最终提交步骤执行）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CoordinationScope {
+    Standalone,
+    NestedInCommit,
+}
+
+/// 生命周期变更前只允许收紧保护，绝不清除：清除必须延迟到最终步骤，
+/// 否则配置事务失败回滚期间存在无保护窗口。
+#[cfg(windows)]
+pub(crate) async fn pre_lifecycle_protection(app: &AppHandle) -> Result<()> {
+    crate::security::tighten_windows_kill_switch(app).await
+}
+
+#[cfg(windows)]
+pub(crate) async fn post_lifecycle_reconcile(
+    app: &AppHandle,
+    scope: CoordinationScope,
+) -> Result<()> {
+    let reconciled = match scope {
+        CoordinationScope::Standalone => crate::security::reconcile_windows_kill_switch(app).await,
+        CoordinationScope::NestedInCommit => {
+            crate::security::tighten_windows_kill_switch(app).await
+        }
+    };
+    if let Err(error) = reconciled {
+        if scope == CoordinationScope::Standalone {
+            let state = app.state::<crate::AppState>();
+            if let Some(core) = state.core_manager.get() {
+                if core.is_running() {
+                    if let Err(stop_error) = core.stop().await {
+                        error!(
+                            "Core stop after Windows traffic protection reconciliation failed: {}",
+                            stop_error
+                        );
+                    }
+                }
+            }
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// 调用方必须已持有 AppController 事务锁：启动/重启会更换 TUN 接口，
+/// Windows 上先落 restrictive block、成功后按 scope reconcile；独立
+/// 协调失败则停核心保持阻断。
+pub(crate) async fn core_lifecycle_coordinated(
+    app: &AppHandle,
+    op: LifecycleOp,
+    scope: CoordinationScope,
+) -> Result<()> {
+    #[cfg(not(windows))]
+    let _ = scope;
+    #[cfg(windows)]
+    pre_lifecycle_protection(app).await?;
+    let state = app.state::<crate::AppState>();
+    {
+        let core_guard = state.core_manager.get();
+        let Some(core) = core_guard.as_ref() else {
+            return Err(Error::InvalidState("Core not initialized".to_string()));
+        };
+        match op {
+            LifecycleOp::Start => core.start().await?,
+            LifecycleOp::Restart => core.restart().await?,
+        }
+    }
+    #[cfg(windows)]
+    post_lifecycle_reconcile(app, scope).await?;
     Ok(())
 }
 pub(crate) async fn mark_system_proxy_failed(app: &AppHandle, reason: &str) {
@@ -166,15 +245,48 @@ pub(crate) async fn apply_proxy_mode_locked(app: &AppHandle, mode: &str) -> Resu
 
 pub(crate) async fn apply_tun_locked(app: &AppHandle, enable: bool) -> Result<()> {
     let state = app.state::<crate::AppState>();
-
+    #[cfg(windows)]
+    let (kill_switch, old) = {
+        let config = state
+            .config_manager
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get_config();
+        (config.general.kill_switch, config.tun.enable)
+    };
+    #[cfg(not(windows))]
     let old = {
+        let config = state
+            .config_manager
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get_config();
+        config.tun.enable
+    };
+
+    #[cfg(windows)]
+    if enable && kill_switch {
+        crate::security::install_windows_kill_switch(app, None)?;
+    }
+
+    let persist_result = {
         let mut cfg_mgr = state.config_manager.lock().unwrap();
         let mut cfg = cfg_mgr.get_config();
-        let old = cfg.tun.enable;
         cfg.tun.enable = enable;
-        cfg_mgr.set_config(cfg)?;
-        old
+        cfg_mgr.set_config(cfg)
     };
+    if let Err(error) = persist_result {
+        #[cfg(windows)]
+        if enable && kill_switch && !old {
+            if let Err(cleanup_error) = crate::security::remove_windows_kill_switch_if_installed() {
+                error!(
+                    "Failed to remove pre-armed WFP filters after TUN config persistence failed: {}",
+                    cleanup_error
+                );
+            }
+        }
+        return Err(error);
+    }
 
     let applied = {
         let core_guard = state.core_manager.get();
@@ -204,8 +316,35 @@ pub(crate) async fn apply_tun_locked(app: &AppHandle, enable: bool) -> Result<()
         }
     };
 
+    #[cfg(windows)]
+    let applied = if applied.is_ok() {
+        crate::security::reconcile_windows_kill_switch(app).await
+    } else {
+        applied
+    };
+
     if let Err(e) = applied {
-        rollback_tun(app, old).await;
+        #[cfg(windows)]
+        {
+            // 回滚目标（old）仍要求保护时，先收紧为 restrictive block 再恢复
+            // 运行时：live patch/重启可能更换 TUN 接口，旧 permit 不可依赖。
+            if old && kill_switch {
+                crate::security::install_windows_kill_switch(app, None)?;
+            }
+            let rollback_succeeded = rollback_tun(app, old).await;
+            if rollback_succeeded {
+                if let Err(reconcile_error) =
+                    crate::security::reconcile_windows_kill_switch(app).await
+                {
+                    error!(
+                        "Windows traffic protection reconciliation after TUN rollback failed; restrictive persistent protection is retained: {}",
+                        reconcile_error
+                    );
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = rollback_tun(app, old).await;
         error!("apply_tun({}) failed, rolled back: {}", enable, e);
         return Err(e);
     }
@@ -262,7 +401,7 @@ async fn live_tun_state(core: &crate::core::manager::CoreManager, enable: bool) 
     }
 }
 
-async fn rollback_tun(app: &AppHandle, old_enable: bool) {
+async fn rollback_tun(app: &AppHandle, old_enable: bool) -> bool {
     let state = app.state::<crate::AppState>();
 
     let restore_ok = {
@@ -288,7 +427,7 @@ async fn rollback_tun(app: &AppHandle, old_enable: bool) {
             "TUN rollback could not restore config/runtime-config: {}",
             e
         );
-        return;
+        return false;
     }
 
     let core_guard = state.core_manager.get();
@@ -298,9 +437,20 @@ async fn rollback_tun(app: &AppHandle, old_enable: bool) {
                 "TUN rollback live restore to old state {} failed ({}); restarting",
                 old_enable, e
             );
-            let _ = core.restart().await;
+            if let Err(restart_error) = core.restart().await {
+                error!("TUN rollback restart failed: {}", restart_error);
+                return false;
+            }
+            if let Err(verify_error) = live_tun_state(core, old_enable).await {
+                error!(
+                    "TUN rollback restart did not restore the previous state: {}",
+                    verify_error
+                );
+                return false;
+            }
         }
     }
+    true
 }
 
 pub(crate) async fn apply_system_proxy_locked(app: &AppHandle, enable: bool) -> Result<()> {
@@ -408,22 +558,31 @@ pub(crate) async fn activate_profile_locked(app: &AppHandle, name: &str) -> Resu
         cfg_mgr.set_config_unless_degraded(cfg)?;
     }
 
-    let applied = {
-        let core_guard = state.core_manager.get();
-        match core_guard.as_ref() {
-            Some(core) if core.is_running() => match core.reload_config().await {
-                Ok(()) => Ok(()),
-                Err(reload_error) => {
-                    warn!(
-                        "Hot reload after profile activation failed ({}); restarting the core",
-                        reload_error
-                    );
-                    core.restart().await
-                }
-            },
-            Some(core) => core.restart().await,
-            None => Ok(()),
+    let applied = match state.core_manager.get() {
+        Some(core) if core.is_running() => match core.reload_config().await {
+            Ok(()) => Ok(()),
+            Err(reload_error) => {
+                warn!(
+                    "Hot reload after profile activation failed ({}); restarting the core",
+                    reload_error
+                );
+                crate::core::runtime::core_lifecycle_coordinated(
+                    app,
+                    crate::core::runtime::LifecycleOp::Restart,
+                    crate::core::runtime::CoordinationScope::Standalone,
+                )
+                .await
+            }
+        },
+        Some(_) => {
+            crate::core::runtime::core_lifecycle_coordinated(
+                app,
+                crate::core::runtime::LifecycleOp::Restart,
+                crate::core::runtime::CoordinationScope::Standalone,
+            )
+            .await
         }
+        None => Ok(()),
     };
 
     if let Err(e) = applied {

@@ -32,6 +32,7 @@ function baseConfig(): ClashConfig {
     mode: "rule",
     profile: "A",
     "system-proxy": false,
+    "kill-switch": true,
     "external-controller": "127.0.0.1:9090",
     secret: "********",
     tun: { enable: false, stack: "gvisor", "auto-route": true, "auto-detect-interface": true, "interface-name": null },

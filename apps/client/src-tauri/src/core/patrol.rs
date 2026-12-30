@@ -61,12 +61,14 @@ pub async fn run(app: tauri::AppHandle) {
                 ) {
                     controller_failures = 0;
                     last_restart = Some(tokio::time::Instant::now());
+                    warn!("Mihomo is alive but unresponsive; restarting the core");
                     let state = app.state::<crate::AppState>();
-                    if let Some(core) = state.core_manager.get() {
-                        warn!("Mihomo is alive but unresponsive; restarting the core");
-                        if let Err(error) = core.restart().await {
-                            error!("Restart of the unresponsive core failed: {}", error);
-                        }
+                    if let Err(error) = state
+                        .controller
+                        .core_op(&app, crate::core::app_controller::CoreOp::Restart)
+                        .await
+                    {
+                        error!("Restart of the unresponsive core failed: {}", error);
                     }
                 }
                 next_patrol_delay(healthy_streak, controller_failures > 0)

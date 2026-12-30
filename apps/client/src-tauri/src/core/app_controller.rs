@@ -1,5 +1,6 @@
 //! stop_core）都必须经由本控制器，事务锁的获取发生在控制器方法内部，
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use tauri::{AppHandle, Manager};
@@ -16,9 +17,35 @@ pub enum CoreOp {
     Reload,
 }
 
+#[cfg(mobile)]
+pub enum MobileLifecycleOp {
+    Start,
+    Stop,
+    Restart,
+    Reload,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitProxyRelease {
+    Released,
+    OwnershipLostPersisted,
+    OwnershipLostSkipped,
+    ControllerBusy,
+}
+
 pub struct AppController {
     /// 入口必须在做事之前经本控制器取锁并持有到事务结束，保证
-    tx: tokio::sync::Mutex<()>,
+    tx: std::sync::Arc<tokio::sync::Mutex<()>>,
+}
+
+pub struct BackupRestoreRequest<'a> {
+    pub profiles_dir: &'a Path,
+    pub staging: &'a Path,
+    pub data_dir: &'a Path,
+    pub enabled: &'a BTreeSet<String>,
+    pub new_config: Option<Config>,
+    pub complete_snapshot: bool,
+    pub deadline: tokio::time::Instant,
 }
 
 impl Default for AppController {
@@ -28,9 +55,11 @@ impl Default for AppController {
 }
 
 impl AppController {
+    const BACKUP_RECOVERY_MARKER: &'static str = "backup-restore.pending";
+
     pub fn new() -> Self {
         Self {
-            tx: tokio::sync::Mutex::new(()),
+            tx: std::sync::Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
@@ -48,48 +77,23 @@ impl AppController {
         crate::core::runtime::apply_tun_locked(app, enable).await
     }
 
-    /// 开启前必须确认 Core Running 且 mixed-port 实际 TCP 可连接（ensure_core_serving），
+    /// 开启前必须确认 Core Running 且 mixed-port 实际 TCP 可连接（ensure_core_serving）。
+    /// 该确认可能触发核心启动/重启，必须在事务锁内完成，不得与配置事务并发。
     pub async fn apply_system_proxy(&self, app: &AppHandle, enable: bool) -> Result<()> {
-        let ensured_port = if enable {
-            crate::core::runtime::ensure_core_serving(app).await?;
-            let state = app.state::<crate::AppState>();
-            let config = state
-                .config_manager
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            config.mixed_port()
-        } else {
-            0
-        };
         let _tx = self.tx.lock().await;
         if enable {
-            let state = app.state::<crate::AppState>();
-            let current_port = state
-                .config_manager
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .mixed_port();
-            if current_port != ensured_port {
-                return Err(Error::Other(
-                    "System proxy target changed while waiting for the transaction lock"
-                        .to_string(),
-                ));
-            }
-            let core = state
-                .core_manager
-                .get()
-                .ok_or_else(|| Error::InvalidState("Core not initialized".to_string()))?;
-            if core.status() != crate::core::manager::CoreStatus::Running
-                || !crate::core::runtime::port_alive(current_port).await
-            {
-                return Err(Error::Other(
-                    "Mihomo is not serving the expected mixed port; refusing to enable system proxy"
-                        .to_string(),
-                ));
-            }
-        }
-        if enable {
             Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
+            crate::core::runtime::ensure_core_serving(
+                app,
+                crate::core::runtime::CoordinationScope::Standalone,
+            )
+            .await?;
+        } else {
+            let state = app.state::<crate::AppState>();
+            match Self::backup_recovery_pending(&state) {
+                Ok(true) | Err(_) => return Self::release_system_proxy_without_config(app, &state),
+                Ok(false) => {}
+            }
         }
         crate::core::runtime::apply_system_proxy_locked(app, enable).await
     }
@@ -97,7 +101,11 @@ impl AppController {
     /// 所有停止核心的调用都必须经由本方法，避免绕过配置事务或
     pub async fn stop_core_and_sync_proxy(&self, app: &AppHandle) -> Result<()> {
         let _tx = self.tx.lock().await;
-        crate::core::runtime::apply_system_proxy_locked(app, false).await?;
+        let state = app.state::<crate::AppState>();
+        match Self::backup_recovery_pending(&state) {
+            Ok(true) | Err(_) => Self::release_system_proxy_without_config(app, &state)?,
+            Ok(false) => crate::core::runtime::apply_system_proxy_locked(app, false).await?,
+        }
 
         {
             let state = app.state::<crate::AppState>();
@@ -107,25 +115,202 @@ impl AppController {
             }
         }
 
+        #[cfg(windows)]
+        crate::security::reconcile_windows_kill_switch(app).await?;
+
         crate::core::runtime::refresh_tray(app).await?;
         Ok(())
     }
 
+    pub async fn acquire_background_lifecycle_gate(
+        &self,
+        app: &AppHandle,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>> {
+        let guard = self.tx.clone().lock_owned().await;
+        Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
+        Ok(guard)
+    }
+
+    pub async fn acquire_backup_export_gate(
+        &self,
+        state: &tauri::State<'_, crate::AppState>,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>> {
+        let guard = self.tx.clone().lock_owned().await;
+        if Self::backup_recovery_pending(state)? {
+            return Err(Error::InvalidState(
+                "无法在备份恢复待处理时导出可恢复备份".to_string(),
+            ));
+        }
+        Ok(guard)
+    }
+
+    /// 退出时把端口采样、ownership 判定和意图持久化放进同一个 controller
+    /// 临界区：锁忙时绝不能基于过时的观察写配置或改 journal。
+    pub fn release_proxy_on_exit(
+        &self,
+        state: &tauri::State<'_, crate::AppState>,
+        data_dir: &Path,
+    ) -> Result<ExitProxyRelease> {
+        let Ok(_guard) = self.tx.try_lock() else {
+            return Ok(ExitProxyRelease::ControllerBusy);
+        };
+        let port = state
+            .config_manager
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .mixed_port();
+        match crate::proxy::journal::release_owned_proxy(data_dir, port)? {
+            crate::proxy::journal::ReleaseOutcome::OwnershipLost => {
+                if Self::backup_recovery_pending_at(data_dir)? {
+                    return Ok(ExitProxyRelease::OwnershipLostSkipped);
+                }
+                let mut config_manager = state
+                    .config_manager
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let mut config = config_manager.get_config();
+                if config.general.system_proxy {
+                    config.general.system_proxy = false;
+                    config_manager.set_config_unless_degraded(config)?;
+                }
+                Ok(ExitProxyRelease::OwnershipLostPersisted)
+            }
+            _ => Ok(ExitProxyRelease::Released),
+        }
+    }
+
+    fn release_system_proxy_without_config(
+        app: &AppHandle,
+        state: &tauri::State<'_, crate::AppState>,
+    ) -> Result<()> {
+        let data_dir = crate::util::paths::get_app_data_dir(app)?;
+        let port = state
+            .config_manager
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .mixed_port();
+        crate::proxy::journal::release_owned_proxy(&data_dir, port).map(|_| ())
+    }
+
     pub async fn core_op(&self, app: &AppHandle, op: CoreOp) -> Result<()> {
         let _tx = self.tx.lock().await;
-        {
-            let state = app.state::<crate::AppState>();
-            let core_guard = state.core_manager.get();
-            let Some(core) = core_guard.as_ref() else {
-                return Err(Error::InvalidState("Core not initialized".to_string()));
-            };
-            match op {
-                CoreOp::Start => core.start().await?,
-                CoreOp::Restart => core.restart().await?,
-                CoreOp::Reload => core.reload_config().await?,
+        Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
+        match op {
+            CoreOp::Start => {
+                crate::core::runtime::core_lifecycle_coordinated(
+                    app,
+                    crate::core::runtime::LifecycleOp::Start,
+                    crate::core::runtime::CoordinationScope::Standalone,
+                )
+                .await?;
+            }
+            CoreOp::Restart => {
+                crate::core::runtime::core_lifecycle_coordinated(
+                    app,
+                    crate::core::runtime::LifecycleOp::Restart,
+                    crate::core::runtime::CoordinationScope::Standalone,
+                )
+                .await?;
+            }
+            CoreOp::Reload => {
+                #[cfg(windows)]
+                crate::core::runtime::pre_lifecycle_protection(app).await?;
+                {
+                    let state = app.state::<crate::AppState>();
+                    let core_guard = state.core_manager.get();
+                    let Some(core) = core_guard.as_ref() else {
+                        return Err(Error::InvalidState("Core not initialized".to_string()));
+                    };
+                    core.reload_config().await?;
+                }
+                #[cfg(windows)]
+                crate::core::runtime::post_lifecycle_reconcile(
+                    app,
+                    crate::core::runtime::CoordinationScope::Standalone,
+                )
+                .await?;
             }
         }
         crate::core::runtime::refresh_tray(app).await
+    }
+
+    #[cfg(mobile)]
+    pub async fn mobile_lifecycle(&self, app: &AppHandle, op: MobileLifecycleOp) -> Result<()> {
+        let start_token = if matches!(op, MobileLifecycleOp::Stop) {
+            crate::mobile_vpn::cancel_pending_start();
+            None
+        } else {
+            Some(crate::mobile_vpn::begin_start_request())
+        };
+        let _tx = self.tx.lock().await;
+        let state = app.state::<crate::AppState>();
+        if !matches!(op, MobileLifecycleOp::Stop) {
+            Self::ensure_not_degraded(&state)?;
+            crate::mobile_vpn::prepare_start(app).await?;
+            if let Some(token) = start_token {
+                crate::mobile_vpn::ensure_request_current(token)?;
+            }
+            Self::ensure_not_degraded(&state)?;
+        }
+        match op {
+            MobileLifecycleOp::Start => match start_token {
+                Some(token) => crate::mobile_vpn::start_prepared(app, token).await,
+                None => Err(Error::InvalidState("Missing VPN start token".to_string())),
+            },
+            MobileLifecycleOp::Restart | MobileLifecycleOp::Reload => match start_token {
+                Some(token) => crate::mobile_vpn::restart_prepared(app, token).await,
+                None => Err(Error::InvalidState("Missing VPN start token".to_string())),
+            },
+            MobileLifecycleOp::Stop => crate::mobile_vpn::stop(app).await,
+        }
+    }
+
+    pub async fn force_reload_core(&self, app: &AppHandle) -> Result<()> {
+        let _tx = self.tx.lock().await;
+        Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
+        #[cfg(windows)]
+        crate::core::runtime::pre_lifecycle_protection(app).await?;
+        let state = app.state::<crate::AppState>();
+        if let Some(core) = state.core_manager.get() {
+            if core.is_running() {
+                core.reload_config_force().await?;
+            }
+        }
+        #[cfg(windows)]
+        crate::core::runtime::post_lifecycle_reconcile(
+            app,
+            crate::core::runtime::CoordinationScope::Standalone,
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn recover_after_network_change(&self, app: &AppHandle) -> Result<()> {
+        let _tx = self.tx.lock().await;
+        let state = app.state::<crate::AppState>();
+        Self::ensure_not_degraded(&state)?;
+        let core = state
+            .core_manager
+            .get()
+            .ok_or_else(|| Error::InvalidState("Core not initialized".to_string()))?;
+        if !core.is_running() {
+            return Err(Error::InvalidState("Core is not running".to_string()));
+        }
+        #[cfg(windows)]
+        {
+            let config = state
+                .config_manager
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get_config();
+            if config.general.kill_switch && config.tun.enable {
+                crate::security::install_windows_kill_switch(app, None)?;
+            }
+        }
+        core.recover_after_network_change().await?;
+        #[cfg(windows)]
+        crate::security::reconcile_windows_kill_switch(app).await?;
+        Ok(())
     }
 
     pub async fn set_profile_enabled(
@@ -134,8 +319,17 @@ impl AppController {
         name: &str,
         enabled: bool,
     ) -> Result<()> {
+        #[cfg(mobile)]
+        let start_token = crate::mobile_vpn::begin_start_request();
         let _tx = self.tx.lock().await;
         let state = app.state::<crate::AppState>();
+        Self::ensure_not_degraded(&state)?;
+        #[cfg(mobile)]
+        {
+            crate::mobile_vpn::prepare_start(app).await?;
+            crate::mobile_vpn::ensure_request_current(start_token)?;
+            Self::ensure_not_degraded(&state)?;
+        }
         let data_dir = crate::util::paths::get_app_data_dir(app)?;
         let active = state
             .config_manager
@@ -147,12 +341,22 @@ impl AppController {
         crate::config::profile_state::set_enabled(&data_dir, &active, name, enabled)?;
 
         #[cfg(mobile)]
-        crate::mobile_vpn::restart(app).await?;
+        crate::mobile_vpn::restart_prepared(app, start_token).await?;
         #[cfg(not(mobile))]
-        if let Some(core) = state.core_manager.get() {
-            if core.is_running() {
-                core.restart().await?;
-            } else {
+        {
+            let core_running = state
+                .core_manager
+                .get()
+                .map(|core| core.is_running())
+                .unwrap_or(false);
+            if core_running {
+                crate::core::runtime::core_lifecycle_coordinated(
+                    app,
+                    crate::core::runtime::LifecycleOp::Restart,
+                    crate::core::runtime::CoordinationScope::Standalone,
+                )
+                .await?;
+            } else if let Some(core) = state.core_manager.get() {
                 core.regen_runtime_config()?;
             }
         }
@@ -179,13 +383,195 @@ impl AppController {
     }
 
     pub async fn disable_system_proxy_intent(&self, app: &AppHandle, reason: &str) {
+        let _tx = self.tx.lock().await;
+        self.disable_system_proxy_intent_locked(app, reason).await;
+    }
+
+    pub(crate) async fn disable_system_proxy_intent_locked(&self, app: &AppHandle, reason: &str) {
+        let state = app.state::<crate::AppState>();
+        if Self::backup_recovery_pending(&state).unwrap_or(true) {
+            tracing::warn!(
+                "System proxy intent was not persisted while backup recovery is pending"
+            );
+            return;
+        }
         crate::core::runtime::mark_system_proxy_failed(app, reason).await;
     }
 
     pub async fn update_config(&self, app: &AppHandle, new_config: Config) -> Result<()> {
         let _tx = self.tx.lock().await;
         let state = app.state::<crate::AppState>();
-        self.commit_config_locked(app, &state, new_config).await
+        Self::ensure_not_degraded(&state)?;
+        self.commit_config_locked(app, &state, new_config, false)
+            .await
+    }
+
+    pub async fn update_config_preserving_secret(
+        &self,
+        app: &AppHandle,
+        new_config: Config,
+    ) -> Result<()> {
+        let _tx = self.tx.lock().await;
+        let state = app.state::<crate::AppState>();
+        Self::ensure_not_degraded(&state)?;
+        self.commit_config_locked(app, &state, new_config, true)
+            .await
+    }
+
+    pub async fn restore_backup(
+        &self,
+        app: &AppHandle,
+        request: BackupRestoreRequest<'_>,
+    ) -> Result<()> {
+        let _tx = self.tx.lock().await;
+        let state = app.state::<crate::AppState>();
+        if let Err(error) = Self::ensure_config_not_degraded(&state) {
+            let _ = std::fs::remove_dir_all(request.staging);
+            return Err(error);
+        }
+        if tokio::time::Instant::now() >= request.deadline {
+            let _ = std::fs::remove_dir_all(request.staging);
+            return Err(Error::InvalidArgument("备份恢复超时".to_string()));
+        }
+        let old_enabled = {
+            let guard = state
+                .config_manager
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let current = guard.get_config();
+            crate::config::profile_state::enabled_profiles(
+                request.data_dir,
+                &current.general.profile,
+            )
+        };
+        if let Some(config) = request.new_config.as_ref() {
+            if let Err(error) = state
+                .config_manager
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .validate_update_proxies(config)
+            {
+                let _ = std::fs::remove_dir_all(request.staging);
+                return Err(error);
+            }
+        }
+        let recovery_marker = request.data_dir.join(Self::BACKUP_RECOVERY_MARKER);
+        let marker_was_pending = recovery_marker.try_exists()?;
+        if marker_was_pending && (!request.complete_snapshot || request.new_config.is_none()) {
+            let _ = std::fs::remove_dir_all(request.staging);
+            return Err(Error::InvalidState(
+                "待恢复状态只能通过包含配置、profiles 和启用状态的完整备份解除".to_string(),
+            ));
+        }
+        if let Err(error) = Self::write_backup_recovery_marker(request.data_dir) {
+            let _ = std::fs::remove_dir_all(request.staging);
+            return Err(error);
+        }
+        let previous = match crate::commands::backup::swap_profiles(
+            request.profiles_dir,
+            request.staging,
+            Some(request.deadline),
+        ) {
+            Ok(previous) => previous,
+            Err(error) => {
+                if !request.staging.join("previous").exists() {
+                    let _ = std::fs::remove_dir_all(request.staging);
+                    if !marker_was_pending {
+                        Self::clear_backup_recovery_marker(request.data_dir)?;
+                    }
+                }
+                return Err(error);
+            }
+        };
+        if let Err(error) =
+            crate::config::profile_state::replace_enabled_durable(request.data_dir, request.enabled)
+        {
+            let rollback = crate::commands::backup::rollback_profiles(
+                request.profiles_dir,
+                &previous,
+                &old_enabled,
+                request.data_dir,
+            );
+            return match rollback {
+                Ok(()) => {
+                    if !marker_was_pending {
+                        Self::clear_backup_recovery_marker(request.data_dir)?;
+                    }
+                    Err(error)
+                }
+                Err(rollback_error) => Err(Error::Other(format!(
+                    "备份启用状态更新失败（{error}），profile 回滚失败：{rollback_error}"
+                ))),
+            };
+        }
+        if let Some(config) = request.new_config {
+            let mut restore_old_profiles = || {
+                crate::commands::backup::rollback_profiles(
+                    request.profiles_dir,
+                    &previous,
+                    &old_enabled,
+                    request.data_dir,
+                )
+            };
+            if let Err(failure) = self
+                .commit_config_transaction(
+                    app,
+                    &state,
+                    config,
+                    true,
+                    true,
+                    Some(&mut restore_old_profiles),
+                )
+                .await
+            {
+                return match failure.disposition {
+                    ConfigCommitDisposition::NotCommitted => {
+                        let rollback = restore_old_profiles();
+                        match rollback {
+                            Ok(()) => {
+                                if !marker_was_pending {
+                                    Self::clear_backup_recovery_marker(request.data_dir)?;
+                                }
+                                Err(failure.error)
+                            }
+                            Err(rollback_error) => Err(Error::Other(format!(
+                                "备份配置未提交（{}），profiles/enabled 回滚失败：{}",
+                                failure.error, rollback_error
+                            ))),
+                        }
+                    }
+                    ConfigCommitDisposition::RolledBack => {
+                        if !marker_was_pending {
+                            Self::clear_backup_recovery_marker(request.data_dir)?;
+                        }
+                        Err(failure.error)
+                    }
+                    ConfigCommitDisposition::Committed => {
+                        Self::clear_backup_recovery_marker(request.data_dir)?;
+                        Err(Error::Other(format!(
+                            "备份配置已提交但系统副作用收尾失败（{}）；新 profiles/enabled 保持生效，旧 profiles 保留于 {}",
+                            failure.error, previous.display()
+                        )))
+                    }
+                    ConfigCommitDisposition::Uncertain => Err(Error::Other(format!(
+                        "备份恢复状态不确定（{}）；事务相关文件可能位于 {}，请勿删除",
+                        failure.error,
+                        request.staging.display()
+                    ))),
+                };
+            }
+        }
+        Self::clear_backup_recovery_marker(request.data_dir)?;
+        if let Err(error) = std::fs::remove_dir_all(request.staging) {
+            tracing::warn!(
+                "Backup committed but transaction directory cleanup failed at {}: {error}",
+                request.staging.display()
+            );
+        }
+        if let Err(error) = crate::core::runtime::refresh_tray(app).await {
+            tracing::warn!("Backup restored but tray refresh failed: {error}");
+        }
+        Ok(())
     }
 
     /// 并发正确性：读取+合并必须发生在持锁之后——若在加锁前读取并合并当前配置，
@@ -197,6 +583,7 @@ impl AppController {
     ) -> Result<()> {
         let _tx = self.tx.lock().await;
         let state = app.state::<crate::AppState>();
+        Self::ensure_not_degraded(&state)?;
         let new_config = {
             let config_guard = state
                 .config_manager
@@ -211,11 +598,43 @@ impl AppController {
             }
             config_guard.prepare_update(current)?
         };
-        self.commit_config_locked(app, &state, new_config).await
+        self.commit_config_locked(app, &state, new_config, true)
+            .await
     }
 
     /// 任何会 `set_config` 的入口都会静默覆盖损坏的原文件。普通设置必须先走
     fn ensure_not_degraded(state: &tauri::State<'_, crate::AppState>) -> Result<()> {
+        Self::ensure_config_not_degraded(state)?;
+        if Self::backup_recovery_pending(state)? {
+            return Err(Error::InvalidState(
+                "上次备份恢复未完成；为避免加载混合配置，普通启动/重载已阻止。请重新导入完整备份以完成恢复。"
+                    .to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn backup_recovery_pending(state: &tauri::State<'_, crate::AppState>) -> Result<bool> {
+        let data_dir = state
+            .config_manager
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .data_dir()
+            .to_path_buf();
+        Self::backup_recovery_pending_at(&data_dir)
+    }
+
+    pub(crate) fn backup_recovery_pending_at(data_dir: &Path) -> Result<bool> {
+        let marker = data_dir.join(Self::BACKUP_RECOVERY_MARKER);
+        marker.try_exists().map_err(|error| {
+            Error::Other(format!(
+                "无法确认备份恢复状态（{}）：{error}",
+                marker.display()
+            ))
+        })
+    }
+
+    fn ensure_config_not_degraded(state: &tauri::State<'_, crate::AppState>) -> Result<()> {
         if state
             .config_manager
             .lock()
@@ -230,6 +649,17 @@ impl AppController {
             ));
         }
         Ok(())
+    }
+
+    fn write_backup_recovery_marker(data_dir: &Path) -> Result<()> {
+        crate::util::atomic::atomic_write_durable(
+            &data_dir.join(Self::BACKUP_RECOVERY_MARKER),
+            b"Backup restore is in progress or requires recovery.\n",
+        )
+    }
+
+    fn clear_backup_recovery_marker(data_dir: &Path) -> Result<()> {
+        crate::util::atomic::remove_file_durable(&data_dir.join(Self::BACKUP_RECOVERY_MARKER))
     }
 
     pub async fn set_locale(&self, app: &AppHandle, locale: String) -> Result<()> {
@@ -301,6 +731,7 @@ impl AppController {
         file_path: &Path,
     ) -> Result<()> {
         let _tx = self.tx.lock().await;
+        Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
         crate::commands::profiles::delete_profile_locked(app, name, file_path).await?;
         Ok(())
     }
@@ -314,6 +745,7 @@ impl AppController {
         new_path: &Path,
     ) -> Result<()> {
         let _tx = self.tx.lock().await;
+        Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
         crate::commands::profiles::rename_profile_locked(
             app, old_name, new_name, old_path, new_path,
         )
@@ -329,6 +761,7 @@ impl AppController {
         content: &str,
     ) -> Result<()> {
         let _tx = self.tx.lock().await;
+        Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
         crate::commands::profiles::update_profile_content_locked(app, name, file_path, content)
             .await
     }
@@ -340,28 +773,69 @@ impl AppController {
         file_path: &Path,
         temp_path: &Path,
         final_text: &str,
+        expected_content: &str,
     ) -> Result<()> {
         let _tx = self.tx.lock().await;
+        Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
         crate::commands::profiles::commit_subscription_update_locked(
-            app, name, file_path, temp_path, final_text,
+            app,
+            name,
+            file_path,
+            temp_path,
+            final_text,
+            expected_content,
         )
         .await
     }
 
-    pub async fn update_profile_metadata(&self, file_path: &Path, content: &str) -> Result<()> {
+    pub async fn update_profile_metadata(
+        &self,
+        app: &AppHandle,
+        file_path: &Path,
+        expected_content: &str,
+        content: &str,
+    ) -> Result<()> {
         let _tx = self.tx.lock().await;
-        crate::commands::profiles::update_profile_metadata_locked(file_path, content)
+        Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
+        crate::commands::profiles::update_profile_metadata_locked(
+            file_path,
+            expected_content,
+            content,
+        )
     }
 
     pub async fn set_profile_user_agent(
         &self,
-        _app: &AppHandle,
+        app: &AppHandle,
         _name: &str,
         file_path: &Path,
         user_agent: Option<String>,
     ) -> Result<()> {
         let _tx = self.tx.lock().await;
+        Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
         crate::commands::profiles::set_profile_user_agent_locked(file_path, user_agent).await
+    }
+
+    pub async fn create_profile(
+        &self,
+        app: &AppHandle,
+        file_path: &Path,
+        content: &[u8],
+    ) -> Result<()> {
+        let _tx = self.tx.lock().await;
+        Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
+        crate::commands::profiles::create_profile_locked(file_path, content)
+    }
+
+    pub async fn commit_new_profile(
+        &self,
+        app: &AppHandle,
+        temp_path: &Path,
+        file_path: &Path,
+    ) -> Result<()> {
+        let _tx = self.tx.lock().await;
+        Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
+        crate::commands::profiles::commit_new_profile_locked(temp_path, file_path)
     }
 
     /// 整包配置事务主体（调用方必须已持有事务锁）。字段级入口
@@ -370,8 +844,23 @@ impl AppController {
         &self,
         app: &AppHandle,
         state: &tauri::State<'_, crate::AppState>,
-        mut new_config: Config,
+        new_config: Config,
+        preserve_secret: bool,
     ) -> Result<()> {
+        self.commit_config_transaction(app, state, new_config, preserve_secret, false, None)
+            .await
+            .map_err(|failure| failure.error)
+    }
+
+    async fn commit_config_transaction(
+        &self,
+        app: &AppHandle,
+        state: &tauri::State<'_, crate::AppState>,
+        mut new_config: Config,
+        preserve_secret: bool,
+        durable: bool,
+        mut restore_profiles_before_reload: Option<&mut (dyn FnMut() -> Result<()> + Send)>,
+    ) -> std::result::Result<(), ConfigCommitFailure> {
         let old = {
             state
                 .config_manager
@@ -379,52 +868,150 @@ impl AppController {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .get_config()
         };
+        if preserve_secret {
+            crate::config::persistence::ConfigManager::preserve_secret_from(&old, &mut new_config);
+        }
+        state
+            .config_manager
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .validate_update_proxies(&new_config)?;
+        #[cfg(windows)]
+        let security_target = (new_config.general.kill_switch, new_config.tun.enable);
+        #[cfg(windows)]
+        let security_prearmed = security_target.0 && security_target.1;
+        #[cfg(windows)]
+        if security_prearmed {
+            crate::security::install_windows_kill_switch(app, None)?;
+        }
 
         // mixed-port 变化或关闭系统代理前，必须先释放旧 ownership 并确认用户基线，
-        let proxy_transition = prepare_proxy_transition(app, &old, &new_config)?;
+        let proxy_transition = match prepare_proxy_transition(app, &old, &new_config) {
+            Ok(transition) => transition,
+            Err(error) => {
+                #[cfg(windows)]
+                if security_prearmed {
+                    if let Err(cleanup_error) =
+                        crate::security::reconcile_windows_kill_switch(app).await
+                    {
+                        error!(
+                            "Failed to restore previous WFP protection after config preparation failed: {}",
+                            cleanup_error
+                        );
+                    }
+                }
+                return Err(error.into());
+            }
+        };
         if matches!(proxy_transition, ProxyTransition::OwnershipUnavailable) {
             new_config.general.system_proxy = false;
         }
 
-        {
+        let persist_result = {
             let mut guard = state
                 .config_manager
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Err(persist_err) = guard.set_config(new_config) {
-                let reacquire = match &proxy_transition {
-                    ProxyTransition::Released(expected_baseline) => {
-                        let data_dir = crate::util::paths::get_app_data_dir(app)?;
+            if durable {
+                guard.set_config_durable(new_config)
+            } else {
+                guard.set_config(new_config)
+            }
+        };
+        if let Err(persist_err) = persist_result {
+            // 持久化已执行但无法确认是否生效时，绝不能按"未提交"回滚
+            // profiles/enabled 并清除 marker——启动会加载混合快照。
+            let rename_uncertain = matches!(
+                &persist_err,
+                Error::RenameDurability {
+                    performed: true,
+                    ..
+                }
+            );
+            let reacquire = match &proxy_transition {
+                ProxyTransition::Released(expected_baseline) => {
+                    crate::util::paths::get_app_data_dir(app).and_then(|data_dir| {
                         crate::proxy::journal::acquire_system_proxy_if_unchanged(
                             &data_dir,
                             old.general.mixed_port,
                             Some(expected_baseline),
                         )
-                    }
-                    ProxyTransition::None | ProxyTransition::OwnershipUnavailable => Ok(()),
-                };
-                return match reacquire {
-                    Ok(()) => Err(persist_err),
-                    Err(r_err) => Err(Error::Other(format!(
-                        "配置持久化失败（{}），且系统代理恢复也失败（{}）；journal 已保留或重建",
-                        persist_err, r_err
-                    ))),
-                };
+                    })
+                }
+                ProxyTransition::None | ProxyTransition::OwnershipUnavailable => Ok(()),
+            };
+            #[cfg(windows)]
+            if security_prearmed {
+                if let Err(cleanup_error) =
+                    crate::security::reconcile_windows_kill_switch(app).await
+                {
+                    error!(
+                        "Failed to restore previous WFP protection after config persistence failed: {}",
+                        cleanup_error
+                    );
+                }
             }
+            let error = match reacquire {
+                Ok(()) => persist_err,
+                Err(r_err) => Error::Other(format!(
+                    "配置持久化失败（{}），且系统代理恢复也失败（{}）；journal 已保留或重建",
+                    persist_err, r_err
+                )),
+            };
+            return Err(ConfigCommitFailure::new(
+                if rename_uncertain {
+                    ConfigCommitDisposition::Uncertain
+                } else {
+                    ConfigCommitDisposition::NotCommitted
+                },
+                error,
+            ));
         }
 
-        if let Err(e) = reload_running_core(state).await {
+        let apply_result = async {
+            reload_running_core(state).await?;
+            // 新配置关闭保护时不得在此移除 WFP：解除保护必须推迟到全部提交
+            // 步骤成功之后，否则后续失败回滚期间存在无保护窗口。
+            #[cfg(windows)]
+            if security_target.0 && security_target.1 {
+                crate::security::reconcile_windows_kill_switch(app).await?;
+            }
+            Ok::<(), Error>(())
+        }
+        .await;
+        if let Err(e) = apply_result {
             error!("Config change failed to apply ({}); rolling back", e);
 
-            if let Err(rb) =
-                rollback_config_runtime_and_proxy(app, state, old, &proxy_transition).await
-            {
-                return Err(Error::Other(format!(
-                    "配置应用失败（{}），且配置回滚也失败：{}",
-                    e, rb
-                )));
+            if let Some(restore_profiles) = restore_profiles_before_reload.as_mut() {
+                if let Err(restore_error) = restore_profiles() {
+                    return Err(ConfigCommitFailure::new(
+                        ConfigCommitDisposition::Uncertain,
+                        Error::Other(format!(
+                            "配置应用失败（{e}），旧 profiles/enabled 恢复失败：{restore_error}"
+                        )),
+                    ));
+                }
             }
-            return Err(Error::Other(format!("配置已保存但应用失败，已回滚：{}", e)));
+            return match rollback_config_runtime_and_proxy(
+                app,
+                state,
+                old,
+                &proxy_transition,
+                durable,
+            )
+            .await
+            {
+                Ok(()) => Err(ConfigCommitFailure::new(
+                    ConfigCommitDisposition::RolledBack,
+                    Error::Other(format!("配置已保存但应用失败，已回滚：{e}")),
+                )),
+                Err(rollback_error) => Err(ConfigCommitFailure::new(
+                    ConfigCommitDisposition::Uncertain,
+                    Error::Other(format!(
+                        "配置应用失败（{e}），且配置回滚也失败：{rollback_error}"
+                    )),
+                )),
+            };
         }
 
         // 5. Windows 副作用同步——注册表必须与新配置意图一致。
@@ -443,7 +1030,15 @@ impl AppController {
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .get_config()
             };
-            let data_dir = crate::util::paths::get_app_data_dir(app)?;
+            let data_dir = match crate::util::paths::get_app_data_dir(app) {
+                Ok(path) => path,
+                Err(error) => {
+                    return Err(ConfigCommitFailure::new(
+                        ConfigCommitDisposition::Committed,
+                        Error::Other(format!("系统代理同步失败（{e}），配置仍已提交：{error}")),
+                    ));
+                }
+            };
             let unwind = if attempted.general.system_proxy {
                 match crate::proxy::journal::release_owned_proxy(
                     &data_dir,
@@ -457,36 +1052,55 @@ impl AppController {
                         ProxyTransition::OwnershipUnavailable
                     }
                     Err(release_error) => {
-                        return Err(Error::Other(format!(
-                            "系统代理同步失败（{}），且无法安全释放新端口 ownership（{}）；为避免死代理，保留当前 runtime/Mihomo 与 journal",
-                            e, release_error
-                        )));
+                        return Err(ConfigCommitFailure::new(
+                            ConfigCommitDisposition::Committed,
+                            Error::Other(format!(
+                                "系统代理同步失败（{}），且无法安全释放新端口 ownership（{}）；为避免死代理，保留当前 runtime/Mihomo 与 journal",
+                                e, release_error
+                            )),
+                        ));
                     }
                 }
             } else {
                 proxy_transition.clone()
             };
 
-            let rb_err = match rollback_config_runtime_and_proxy(app, state, old, &unwind).await {
-                Ok(()) => None,
-                Err(rb) => {
-                    error!(
-                        "Config rollback during Windows side-effect failure also failed: {}",
-                        rb
-                    );
-                    Some(rb)
+            if let Some(restore_profiles) = restore_profiles_before_reload.as_mut() {
+                if let Err(restore_error) = restore_profiles() {
+                    return Err(ConfigCommitFailure::new(
+                        ConfigCommitDisposition::Uncertain,
+                        Error::Other(format!(
+                            "系统代理同步失败（{e}），旧 profiles/enabled 恢复失败：{restore_error}"
+                        )),
+                    ));
                 }
-            };
-            return Err(match rb_err {
-                Some(rb) => Error::Other(format!(
-                    "系统代理同步失败（{}），已回滚；但配置回滚也失败：{}",
-                    e, rb
+            }
+            return match rollback_config_runtime_and_proxy(app, state, old, &unwind, durable).await
+            {
+                Ok(()) => Err(ConfigCommitFailure::new(
+                    ConfigCommitDisposition::RolledBack,
+                    Error::Other(format!("系统代理同步失败，已完整回滚：{e}")),
                 )),
-                None => Error::Other(format!("系统代理同步失败，已完整回滚：{}", e)),
-            });
+                Err(rollback_error) => Err(ConfigCommitFailure::new(
+                    ConfigCommitDisposition::Uncertain,
+                    Error::Other(format!(
+                        "系统代理同步失败（{e}），且配置回滚也失败：{rollback_error}"
+                    )),
+                )),
+            };
         }
 
-        let _ = Ok::<(), crate::util::error::Error>(());
+        #[cfg(windows)]
+        if !(security_target.0 && security_target.1) {
+            if let Err(error) = crate::security::reconcile_windows_kill_switch(app).await {
+                return Err(ConfigCommitFailure::new(
+                    ConfigCommitDisposition::Committed,
+                    Error::Other(format!(
+                        "配置已提交，但 Windows kill switch 清理失败（{error}）；保护规则仍可能阻断流量"
+                    )),
+                ));
+            }
+        }
 
         crate::core::runtime::sync_doh_endpoints(app);
         Ok(())
@@ -494,20 +1108,36 @@ impl AppController {
 }
 
 async fn rollback_config_and_runtime(
+    app: &AppHandle,
     state: &tauri::State<'_, crate::AppState>,
     old: Config,
+    durable: bool,
 ) -> Result<()> {
+    #[cfg(not(windows))]
+    let _ = app;
+    #[cfg(windows)]
+    if old.general.kill_switch && old.tun.enable {
+        // 回滚目标需要保护：先落 restrictive block 再恢复运行时，核心重载
+        // 期间不得出现无保护窗口；TUN 放行由最后的 reconcile 补齐。
+        crate::security::install_windows_kill_switch(app, None)?;
+    }
     {
         let mut guard = state
             .config_manager
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard.set_config(old)?;
+        if durable {
+            guard.set_config_durable(old)?;
+        } else {
+            guard.set_config(old)?;
+        }
     }
     if let Err(rb) = reload_running_core(state).await {
         tracing::warn!("Rollback runtime restore failed: {}", rb);
         return Err(rb);
     }
+    #[cfg(windows)]
+    crate::security::reconcile_windows_kill_switch(app).await?;
     Ok(())
 }
 
@@ -516,6 +1146,31 @@ enum ProxyTransition {
     None,
     Released(SystemProxyConfig),
     OwnershipUnavailable,
+}
+
+#[derive(Clone, Copy)]
+enum ConfigCommitDisposition {
+    NotCommitted,
+    RolledBack,
+    Committed,
+    Uncertain,
+}
+
+struct ConfigCommitFailure {
+    disposition: ConfigCommitDisposition,
+    error: Error,
+}
+
+impl ConfigCommitFailure {
+    fn new(disposition: ConfigCommitDisposition, error: Error) -> Self {
+        Self { disposition, error }
+    }
+}
+
+impl From<Error> for ConfigCommitFailure {
+    fn from(error: Error) -> Self {
+        Self::new(ConfigCommitDisposition::NotCommitted, error)
+    }
 }
 
 fn prepare_proxy_transition(
@@ -545,6 +1200,7 @@ async fn rollback_config_runtime_and_proxy(
     state: &tauri::State<'_, crate::AppState>,
     mut old: Config,
     transition: &ProxyTransition,
+    durable: bool,
 ) -> Result<()> {
     if matches!(transition, ProxyTransition::OwnershipUnavailable) {
         old.general.system_proxy = false;
@@ -554,13 +1210,18 @@ async fn rollback_config_runtime_and_proxy(
 
     let mut errors: Vec<String> = Vec::new();
 
-    if let Err(e) = rollback_config_and_runtime(state, old).await {
+    if let Err(e) = rollback_config_and_runtime(app, state, old, durable).await {
         errors.push(format!("配置/运行时回滚失败：{}", e));
     }
 
     if old_proxy_intent {
         if let ProxyTransition::Released(expected_baseline) = transition {
-            match crate::core::runtime::ensure_core_serving(app).await {
+            match crate::core::runtime::ensure_core_serving(
+                app,
+                crate::core::runtime::CoordinationScope::NestedInCommit,
+            )
+            .await
+            {
                 Ok(()) => {
                     let data_dir = crate::util::paths::get_app_data_dir(app)?;
                     if let Err(e) = crate::proxy::journal::acquire_system_proxy_if_unchanged(
@@ -604,7 +1265,11 @@ async fn sync_windows_side_effects(
     let data_dir = crate::util::paths::get_app_data_dir(app)?;
 
     if cfg.general.system_proxy {
-        crate::core::runtime::ensure_core_serving(app).await?;
+        crate::core::runtime::ensure_core_serving(
+            app,
+            crate::core::runtime::CoordinationScope::NestedInCommit,
+        )
+        .await?;
         match transition {
             ProxyTransition::Released(expected_baseline) => {
                 crate::proxy::journal::acquire_system_proxy_if_unchanged(

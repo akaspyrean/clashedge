@@ -1,9 +1,10 @@
 <!-- 设置 · 代理：代理行为与网络参数（模式 / 系统代理 / 端口 / 局域网 / 嗅探）。
      TUN 总开关与虚拟网卡参数在「TUN」分组，不在本组重复。 -->
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { ClashConfig } from "@/api/config";
+import { securityApi, type SecurityStatus } from "@/api/security";
 import PrefList from "@/components/PrefList.vue";
 import PrefRow from "@/components/PrefRow.vue";
 import { useAction } from "@/composables/useAction";
@@ -15,6 +16,46 @@ const { t } = useI18n();
 const configStore = useConfigStore();
 const cfg = computed(() => configStore.config as ClashConfig);
 const confirm = useConfirm();
+const security = ref<SecurityStatus | null>(null);
+
+async function loadSecurityStatus() {
+  try {
+    security.value = await securityApi.getStatus();
+  } catch {
+    security.value = null;
+  }
+}
+
+onMounted(loadSecurityStatus);
+watch(
+  () => [configStore.baseline?.["kill-switch"], configStore.baseline?.tun?.enable],
+  () => {
+    void loadSecurityStatus();
+  },
+);
+
+const killSwitchStatus = computed(() => {
+  const status = security.value?.killSwitch;
+  if (!status) return "";
+  if (status.state === "enforced") {
+    return t("general.kill_switch_status_enforced", { mechanism: status.mechanism });
+  }
+  if (status.state === "disabled") return t("general.kill_switch_status_disabled");
+  return t("general.kill_switch_status_unavailable", { reason: status.reason ?? "" });
+});
+
+async function onKillSwitch(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const enable = input.checked;
+  if (!enable) {
+    const ok = await confirm(t("general.kill_switch_disable_confirm"), { danger: true });
+    if (!ok) {
+      input.checked = Boolean(cfg.value["kill-switch"]);
+      return;
+    }
+  }
+  cfg.value["kill-switch"] = enable;
+}
 
 const mode = useAction();
 const systemProxy = useAction();
@@ -72,6 +113,29 @@ async function onAllowLan(val: boolean | string | number) {
     <PrefRow :title="t('general.system_proxy')" :hint="t('dashboard.system_proxy_hint')">
       <template #default="{ label }">
         <input type="checkbox" role="switch" class="ce-switch" :checked="cfg['system-proxy']" :aria-label="label" :disabled="systemProxy.busy.value" @change="onSystemProxy(($event.target as HTMLInputElement).checked)" />
+      </template>
+    </PrefRow>
+
+    <PrefRow :title="t('general.kill_switch')" :hint="t('general.kill_switch_hint')">
+      <template #info>
+        <div
+          v-if="killSwitchStatus"
+          class="kill-switch-status"
+          :data-state="security?.killSwitch.state"
+          role="status"
+        >
+          {{ killSwitchStatus }}
+        </div>
+      </template>
+      <template #default="{ label }">
+        <input
+          type="checkbox"
+          role="switch"
+          class="ce-switch"
+          :checked="cfg['kill-switch']"
+          :aria-label="label"
+          @change="onKillSwitch"
+        />
       </template>
     </PrefRow>
 
@@ -158,6 +222,16 @@ async function onAllowLan(val: boolean | string | number) {
 
 .lan-ips-warning {
   font: var(--ce-type-caption);
+  color: var(--ce-warning-fg);
+}
+
+.kill-switch-status {
+  margin-top: var(--ce-space-1);
+  font: var(--ce-type-caption);
+  color: var(--ce-text-tertiary);
+}
+
+.kill-switch-status[data-state="unavailable"] {
   color: var(--ce-warning-fg);
 }
 </style>
