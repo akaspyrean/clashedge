@@ -839,6 +839,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn init_migrates_legacy_dns_to_split_policy() {
+        let dir = std::env::temp_dir().join(format!(
+            "clash-edge-dns-mig-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.yaml");
+        let legacy = "mixed-port: 7897\ndns:\n  nameserver:\n    - https://dns.alidns.com/dns-query\n    - https://doh.pub/dns-query\n";
+        std::fs::write(&path, legacy).unwrap();
+
+        let mut mgr = ConfigManager::new();
+        mgr.init(&dir).unwrap();
+        let cfg = mgr.get_config();
+        assert_eq!(
+            cfg.dns.nameserver,
+            vec![
+                "https://1.1.1.1/dns-query".to_string(),
+                "https://8.8.8.8/dns-query".to_string()
+            ]
+        );
+        assert!(cfg.dns.nameserver_policy.contains_key("geosite:cn,private"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// disk-first：set_config 落盘失败时内存必须保持旧值。
     #[test]
     fn set_config_disk_failure_keeps_memory_consistent() {

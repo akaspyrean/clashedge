@@ -81,6 +81,7 @@ fn sub_mapping<'a>(
 
 fn merge_legacy_value(value: &serde_norway::Value) -> Config {
     let mut config = Config::default();
+    config.dns.nameserver_policy.clear();
     let Some(map) = value.as_mapping() else {
         return config;
     };
@@ -193,6 +194,20 @@ fn merge_legacy_value(value: &serde_norway::Value) -> Config {
                 config.dns.nameserver = v;
             }
         }
+        if let Some(policy) = field(dns, "nameserver-policy")
+            .and_then(|v| {
+                serde_norway::from_value::<
+                    std::collections::BTreeMap<
+                        String,
+                        clashedge_core::contracts::configuration::model::NameserverPolicyValue,
+                    >,
+                >(v.clone())
+                .ok()
+            })
+            .filter(|policy| !policy.is_empty())
+        {
+            config.dns.nameserver_policy = policy;
+        }
         if let Some(v) = as_string_list(field(dns, "proxy-server-nameserver")) {
             if !v.is_empty() {
                 config.dns.proxy_server_nameserver = v;
@@ -273,6 +288,55 @@ proxy:
         let config = migrate_content(yaml).unwrap();
         assert_eq!(config.proxy.external_controller, "127.0.0.1:9090");
         assert_eq!(config.proxy.secret, "section-secret");
+    }
+
+    #[test]
+    fn legacy_fallback_dns_keeps_empty_policy_for_unified_migration() {
+        let yaml = r#"
+mixed-port: 7897
+kill-switch: legacy-invalid-bool
+dns:
+  nameserver:
+    - https://dns.alidns.com/dns-query
+    - https://doh.pub/dns-query
+"#;
+        let config = migrate_content(yaml).unwrap();
+        assert!(
+            config.dns.nameserver_policy.is_empty(),
+            "fallback path must not prefill the default policy"
+        );
+        let migrated = clashedge_core::config::merge_rules(config);
+        assert_eq!(
+            migrated.dns.nameserver,
+            vec![
+                "https://1.1.1.1/dns-query".to_string(),
+                "https://8.8.8.8/dns-query".to_string()
+            ]
+        );
+        assert!(migrated
+            .dns
+            .nameserver_policy
+            .contains_key("geosite:cn,private"));
+    }
+
+    #[test]
+    fn parses_nameserver_policy_in_sectioned_and_new_configs() {
+        let yaml = r#"
+mixed-port: 7890
+dns:
+  nameserver:
+    - https://1.1.1.1/dns-query
+  nameserver-policy:
+    geosite:cn:
+      - https://doh.pub/dns-query
+"#;
+        let config = migrate_content(yaml).unwrap();
+        assert_eq!(
+            config.dns.nameserver,
+            vec!["https://1.1.1.1/dns-query".to_string()]
+        );
+        assert_eq!(config.dns.nameserver_policy.len(), 1);
+        assert!(config.dns.nameserver_policy.contains_key("geosite:cn"));
     }
 
     #[test]

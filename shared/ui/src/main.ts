@@ -8,6 +8,7 @@ import { setupI18n, t as tr } from "./i18n";
 import { useAppStore } from "@/stores/app";
 import { useConfigStore } from "@/stores/config";
 import { useCoreStore } from "@/stores/core";
+import { useProfilesStore } from "@/stores/profiles";
 import { useProxyStore } from "@/stores/proxy";
 import "./styles.css";
 import { getTheme, setTheme } from "./theme";
@@ -45,7 +46,11 @@ async function bootstrap() {
   });
 
   registerListener("profile-activated", () => {
-    void useProxyStore().loadGroups();
+    void Promise.all([
+      useConfigStore().load(),
+      useProfilesStore().list(),
+      useProxyStore().loadGroups(),
+    ]).catch((e) => console.error("failed to refresh state after profile activation", e));
   });
 
   registerListener("update-available", (e) => {
@@ -59,11 +64,20 @@ async function bootstrap() {
   });
 
   // 保证「界面状态 = 应用状态」（否则托盘改了设置，设置页仍显示旧值）。
-  const reloadConfig = () => void useConfigStore().load();
+  const reloadConfig = () => {
+    void useConfigStore()
+      .load()
+      .catch((e) => console.error("failed to reload config after tray change", e));
+  };
+  const reloadProxyState = () => {
+    void useConfigStore()
+      .refreshProxyState()
+      .catch((e) => console.error("failed to refresh proxy state after tray change", e));
+  };
 
   registerListener("proxy-mode-changed", reloadConfig);
-  registerListener("system-proxy-changed", reloadConfig);
-  registerListener("tun-mode-changed", reloadConfig);
+  registerListener("system-proxy-changed", reloadProxyState);
+  registerListener("tun-mode-changed", reloadProxyState);
   registerListener("config-mixin-changed", reloadConfig);
 
   registerListener("tun-connectivity-degraded", () => {

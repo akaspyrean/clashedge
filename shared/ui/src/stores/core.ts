@@ -16,15 +16,23 @@ const IDLE: CoreStatus = {
 export const useCoreStore = defineStore("core", {
   state: () => ({
     status: { ...IDLE } as CoreStatus,
+    statusAvailable: false,
     starting: false,
     stopping: false,
+    refreshSequence: 0,
   }),
   actions: {
     async refresh() {
+      const sequence = ++this.refreshSequence;
       try {
-        this.status = await coreApi.getStatus();
+        const status = await coreApi.getStatus();
+        if (sequence === this.refreshSequence) {
+          this.status = status;
+          this.statusAvailable = true;
+        }
       } catch {
-        this.status = { ...IDLE };
+        if (sequence === this.refreshSequence) this.statusAvailable = false;
+        return this.status;
       }
       return this.status;
     },

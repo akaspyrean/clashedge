@@ -3,6 +3,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { ChevronRight } from "@lucide/vue";
 import type { ClashConfig } from "@/api/config";
 import { securityApi, type SecurityStatus } from "@/api/security";
 import { proxyApi } from "@/api/proxy";
@@ -18,12 +19,15 @@ const configStore = useConfigStore();
 const cfg = computed(() => configStore.config as ClashConfig);
 const confirm = useConfirm();
 const security = ref<SecurityStatus | null>(null);
+let securityRequest = 0;
 
 async function loadSecurityStatus() {
+  const request = ++securityRequest;
   try {
-    security.value = await securityApi.getStatus();
+    const status = await securityApi.getStatus();
+    if (request === securityRequest) security.value = status;
   } catch {
-    security.value = null;
+    if (request === securityRequest) security.value = null;
   }
 }
 
@@ -35,13 +39,22 @@ watch(
   },
 );
 
+const killSwitchMechanism = computed(() => {
+  const mechanism = security.value?.killSwitch.mechanism ?? "";
+  if (mechanism === "windows-wfp-persistent") return t("general.kill_switch_mechanism_windows");
+  if (mechanism === "mobile-vpnservice") return t("general.kill_switch_mechanism_mobile");
+  return mechanism;
+});
 const killSwitchStatus = computed(() => {
   const status = security.value?.killSwitch;
   if (!status) return "";
   if (status.state === "enforced") {
-    return t("general.kill_switch_status_enforced", { mechanism: status.mechanism });
+    return t("general.kill_switch_status_enforced", { mechanism: killSwitchMechanism.value });
   }
   if (status.state === "disabled") return t("general.kill_switch_status_disabled");
+  if (cfg.value["kill-switch"] && !cfg.value.tun.enable) {
+    return t("general.kill_switch_status_tun_required");
+  }
   if (/Persistent Windows protection is not installed/i.test(status.reason ?? "")) {
     return t("general.kill_switch_status_admin_required");
   }
@@ -50,6 +63,8 @@ const killSwitchStatus = computed(() => {
 const killSwitchNeedsElevation = computed(
   () =>
     security.value?.killSwitch.state === "unavailable" &&
+    !!cfg.value["kill-switch"] &&
+    cfg.value.tun.enable &&
     /administrator permission/i.test(security.value.killSwitch.reason ?? ""),
 );
 
@@ -78,8 +93,6 @@ const protectionElevation = useAction();
 
 const proxyModes = ["rule", "global", "direct"];
 
-const lanAdvancedOpen = ref(false);
-
 const lanAllowedIpsText = computed({
   get: () => cfg.value["lan-allowed-ips"]?.join(", ") ?? "",
   set: (v: string) => {
@@ -87,13 +100,13 @@ const lanAllowedIpsText = computed({
       .split(/[\n,]/)
       .map((s) => s.trim())
       .filter(Boolean);
-    cfg.value["lan-allowed-ips"] = list.length ? list : undefined;
+    cfg.value["lan-allowed-ips"] = list;
   },
 });
 
 const lanAllowedIpsWarning = computed(() => {
   const bad = (cfg.value["lan-allowed-ips"] ?? []).filter((e) => !isValidCidr(e));
-  return bad.length ? `${t("general.lan_ips_invalid")}: ${bad.join(", ")}` : "";
+  return bad.length ? t("general.lan_ips_invalid", { ips: bad.join(", ") }) : "";
 });
 
 const onMode = (v: string) => mode.run(() => configStore.setProxyMode(v), { success: true });
@@ -114,15 +127,14 @@ async function onAllowLan(val: boolean | string | number) {
     <PrefRow :title="t('general.proxy_mode')" :hint="t('general.proxy_mode_hint')">
       <template #default="{ label }">
         <select
-        :value="cfg.mode"
-        class="ce-select"
-        :aria-label="label"
-        :disabled="mode.busy.value"
-        style="width: 160px"
-        @change="onMode(($event.target as HTMLSelectElement).value)"
-      >
-        <option v-for="m in proxyModes" :key="m" :value="m">{{ t("tray.mode_" + m) }}</option>
-      </select>
+          :value="cfg.mode"
+          class="ce-select control-select"
+          :aria-label="label"
+          :disabled="mode.busy.value"
+          @change="onMode(($event.target as HTMLSelectElement).value)"
+        >
+          <option v-for="m in proxyModes" :key="m" :value="m">{{ t("tray.mode_" + m) }}</option>
+        </select>
       </template>
     </PrefRow>
 
@@ -166,7 +178,7 @@ async function onAllowLan(val: boolean | string | number) {
     <PrefRow :title="t('general.mixed_port')">
       <template #default="{ label }">
         <input
-          class="ce-input"
+          class="ce-input port-input"
           :value="String(cfg['mixed-port'])"
           type="number"
           min="1"
@@ -183,34 +195,41 @@ async function onAllowLan(val: boolean | string | number) {
       </template>
     </PrefRow>
 
-    <!-- 高级限制：仅局域网连接开启时才显示 / 可设置 -->
-    <details v-if="cfg['allow-lan']" class="lan-advanced" :open="lanAdvancedOpen" @toggle="lanAdvancedOpen = ($event.target as HTMLDetailsElement).open">
-      <summary>{{ t("general.lan_advanced") }}</summary>
-        <div class="sub-row">
-          <label class="sub-label" for="lan-bind-address">{{ t("general.bind_address") }}</label>
+    <details v-if="cfg['allow-lan']" class="lan-advanced">
+      <summary>
+        <ChevronRight :size="16" :stroke-width="1.75" aria-hidden="true" />
+        <span>{{ t("general.lan_advanced") }}</span>
+      </summary>
+      <PrefRow :title="t('general.bind_address')" :hint="t('general.bind_address_hint')">
+        <template #default="{ label }">
           <input
             id="lan-bind-address"
             v-model="cfg['bind-address']"
-            class="ce-input"
+            class="ce-input control-input"
+            :aria-label="label"
             :placeholder="t('general.bind_address_placeholder')"
           />
-        </div>
-        <div class="sub-row">
-          <label class="sub-label" for="lan-allowed-ips">{{ t("general.lan_allowed_ips") }}</label>
+        </template>
+      </PrefRow>
+      <PrefRow :title="t('general.lan_allowed_ips')" :hint="t('general.lan_allowed_ips_hint')" wide>
+        <template #info>
+          <div v-if="lanAllowedIpsWarning" class="lan-ips-warning" role="alert">
+            {{ lanAllowedIpsWarning }}
+          </div>
+        </template>
+        <template #default="{ label }">
           <textarea
             id="lan-allowed-ips"
             v-model="lanAllowedIpsText"
             rows="2"
-            class="ce-input"
+            class="ce-input lan-allowed-ips"
+            :aria-label="label"
             :aria-invalid="lanAllowedIpsWarning ? 'true' : undefined"
             :placeholder="t('general.lan_allowed_ips_placeholder')"
           ></textarea>
-          <span v-if="lanAllowedIpsWarning" class="lan-ips-warning" role="alert">
-            {{ lanAllowedIpsWarning }}
-          </span>
-        </div>
-      </details>
-    
+        </template>
+      </PrefRow>
+    </details>
 
     <PrefRow :title="t('general.ipv6')">
       <template #default="{ label }"><input type="checkbox" role="switch" class="ce-switch" v-model="cfg.ipv6" :aria-label="label" /></template>
@@ -223,28 +242,65 @@ async function onAllowLan(val: boolean | string | number) {
 </template>
 
 <style scoped>
+.control-select,
+.control-input {
+  width: var(--settings-control-w, 208px);
+}
+
+.port-input {
+  width: 112px;
+}
+
 .lan-advanced {
-  margin: 0 0 var(--ce-space-1);
-  border-top: none;
-  border-bottom: none;
-  background: var(--ce-fill-soft);
-  border-radius: var(--ce-radius-md);
+  border-top: 1px solid var(--ce-border);
 }
 
-.sub-row {
+.lan-advanced > summary {
   display: flex;
-  flex-direction: column;
-  gap: var(--ce-space-2);
-  padding: var(--ce-space-2) 0;
-}
-
-.sub-label {
+  align-items: center;
+  gap: var(--ce-space-1);
+  min-height: var(--ce-row-h);
+  padding: var(--ce-space-3) 0;
+  list-style: none;
   font: var(--ce-type-callout);
   font-weight: 500;
   color: var(--ce-text-secondary);
+  cursor: pointer;
+}
+
+.lan-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lan-advanced > summary:hover {
+  color: var(--ce-text-primary);
+}
+
+.lan-advanced > summary:focus-visible {
+  outline: 2px solid var(--ce-accent-fg);
+  outline-offset: 2px;
+  border-radius: var(--ce-radius-sm);
+}
+
+.lan-advanced > summary svg {
+  flex: none;
+  transition: transform var(--ce-dur-fast) var(--ce-ease-standard);
+}
+
+.lan-advanced[open] > summary svg {
+  transform: rotate(90deg);
+}
+
+:deep(.lan-advanced + .pref-row) {
+  border-top: 1px solid var(--ce-border);
+}
+
+.lan-allowed-ips {
+  resize: vertical;
 }
 
 .lan-ips-warning {
+  margin-top: var(--ce-space-1);
   font: var(--ce-type-caption);
   color: var(--ce-warning-fg);
 }
@@ -253,6 +309,10 @@ async function onAllowLan(val: boolean | string | number) {
   margin-top: var(--ce-space-1);
   font: var(--ce-type-caption);
   color: var(--ce-text-tertiary);
+}
+
+.kill-switch-status[data-state="enforced"] {
+  color: var(--ce-success-fg);
 }
 
 .kill-switch-status[data-state="unavailable"] {

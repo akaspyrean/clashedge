@@ -46,6 +46,25 @@ describe("profiles store state machine", () => {
     expect(store.loading).toBe(false);
   });
 
+  it("ignores an older profile list response after a newer activation refresh", async () => {
+    const store = useProfilesStore();
+    const responses: Array<(value: ProfileInfo[]) => void> = [];
+    invokeMock.mockImplementation(
+      () => new Promise<ProfileInfo[]>((resolve) => responses.push(resolve)),
+    );
+
+    const older = store.list();
+    const newer = store.list();
+    responses[1]([
+      { name: "机场B", path: "机场B.yaml", active: true, url: null },
+    ]);
+    await newer;
+    responses[0](baseProfiles());
+    await older;
+
+    expect(store.activeProfile?.name).toBe("机场B");
+  });
+
   it("activeProfile getter 返回激活项", () => {
     const store = useProfilesStore();
     primeStore(store);

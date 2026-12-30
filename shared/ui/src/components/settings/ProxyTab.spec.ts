@@ -45,20 +45,34 @@ function baseConfig(): ClashConfig {
   } as unknown as ClashConfig;
 }
 
-async function mountTab(securityStatus?: unknown) {
+async function mountTab(
+  securityStatus?: unknown,
+  tunEnabled = false,
+  getSecurityStatus?: () => Promise<unknown>,
+) {
   const pinia = freshPinia();
-  useConfigStore().config = baseConfig();
-  invokeMock.mockResolvedValue(securityStatus ?? {
-    killSwitch: {
-      desired: true,
-      enforced: false,
-      state: "unavailable",
-      mechanism: "none",
-      reason: "platform backend missing",
-    },
-    dnsLeakPrevention: { desired: true, enforced: false, state: "unavailable", mechanism: "mihomo-dns", reason: "tun off" },
-    ipv6Protection: { desired: true, enforced: false, state: "unavailable", mechanism: "mihomo-ipv6-blocked-tun", reason: "tun off" },
-  });
+  const config = baseConfig();
+  config.tun.enable = tunEnabled;
+  const store = useConfigStore();
+  store.config = config;
+  store.baseline = JSON.parse(JSON.stringify(config));
+  if (getSecurityStatus) {
+    invokeMock.mockImplementation((cmd: string) =>
+      cmd === "get_security_status" ? getSecurityStatus() : Promise.resolve(undefined),
+    );
+  } else {
+    invokeMock.mockResolvedValue(securityStatus ?? {
+      killSwitch: {
+        desired: true,
+        enforced: false,
+        state: "unavailable",
+        mechanism: "none",
+        reason: "platform backend missing",
+      },
+      dnsLeakPrevention: { desired: true, enforced: false, state: "unavailable", mechanism: "mihomo-dns", reason: "tun off" },
+      ipv6Protection: { desired: true, enforced: false, state: "unavailable", mechanism: "mihomo-ipv6-blocked-tun", reason: "tun off" },
+    });
+  }
   const wrapper = mountApp(ProxyTab, {}, pinia);
   await flushPromises();
   return wrapper;
@@ -71,7 +85,7 @@ beforeEach(() => {
 
 describe("ProxyTab: kill switch", () => {
   it("shows the real protection status instead of assuming enforcement", async () => {
-    const wrapper = await mountTab();
+    const wrapper = await mountTab(undefined, true);
     const status = wrapper.find(".kill-switch-status");
     expect(status.exists()).toBe(true);
     expect(status.attributes("data-state")).toBe("unavailable");
@@ -87,7 +101,7 @@ describe("ProxyTab: kill switch", () => {
         mechanism: "none",
         reason: "Persistent Windows protection is not installed; administrator permission may be required",
       },
-    });
+    }, true);
     expect(wrapper.find(".kill-switch-status").text()).toContain(
       "general.kill_switch_status_admin_required",
     );
@@ -97,6 +111,73 @@ describe("ProxyTab: kill switch", () => {
     await action.trigger("click");
     expect(confirmMock).toHaveBeenCalledWith("general.kill_switch_elevation_confirm");
     expect(invokeMock).toHaveBeenCalledWith("relaunch_for_protection");
+  });
+
+  it("requires TUN before showing the Windows administrator elevation action", async () => {
+    const wrapper = await mountTab({
+      killSwitch: {
+        desired: true,
+        enforced: false,
+        state: "unavailable",
+        mechanism: "none",
+        reason: "Persistent Windows protection is not installed; administrator permission may be required",
+      },
+    });
+    expect(wrapper.find(".kill-switch-status").text()).toContain(
+      "general.kill_switch_status_tun_required",
+    );
+    expect(wrapper.find(".kill-switch-elevation").exists()).toBe(false);
+  });
+
+  it("clearing LAN IP restrictions stores an empty list so save removes the restriction", async () => {
+    const config = baseConfig();
+    config["allow-lan"] = true;
+    config["lan-allowed-ips"] = ["192.168.1.0/24"];
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "update_config_fields") return Promise.resolve(undefined);
+      return Promise.resolve(undefined);
+    });
+    const pinia = freshPinia();
+    const store = useConfigStore();
+    store.config = config;
+    store.baseline = JSON.parse(JSON.stringify(config));
+    const wrapper = mountApp(ProxyTab, {}, pinia);
+    await wrapper.find("summary").trigger("click");
+
+    await wrapper.find("#lan-allowed-ips").setValue("");
+
+    expect(store.config?.["lan-allowed-ips"]).toEqual([]);
+  });
+
+  it("ignores an older security status response after a newer refresh", async () => {
+    const responses: Array<(value: unknown) => void> = [];
+    const wrapper = await mountTab(
+      undefined,
+      false,
+      () => new Promise((resolve) => responses.push(resolve)),
+    );
+    const store = useConfigStore();
+    if (!store.baseline) throw new Error("config baseline was not loaded");
+    store.baseline.tun.enable = true;
+    await flushPromises();
+    expect(responses).toHaveLength(2);
+
+    responses[1]({
+      killSwitch: { desired: true, enforced: true, state: "enforced", mechanism: "test" },
+    });
+    await flushPromises();
+    responses[0]({
+      killSwitch: {
+        desired: true,
+        enforced: false,
+        state: "unavailable",
+        mechanism: "none",
+        reason: "Persistent Windows protection is not installed; administrator permission may be required",
+      },
+    });
+    await flushPromises();
+
+    expect(wrapper.find(".kill-switch-status").attributes("data-state")).toBe("enforced");
   });
 
   it("does not offer elevation when the unavailable reason is unrelated", async () => {

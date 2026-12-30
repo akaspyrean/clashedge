@@ -5,10 +5,18 @@ import { configApi, type ClashConfig } from "@/api/config";
 import { proxyApi } from "@/api/proxy";
 import { changeLocale } from "@/i18n";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
 export const useConfigStore = defineStore("config", {
   state: () => ({
     config: null as ClashConfig | null,
     baseline: null as ClashConfig | null,
+    loadSequence: 0,
+    writeSequence: 0,
+    pendingWrites: [] as Array<{ id: number; fields: Partial<ClashConfig> }>,
+    loadError: false,
     /** P0 降级模式：config.yaml 损坏且迁移失败时后端以默认配置运行。UI 必须
      *  明确告知用户并阻止无确认的普通保存（后端同时二次拦截）。 */
     degraded: false,
@@ -26,11 +34,67 @@ export const useConfigStore = defineStore("config", {
     activeProfile: (s) => s.config?.profile ?? "DIRECT",
   },
   actions: {
-    async load() {
-      this.config = await configApi.get();
-      // 深拷贝基线。不能用 structuredClone：config 是 Pinia reactive proxy，
-      this.baseline = JSON.parse(JSON.stringify(this.config));
-      return this.config;
+    async load(preserveDraft = true) {
+      const sequence = ++this.loadSequence;
+      try {
+        const config = await configApi.get();
+        if (sequence === this.loadSequence) {
+          const current = this.config;
+          const baseline = this.baseline;
+          if (preserveDraft && current && baseline) {
+            const merged = { ...config };
+            for (const key of Object.keys(current) as (keyof ClashConfig)[]) {
+              const localValue = current[key];
+              const baseValue = baseline[key];
+              const remoteValue = config[key];
+              if (isRecord(localValue) && isRecord(baseValue) && isRecord(remoteValue)) {
+                const localRecord = localValue as Record<string, unknown>;
+                const baseRecord = baseValue as Record<string, unknown>;
+                const nested: Record<string, unknown> = { ...remoteValue };
+                for (const child of Object.keys(localRecord)) {
+                  const localChild = localRecord[child];
+                  const pendingChanged = this.pendingWrites.some((write) => {
+                    const submitted = write.fields[key] as Record<string, unknown> | undefined;
+                    return (
+                      isRecord(submitted) &&
+                      child in submitted &&
+                      JSON.stringify(localChild) !== JSON.stringify(submitted[child])
+                    );
+                  });
+                  if (
+                    JSON.stringify(localChild) !== JSON.stringify(baseRecord[child]) ||
+                    pendingChanged
+                  ) {
+                    nested[child] = localChild;
+                  }
+                }
+                (merged as Record<string, unknown>)[key] = nested;
+              } else {
+                const pendingChanged = this.pendingWrites.some(
+                  (write) =>
+                    key in write.fields &&
+                    JSON.stringify(localValue) !== JSON.stringify(write.fields[key]),
+                );
+                if (
+                  JSON.stringify(localValue) !== JSON.stringify(baseValue) ||
+                  pendingChanged
+                ) {
+                  (merged as Record<string, unknown>)[key] = localValue;
+                }
+              }
+            }
+            this.config = merged;
+          } else {
+            this.config = config;
+          }
+          this.baseline = JSON.parse(JSON.stringify(config));
+          this.loadError = false;
+        }
+        return this.config;
+      } catch (error) {
+        if (sequence === this.loadSequence) this.loadError = true;
+        throw error;
+      }
     },
     async loadDegradedInfo() {
       try {
@@ -63,25 +127,66 @@ export const useConfigStore = defineStore("config", {
       if (!this.config) return;
       const patch = this.diffFromBaseline();
       if (Object.keys(patch).length === 0) return;
-      await configApi.updateFields(patch, acknowledgeCorruptConfig);
-      await this.load();
+      await this.patch(patch, acknowledgeCorruptConfig);
     },
     async patch(partial: Partial<ClashConfig>, acknowledgeCorruptConfig = false) {
       if (!this.config) return;
-      await configApi.updateFields(partial, acknowledgeCorruptConfig);
-      const next = { ...this.config, ...partial };
-      this.config = next;
-      if (this.baseline) {
-        const base: Record<string, unknown> = this.baseline;
-        for (const key of Object.keys(partial)) {
-          // JSON 深拷贝（见 load() 注释：config/reactive proxy 不能用 structuredClone）
-          base[key] = JSON.parse(JSON.stringify(next[key as keyof ClashConfig]));
+      const submitted = JSON.parse(JSON.stringify(partial)) as Partial<ClashConfig>;
+      const before = JSON.parse(JSON.stringify(this.config)) as ClashConfig;
+      const id = ++this.writeSequence;
+      this.pendingWrites.push({ id, fields: submitted });
+      const current = this.config as unknown as Record<string, unknown>;
+      const saved = submitted as unknown as Record<string, unknown>;
+      for (const key of Object.keys(saved)) {
+        current[key] = JSON.parse(JSON.stringify(saved[key]));
+      }
+      try {
+        await configApi.updateFields(submitted, acknowledgeCorruptConfig);
+      } catch (error) {
+        const prior = before as unknown as Record<string, unknown>;
+        const latest = this.config as unknown as Record<string, unknown> | null;
+        if (!latest) {
+          this.pendingWrites = this.pendingWrites.filter((write) => write.id !== id);
+          throw error;
+        }
+        for (const key of Object.keys(saved)) {
+          if (isRecord(latest[key]) && isRecord(saved[key]) && isRecord(prior[key])) {
+            const restored = { ...latest[key] };
+            for (const child of Object.keys(saved[key])) {
+              if (JSON.stringify(restored[child]) === JSON.stringify(saved[key][child])) {
+                restored[child] = prior[key][child];
+              }
+            }
+            latest[key] = restored;
+          } else if (JSON.stringify(latest[key]) === JSON.stringify(saved[key])) {
+            latest[key] = JSON.parse(JSON.stringify(prior[key]));
+          }
+        }
+        this.pendingWrites = this.pendingWrites.filter((write) => write.id !== id);
+        this.loadSequence += 1;
+        await this.load().catch(() => {});
+        throw error;
+      }
+      this.loadSequence += 1;
+      if (this.config && this.baseline) {
+        const base = this.baseline as unknown as Record<string, unknown>;
+        for (const key of Object.keys(saved)) {
+          base[key] = JSON.parse(JSON.stringify(saved[key]));
         }
       }
+      this.pendingWrites = this.pendingWrites.filter((write) => write.id !== id);
+      await this.load().catch(() => {});
+    },
+    async reloadDiscardingDraft() {
+      this.loadSequence += 1;
+      this.config = null;
+      this.baseline = null;
+      await this.load(false).catch(() => {});
     },
     /** 把已由后端确认生效的字段同步进内存与基线（不触发保存）。
      *  必须同时改基线：否则下次 save() 的差异计算会把它当成"用户改动"再提交一次。 */
     commitApplied(key: keyof ClashConfig, value: unknown) {
+      this.loadSequence += 1;
       if (this.config) (this.config as unknown as Record<string, unknown>)[key] = value;
       if (this.baseline) {
         (this.baseline as unknown as Record<string, unknown>)[key] = JSON.parse(JSON.stringify(value));
@@ -90,10 +195,13 @@ export const useConfigStore = defineStore("config", {
     async setProxyMode(mode: string) {
       await proxyApi.setProxyMode(mode);
       this.commitApplied("mode", mode);
+      await this.load().catch(() => {});
     },
     async setSystemProxy(enable: boolean) {
       await proxyApi.setSystemProxy(enable);
       this.commitApplied("system-proxy", enable);
+      const { useCoreStore } = await import("@/stores/core");
+      await Promise.all([this.load().catch(() => {}), useCoreStore().refresh()]);
     },
     async setTunMode(enable: boolean) {
       try {
@@ -102,10 +210,15 @@ export const useConfigStore = defineStore("config", {
         await this.load().catch(() => {});
         throw e;
       }
-      if (this.config) {
-        this.config.tun.enable = enable;
-        if (this.baseline) this.baseline.tun.enable = enable;
-      }
+      this.loadSequence += 1;
+      if (this.config) this.config.tun.enable = enable;
+      if (this.baseline) this.baseline.tun.enable = enable;
+      const { useCoreStore } = await import("@/stores/core");
+      await Promise.all([this.load().catch(() => {}), useCoreStore().refresh()]);
+    },
+    async refreshProxyState() {
+      const { useCoreStore } = await import("@/stores/core");
+      await Promise.all([this.load(), useCoreStore().refresh()]);
     },
     async setLocale(locale: string) {
       try {
@@ -120,7 +233,7 @@ export const useConfigStore = defineStore("config", {
       const content = await configApi.pickImportFile();
       if (content === null) return false;
       await configApi.import(content);
-      await this.load();
+      await this.reloadDiscardingDraft();
       return true;
     },
     exportToFile(): Promise<string> {
@@ -129,11 +242,11 @@ export const useConfigStore = defineStore("config", {
     async confirmOverwriteCorrupt() {
       await configApi.confirmOverwriteCorrupt();
       await this.loadDegradedInfo();
-      await this.load();
+      await this.reloadDiscardingDraft();
     },
     async reset() {
       await configApi.reset();
-      await this.load();
+      await this.reloadDiscardingDraft();
     },
   },
 });

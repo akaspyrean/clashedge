@@ -149,6 +149,17 @@ pub fn dns_leak_status(config: &ApplicationConfig, tun_active: bool) -> Protecti
             "a plaintext DNS nameserver is configured",
         );
     }
+    if !config
+        .dns
+        .nameserver_policy
+        .values()
+        .all(|policy| policy.servers().iter().all(|entry| is_encrypted_dns(entry)))
+    {
+        return ProtectionStatus::unavailable(
+            mechanism,
+            "a plaintext DNS nameserver-policy is configured",
+        );
+    }
     if !dns_hijack_configured(config) {
         return ProtectionStatus::unavailable(
             mechanism,
@@ -305,6 +316,22 @@ mod tests {
         let mut cfg = config();
         cfg.dns.enable = false;
         assert_eq!(dns_leak_status(&cfg, true).state, ProtectionState::Disabled);
+    }
+
+    #[test]
+    fn dns_reports_plaintext_nameserver_policy() {
+        use crate::contracts::configuration::model::NameserverPolicyValue;
+        let mut cfg = config();
+        cfg.dns.nameserver_policy.insert(
+            "geosite:cn".to_string(),
+            NameserverPolicyValue::Server("223.5.5.5".to_string()),
+        );
+        let status = dns_leak_status(&cfg, true);
+        assert_eq!(status.state, ProtectionState::Unavailable);
+        assert!(status
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.contains("nameserver-policy")));
     }
 
     #[test]

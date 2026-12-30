@@ -107,7 +107,16 @@ describe("Dashboard system-proxy ↔ 后端状态联动", () => {
   });
 
   it("用户点击开关 → set_system_proxy 调用，且本地 store 立即同步", async () => {
-    mockBackendSystemProxy(false);
+    let systemProxy = false;
+    invokeMock.mockImplementation((cmd: string, args?: { enable?: boolean }) => {
+      if (cmd === "get_config") return Promise.resolve(baseConfig({ "system-proxy": systemProxy }));
+      if (cmd === "get_status") return Promise.resolve({ running: true, status: "running", system_proxy_active: systemProxy });
+      if (cmd === "set_system_proxy") {
+        systemProxy = Boolean(args?.enable);
+        return Promise.resolve(null);
+      }
+      return Promise.resolve(undefined);
+    });
     const wrapper = mount(DashboardView, mountOptions);
     await flushPromises();
 
@@ -205,6 +214,26 @@ describe("Dashboard 状态核心 / 模式 / 快捷切换", () => {
     await running.find(".ce-core__button").trigger("click");
     await flushPromises();
     expect(invokeMock).toHaveBeenCalledWith("stop_core");
+  });
+
+  it("核心状态查询失败时不根据陈旧状态启动或停止核心", async () => {
+    const w = await mountDashboard({ running: true, systemProxy: true });
+    const { useCoreStore } = await import("@/stores/core");
+    useCoreStore().statusAvailable = false;
+    await flushPromises();
+
+    const button = w.find(".ce-core__button");
+    expect(button.attributes("disabled")).toBeDefined();
+    expect(button.attributes("aria-label")).toBe("ui.core.aria_status_unavailable");
+    expect(w.find('[role="alert"]').text()).toBe("dashboard.status_unavailable");
+    const retry = w.findAll("button").find((item) => item.text() === "dashboard.retry_status");
+    expect(retry).toBeDefined();
+    await button.trigger("click");
+    await flushPromises();
+    expect(invokeMock).not.toHaveBeenCalledWith("stop_core");
+    await retry!.trigger("click");
+    await flushPromises();
+    expect(useCoreStore().statusAvailable).toBe(true);
   });
 
   it("代理模式分段控件：展示当前模式并支持快速切换", async () => {

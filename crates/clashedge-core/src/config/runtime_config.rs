@@ -188,6 +188,7 @@ fn build_runtime_config_inner(
         dns_map.remove(Value::String("disable-doh".to_string()));
         dns_map.remove(Value::String("doh-endpoints".to_string()));
         if app.dns.disable_doh {
+            dns_map.remove(Value::String("nameserver-policy".to_string()));
             dns_map.insert(
                 Value::String("nameserver".to_string()),
                 ser(&app.dns.proxy_server_nameserver)?,
@@ -930,6 +931,72 @@ mod tests {
             dns.get("doh-endpoints").is_none(),
             "app-level DoH endpoint list must not reach runtime"
         );
+        assert!(
+            dns.get("nameserver-policy").is_none(),
+            "plaintext fallback must not keep a DoH policy"
+        );
+    }
+
+    #[test]
+    fn runtime_dns_splits_domestic_policy_from_foreign_default() {
+        let app = test_app();
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let dns = runtime
+            .as_mapping()
+            .unwrap()
+            .get("dns")
+            .unwrap()
+            .as_mapping()
+            .unwrap();
+        let nameserver: Vec<&str> = dns
+            .get("nameserver")
+            .unwrap()
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            nameserver,
+            vec!["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"]
+        );
+        let policy = dns
+            .get("nameserver-policy")
+            .and_then(Value::as_mapping)
+            .expect("nameserver-policy must reach runtime");
+        let domestic: Vec<&str> = policy
+            .get(Value::String("geosite:cn,private".to_string()))
+            .and_then(Value::as_sequence)
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            domestic,
+            vec![
+                "https://dns.alidns.com/dns-query",
+                "https://doh.pub/dns-query"
+            ]
+        );
+        assert_eq!(
+            dns.get("respect-rules").and_then(Value::as_bool),
+            Some(true)
+        );
+
+        let yaml = serde_norway::to_string(&runtime).unwrap();
+        let reparsed: Value = serde_norway::from_str(&yaml).unwrap();
+        let reparsed_dns = reparsed
+            .as_mapping()
+            .unwrap()
+            .get("dns")
+            .unwrap()
+            .as_mapping()
+            .unwrap();
+        assert!(reparsed_dns
+            .get("nameserver-policy")
+            .and_then(Value::as_mapping)
+            .unwrap()
+            .contains_key(Value::String("geosite:cn,private".to_string())));
     }
 
     #[test]

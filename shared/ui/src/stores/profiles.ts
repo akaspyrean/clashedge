@@ -7,20 +7,25 @@ export const useProfilesStore = defineStore("profiles", {
     profiles: [] as ProfileInfo[],
     loading: false,
     stale: false,
+    listSequence: 0,
   }),
   getters: {
     activeProfile: (s) => s.profiles.find((p) => p.active) ?? null,
   },
   actions: {
     async list() {
+      const sequence = ++this.listSequence;
       this.loading = true;
       try {
-        this.profiles = (await profilesApi.list()) ?? [];
-        this.stale = false;
+        const profiles = (await profilesApi.list()) ?? [];
+        if (sequence === this.listSequence) {
+          this.profiles = profiles;
+          this.stale = false;
+        }
       } catch {
-        this.stale = true;
+        if (sequence === this.listSequence) this.stale = true;
       } finally {
-        this.loading = false;
+        if (sequence === this.listSequence) this.loading = false;
       }
     },
     async create(name: string, content?: string) {

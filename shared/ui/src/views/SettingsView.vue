@@ -20,20 +20,22 @@ const configStore = useConfigStore();
 const { saving, save } = useSettingsSave();
 
 const pageEl = ref<HTMLElement | null>(null);
+const retryConfigLoad = () => {
+  void configStore.load().catch(() => {});
+};
 
 onMounted(async () => {
-  if (!configStore.config) await configStore.load();
+  if (!configStore.config) await configStore.load().catch(() => {});
   await appStore.loadAutostart();
 });
 
 const left = [
   { id: "general", title: "settings.tabs.general", comp: GeneralTab },
   { id: "proxy", title: "settings.tabs.proxy", comp: ProxyTab },
-  { id: "tun", title: "settings.tabs.tun", comp: TunTab },
 ];
 const right = [
+  { id: "tun", title: "settings.tabs.tun", comp: TunTab },
   { id: "advanced", title: "settings.tabs.advanced", comp: AdvancedTab },
-  { id: "about", title: "settings.tabs.about", comp: AboutTab },
 ];
 
 const query = ref("");
@@ -52,6 +54,8 @@ async function applySearch() {
     const hit = q !== "" && (row.textContent ?? "").toLowerCase().includes(q);
     row.classList.toggle("pref-hit", hit);
     if (hit) {
+      const details = row.closest("details");
+      if (details) details.open = true;
       n++;
       first ??= row;
     }
@@ -63,11 +67,12 @@ watch(query, applySearch);
 </script>
 
 <template>
+  <div v-if="configStore.loadError" class="config-load-error" role="alert">
+    <span>{{ $t("settings.config_load_failed") }}</span>
+    <CeButton size="small" @click="retryConfigLoad">{{ $t("settings.config_retry") }}</CeButton>
+  </div>
   <div v-if="configStore.config" ref="pageEl" class="page settings-page">
     <div class="toolbar">
-      <span v-if="searched" class="found" role="status">
-        {{ hitCount > 0 ? $t("settings.search_count", { n: hitCount }) : $t("settings.search_none") }}
-      </span>
       <label class="search-box">
         <Search :size="16" :stroke-width="1.75" aria-hidden="true" />
         <input
@@ -77,7 +82,10 @@ watch(query, applySearch);
           :aria-label="$t('settings.search_placeholder')"
         />
       </label>
-      <CeButton type="primary" :loading="saving" @click="save">{{ $t("common.save") }}</CeButton>
+      <span v-if="searched" class="found" role="status">
+        {{ hitCount > 0 ? $t("settings.search_count", { n: hitCount }) : $t("settings.search_none") }}
+      </span>
+      <CeButton class="save-btn" type="primary" :loading="saving" @click="save">{{ $t("common.save") }}</CeButton>
     </div>
 
     <div class="columns">
@@ -94,16 +102,36 @@ watch(query, applySearch);
         </section>
       </div>
     </div>
+    <section id="settings-about" class="ce-card group about-group" aria-labelledby="settings-about-title">
+      <h3 id="settings-about-title" class="group-title">{{ $t("settings.tabs.about") }}</h3>
+      <AboutTab />
+    </section>
   </div>
 </template>
 
 <style scoped>
+.config-load-error {
+  display: flex;
+  align-items: center;
+  gap: var(--ce-space-3);
+  margin-bottom: var(--ce-space-4);
+  color: var(--ce-danger-fg);
+}
+
+.settings-page {
+  --settings-control-w: 208px;
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ce-space-3);
   margin-bottom: var(--ce-space-5);
+}
+
+.save-btn {
+  margin-left: auto;
 }
 
 .found {
@@ -115,9 +143,10 @@ watch(query, applySearch);
 
 .search-box {
   display: flex;
-  flex: 1;
+  flex: 0 1 320px;
   align-items: center;
   gap: var(--ce-space-2);
+  width: 320px;
   min-width: 0;
   height: var(--ce-control-h);
   padding: 0 var(--ce-space-3);
@@ -147,8 +176,9 @@ watch(query, applySearch);
 .columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--ce-space-4);
+  gap: var(--ce-space-5);
   align-items: start;
+  margin-bottom: var(--ce-space-5);
 }
 
 @media (max-width: 959px) {
@@ -157,10 +187,21 @@ watch(query, applySearch);
   }
 }
 
+@media (max-width: 749px) {
+  .settings-page {
+    --settings-control-w: 160px;
+  }
+
+  .search-box {
+    flex: 1 1 160px;
+    width: auto;
+  }
+}
+
 .column {
   display: flex;
   flex-direction: column;
-  gap: var(--ce-space-4);
+  gap: var(--ce-space-5);
   min-width: 0;
 }
 

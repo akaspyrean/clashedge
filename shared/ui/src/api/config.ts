@@ -23,6 +23,7 @@ export interface DnsConfig {
   "fake-ip-filter": string[];
   "default-nameserver": string[];
   nameserver: string[];
+  "nameserver-policy"?: Record<string, string | string[]>;
 }
 
 export interface AdvancedConfig {
