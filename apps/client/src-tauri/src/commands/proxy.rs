@@ -24,6 +24,25 @@ pub fn relaunch_for_tun(app: AppHandle) -> Result<()> {
 }
 
 #[command]
+pub fn relaunch_for_protection(app: AppHandle) -> Result<()> {
+    #[cfg(windows)]
+    {
+        let data_dir = crate::util::paths::get_app_data_dir(&app).ok();
+        crate::util::elevation::relaunch_elevated(false, data_dir.as_deref())?;
+        app.exit(0);
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err(crate::util::error::Error::InvalidState(
+            "Administrator relaunch for persistent protection is only available on Windows"
+                .to_string(),
+        ))
+    }
+}
+
+#[command]
 pub async fn set_proxy_mode(app: AppHandle, mode: String) -> Result<()> {
     let state = app.state::<crate::AppState>();
     state.controller.apply_proxy_mode(&app, &mode).await

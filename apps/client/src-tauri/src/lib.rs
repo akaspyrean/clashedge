@@ -508,6 +508,7 @@ pub fn run() {
             crate::commands::proxy::set_system_proxy,
             crate::commands::proxy::set_tun_mode,
             crate::commands::proxy::relaunch_for_tun,
+            crate::commands::proxy::relaunch_for_protection,
             crate::commands::proxy::set_proxy_mode,
             crate::commands::proxy::test_proxy_latency,
             crate::commands::proxy::test_node_health,
