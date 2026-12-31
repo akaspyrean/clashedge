@@ -111,6 +111,7 @@ impl AppController {
             let state = app.state::<crate::AppState>();
             let core_guard = state.core_manager.get();
             if let Some(core) = core_guard.as_ref() {
+                core.mark_explicit_user_stop();
                 core.stop().await?;
             }
         }
@@ -308,9 +309,62 @@ impl AppController {
             }
         }
         core.recover_after_network_change().await?;
+        #[cfg(not(mobile))]
+        {
+            let tun_expected = state
+                .config_manager
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get_config()
+                .tun
+                .enable;
+            if tun_expected {
+                match core.get_tun_enable().await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        tracing::info!("TUN inactive during network recovery; re-applying TUN");
+                        core.apply_tun(true).await?;
+                        if !core.get_tun_enable().await? {
+                            return Err(Error::Other(
+                                "TUN remained inactive after re-apply".to_string(),
+                            ));
+                        }
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
         #[cfg(windows)]
         crate::security::reconcile_windows_kill_switch(app).await?;
         Ok(())
+    }
+
+    #[cfg(desktop)]
+    pub async fn recover_core_lifecycle(&self, app: &AppHandle, restart: bool) -> Result<()> {
+        let _tx = self.tx.lock().await;
+        let state = app.state::<crate::AppState>();
+        Self::ensure_not_degraded(&state)?;
+        let core = state
+            .core_manager
+            .get()
+            .ok_or_else(|| Error::InvalidState("Core not initialized".to_string()))?;
+        if core.was_explicitly_stopped_by_user() {
+            return Err(Error::InvalidState(
+                "Core was stopped by user; refusing automatic recovery".to_string(),
+            ));
+        }
+        let op = if restart {
+            crate::core::runtime::LifecycleOp::Restart
+        } else {
+            crate::core::runtime::LifecycleOp::Start
+        };
+        crate::core::runtime::core_lifecycle_coordinated(
+            app,
+            op,
+            crate::core::runtime::CoordinationScope::Standalone,
+        )
+        .await?;
+        crate::core::runtime::refresh_tray(app).await
     }
 
     pub async fn set_profile_enabled(

@@ -87,6 +87,7 @@ pub struct CoreManager {
     pub(super) controller_override: Arc<RwLock<Option<String>>>,
     pub(super) app_handle: AppHandle,
     pub(super) user_stopped: Arc<std::sync::atomic::AtomicBool>,
+    pub(super) explicit_user_stop: Arc<std::sync::atomic::AtomicBool>,
     /// 已有新的 start/stop 流程接管，本 watcher 立即退出。保证任意时刻
     pub(super) generation: Arc<std::sync::atomic::AtomicU64>,
     pub(super) crash_times: Arc<Mutex<Vec<std::time::Instant>>>,
@@ -135,6 +136,7 @@ impl CoreManager {
             controller,
             app_handle,
             user_stopped: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            explicit_user_stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             crash_times: Arc::new(Mutex::new(Vec::new())),
             started_at: Arc::new(Mutex::new(None)),
@@ -158,6 +160,16 @@ impl CoreManager {
         {
             self.child.lock().unwrap().is_some()
         }
+    }
+
+    pub fn mark_explicit_user_stop(&self) {
+        self.explicit_user_stop
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn was_explicitly_stopped_by_user(&self) -> bool {
+        self.explicit_user_stop
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     #[cfg(mobile)]
