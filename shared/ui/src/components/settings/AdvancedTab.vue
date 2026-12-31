@@ -106,17 +106,23 @@ onUnmounted(() => unlisten?.());
   <PrefList>
     <PrefRow :title="t('general.log_level')">
       <template #default="{ label }">
-        <select v-model="cfg['log-level']" class="ce-select" :aria-label="label" style="width: 160px"><option v-for="lv in logLevels" :key="lv" :value="lv">{{ lv }}</option></select>
+        <select v-model="cfg['log-level']" class="ce-select control-select" :aria-label="label">
+          <option v-for="lv in logLevels" :key="lv" :value="lv">{{ t("general.log_" + lv) }}</option>
+        </select>
       </template>
     </PrefRow>
     <PrefRow :title="t('general.find_process_mode')">
       <template #default="{ label }">
-        <select v-model="cfg['find-process-mode']" class="ce-select" :aria-label="label" style="width: 160px"><option v-for="m in findProcessModes" :key="m" :value="m">{{ t("general.fpm_" + m) }}</option></select>
+        <select v-model="cfg['find-process-mode']" class="ce-select control-select" :aria-label="label">
+          <option v-for="m in findProcessModes" :key="m" :value="m">{{ t("general.fpm_" + m) }}</option>
+        </select>
       </template>
     </PrefRow>
     <PrefRow :title="t('general.geodata_mode')">
       <template #default="{ label }">
-        <select v-model="cfg['geodata-mode']" class="ce-select" :aria-label="label" style="width: 160px"><option v-for="m in geodataModes" :key="m" :value="m">{{ t("general.gdm_" + m) }}</option></select>
+        <select v-model="cfg['geodata-mode']" class="ce-select control-select" :aria-label="label">
+          <option v-for="m in geodataModes" :key="m" :value="m">{{ t("general.gdm_" + m) }}</option>
+        </select>
       </template>
     </PrefRow>
     <PrefRow :title="t('advanced.geoip_url')" :hint="t('advanced.geo_url_hint')" wide>
@@ -128,6 +134,22 @@ onUnmounted(() => unlisten?.());
       <template #default="{ label }">
         <input v-model="cfg.advanced['geosite-url']" class="ce-input" :aria-label="label" />
       </template>
+    </PrefRow>
+    <PrefRow :title="t('geodata.title')" wide>
+      <template #info>
+        <span v-if="geoStore.status" class="geo-status" role="status">
+          GeoIP {{ geoSize(geoStore.status.geoip) }} · GeoSite {{ geoSize(geoStore.status.geosite) }}
+        </span>
+      </template>
+      <div class="geo-row">
+        <label class="geo-auto">
+          <input type="checkbox" role="switch" class="ce-switch" v-model="cfg['geo-auto-update']" :aria-label="t('general.geo_auto_update')" />
+          <span>{{ t("geodata.auto_switch") }}</span>
+        </label>
+        <CeButton :loading="geoStore.updating" @click="onUpdateGeo">
+          {{ t("geodata.update_btn") }}
+        </CeButton>
+      </div>
     </PrefRow>
     <PrefRow :title="t('advanced.tcp_concurrent')" :hint="t('advanced.tcp_concurrent_hint')">
       <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.advanced['tcp-concurrent']" :aria-label="t('advanced.tcp_concurrent')" />
@@ -144,9 +166,8 @@ onUnmounted(() => unlisten?.());
       <div class="per-app-row">
         <select
           v-model="cfg['per-app'].mode"
-          class="ce-select"
+          class="ce-select control-select"
           :aria-label="t('per_app.mode')"
-          style="width: 160px"
         >
           <option v-for="m in perAppModes" :key="m" :value="m">{{ t("per_app.mode_" + m) }}</option>
         </select>
@@ -160,28 +181,20 @@ onUnmounted(() => unlisten?.());
         />
       </div>
     </PrefRow>
-    <PrefRow :title="t('backup.title')" :hint="t('backup.hint')">
+    <PrefRow :title="t('backup.title')" :hint="t('backup.hint')" wide>
       <div class="backup-row">
         <CeButton :loading="backupBusy" @click="onExportBackup">{{ t("backup.export") }}</CeButton>
         <CeButton :loading="backupBusy" @click="onRestoreBackup">{{ t("backup.restore") }}</CeButton>
-      </div>
-    </PrefRow>
-    <PrefRow :title="t('geodata.title')">
-      <div class="geo-row">
-        <span v-if="geoStore.status" class="geo-status" role="status">
-          GeoIP: {{ geoSize(geoStore.status.geoip) }} · GeoSite: {{ geoSize(geoStore.status.geosite) }}
-        </span>
-        <input type="checkbox" role="switch" class="ce-switch" v-model="cfg['geo-auto-update']" :aria-label="t('general.geo_auto_update')" />
-        <span class="geo-ctl-label">{{ t("geodata.auto_switch") }}</span>
-        <CeButton :loading="geoStore.updating" @click="onUpdateGeo">
-          {{ t("geodata.update_btn") }}
-        </CeButton>
       </div>
     </PrefRow>
   </PrefList>
 </template>
 
 <style scoped>
+.control-select {
+  width: var(--settings-control-w, 208px);
+}
+
 .geo-row {
   display: flex;
   align-items: center;
@@ -190,7 +203,18 @@ onUnmounted(() => unlisten?.());
   flex-wrap: wrap;
 }
 
+.geo-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ce-space-2);
+  font: var(--ce-type-callout);
+  color: var(--ce-text-secondary);
+  cursor: pointer;
+}
+
 .geo-status {
+  display: block;
+  margin-top: var(--ce-space-1);
   font: var(--ce-type-caption);
   color: var(--ce-text-tertiary);
   font-variant-numeric: tabular-nums;
@@ -217,11 +241,5 @@ onUnmounted(() => unlisten?.());
   width: 100%;
   resize: vertical;
   font-family: var(--ce-font-mono);
-}
-
-.geo-ctl-label {
-  font: var(--ce-type-callout);
-  color: var(--ce-text-secondary);
-  margin-left: calc(var(--ce-space-2) * -1);
 }
 </style>

@@ -238,7 +238,9 @@ pub(crate) async fn apply_proxy_mode_locked(app: &AppHandle, mode: &str) -> Resu
 
     info!("Proxy mode set to {}", mode);
     sync_doh_endpoints(app);
-    refresh_tray(app).await?;
+    if let Err(error) = refresh_tray(app).await {
+        warn!("Proxy mode applied but tray refresh failed: {}", error);
+    }
     let _ = app.emit("proxy-mode-changed", serde_json::json!({ "mode": mode }));
     Ok(())
 }
@@ -351,7 +353,9 @@ pub(crate) async fn apply_tun_locked(app: &AppHandle, enable: bool) -> Result<()
 
     info!("TUN mode {}", if enable { "enabled" } else { "disabled" });
     sync_doh_endpoints(app);
-    refresh_tray(app).await?;
+    if let Err(error) = refresh_tray(app).await {
+        warn!("TUN mode applied but tray refresh failed: {}", error);
+    }
     let _ = app.emit("tun-mode-changed", serde_json::json!({ "enable": enable }));
 
     if enable {
@@ -511,7 +515,9 @@ pub(crate) async fn apply_system_proxy_locked(app: &AppHandle, enable: bool) -> 
         if enable { "enabled" } else { "disabled" }
     );
     sync_doh_endpoints(app);
-    refresh_tray(app).await?;
+    if let Err(error) = refresh_tray(app).await {
+        warn!("System proxy applied but tray refresh failed: {}", error);
+    }
     let _ = app.emit(
         "system-proxy-changed",
         serde_json::json!({ "enable": enable }),
@@ -602,7 +608,9 @@ pub(crate) async fn activate_profile_locked(app: &AppHandle, name: &str) -> Resu
 
     info!("Profile activated: {}", safe);
     sync_doh_endpoints(app);
-    refresh_tray(app).await?;
+    if let Err(error) = refresh_tray(app).await {
+        warn!("Profile activated but tray refresh failed: {}", error);
+    }
     let _ = app.emit("profile-activated", serde_json::json!({ "profile": safe }));
     Ok(())
 }

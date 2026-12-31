@@ -123,14 +123,24 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 .ce-confirm__btn--primary {
-  border-color: var(--ce-accent-fg);
-  background: var(--ce-accent-fg);
+  border-color: var(--ce-accent-bg);
+  background: var(--ce-accent-bg);
   color: var(--ce-on-accent);
 }
 
+.ce-confirm__btn--primary:hover {
+  border-color: var(--ce-accent-bg-hover);
+  background: var(--ce-accent-bg-hover);
+}
+
 .ce-confirm__btn--danger {
-  border-color: var(--ce-danger-fg);
-  background: var(--ce-danger-fg);
+  border-color: var(--ce-danger-bg);
+  background: var(--ce-danger-bg);
+}
+
+.ce-confirm__btn--danger:hover {
+  border-color: var(--ce-danger-bg-hover);
+  background: var(--ce-danger-bg-hover);
 }
 
 .ce-confirm__btn:focus-visible {

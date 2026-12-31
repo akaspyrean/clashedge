@@ -23,6 +23,10 @@ export interface DnsConfig {
   "fake-ip-filter": string[];
   "default-nameserver": string[];
   nameserver: string[];
+  "nameserver-policy"?: Record<string, string | string[]>;
+  "proxy-server-nameserver"?: string[];
+  "doh-endpoints"?: string[];
+  "disable-doh"?: boolean;
 }
 
 export interface AdvancedConfig {

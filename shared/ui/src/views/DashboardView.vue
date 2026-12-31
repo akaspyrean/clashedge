@@ -130,7 +130,7 @@ const takeoverResidual = computed(
     (core.status.system_proxy_active === true || core.status.tun_active === true),
 );
 const coreError = computed(
-  () => tridentState.value === "error",
+  () => !core.statusAvailable || tridentState.value === "error",
 );
 const vpnSupported = computed(() => core.status.vpn_supported === true);
 const carrying = computed(
@@ -147,6 +147,7 @@ const coreState = computed<CoreState>(() => {
 });
 const coreErrorMessage = computed(() => {
   if (!coreError.value) return undefined;
+  if (!core.statusAvailable) return t("dashboard.status_unavailable");
   const status = core.status.status ?? "";
   if (status.startsWith("error:")) return status.slice("error:".length).trim();
   if (status.startsWith("degraded:")) return status.slice("degraded:".length).trim();
@@ -166,8 +167,10 @@ const mixedPort = computed(() => config.config?.["mixed-port"] ?? "—");
 const coreActionBusy = ref(false);
 const coreAction = useAction(coreActionBusy);
 const startStop = useAction();
-const onToggleCore = () =>
-  startStop.run(() => (running.value ? core.stop() : core.start()));
+const onToggleCore = () => {
+  if (!core.statusAvailable) return;
+  return startStop.run(() => (running.value ? core.stop() : core.start()));
+};
 const onRestart = () => coreAction.run(() => core.restart());
 const onReload = () => coreAction.run(() => core.reload());
 
@@ -209,6 +212,7 @@ const sessionLine = computed(() =>
           :operation="running ? 'stop' : 'start'"
           :label="coreLabel"
           :error-message="coreErrorMessage"
+          :disabled="!core.statusAvailable"
           @toggle="onToggleCore"
         >
           <template #info>
@@ -231,8 +235,15 @@ const sessionLine = computed(() =>
                 role="status"
               >{{ statusText }}</span>
 
-              <CeButton size="small" :disabled="!running || coreActionBusy" @click="onRestart">{{ $t("dashboard.restart") }}</CeButton>
-              <CeButton size="small" plain :disabled="!running || coreActionBusy" @click="onReload">{{ $t("dashboard.reload") }}</CeButton>
+              <CeButton
+                v-if="!core.statusAvailable"
+                size="small"
+                plain
+                :disabled="core.starting || core.stopping"
+                @click="core.refresh()"
+              >{{ $t("dashboard.retry_status") }}</CeButton>
+              <CeButton size="small" :disabled="!core.statusAvailable || !running || coreActionBusy" @click="onRestart">{{ $t("dashboard.restart") }}</CeButton>
+              <CeButton size="small" plain :disabled="!core.statusAvailable || !running || coreActionBusy" @click="onReload">{{ $t("dashboard.reload") }}</CeButton>
             </div>
           </template>
         </CeStatusCore>
@@ -378,14 +389,17 @@ const sessionLine = computed(() =>
   align-items: baseline;
   gap: var(--ce-space-2);
   line-height: 1.4;
+  white-space: nowrap;
 }
 
 .core-info-key {
+  flex: none;
   font: var(--ce-type-caption);
   color: var(--ce-text-tertiary);
 }
 
 .core-info-value {
+  flex: none;
   font: var(--ce-type-title-3);
   color: var(--ce-text-primary);
   font-variant-numeric: tabular-nums;

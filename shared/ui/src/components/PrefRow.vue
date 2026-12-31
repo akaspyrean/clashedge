@@ -17,7 +17,7 @@ const hintId = `pref-${uid}-hint`;
 </script>
 
 <template>
-  <div class="pref-row" role="group" :aria-labelledby="labelId">
+  <div class="pref-row" :class="{ 'pref-row-wide': wide }" role="group" :aria-labelledby="labelId">
     <div class="pref-info">
       <div :id="labelId" class="pref-title">{{ title }}</div>
       <div v-if="hint" :id="hintId" class="pref-hint">{{ hint }}</div>
@@ -37,6 +37,27 @@ const hintId = `pref-${uid}-hint`;
   gap: var(--ce-space-4);
   padding: var(--ce-space-3) 0;
   min-height: var(--ce-row-h);
+}
+
+.pref-row-wide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: center;
+}
+
+.pref-row-wide .pref-control-wide {
+  justify-content: flex-end;
+}
+
+@media (max-width: 599px) {
+  .pref-row-wide {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--ce-space-2);
+  }
+
+  .pref-row-wide .pref-control-wide {
+    justify-content: flex-start;
+  }
 }
 
 .pref-row.pref-hit {

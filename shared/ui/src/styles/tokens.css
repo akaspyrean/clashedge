@@ -78,10 +78,12 @@
   --ce-warning-solid: #F0A01E;
   --ce-warning-fg: #9A5700;
   --ce-warning-soft: #FEF4E2;
+  --ce-warning-soft-hover: #FBE8C8;
   --ce-danger-solid: #E5484D;
   --ce-danger-fg: #CC2F35;
   --ce-danger-soft: #FDECEC;
   --ce-danger-bg: #CC2F35;
+  --ce-danger-bg-hover: #B3262B;
   --ce-pending-solid: #7B5CF5;
   --ce-pending-fg: #6542E6;
   --ce-pending-soft: #F1EDFE;
@@ -129,10 +131,12 @@ html[data-theme="dark"] {
   --ce-warning-solid: #F5B544;
   --ce-warning-fg: #F5B544;
   --ce-warning-soft: #2E2412;
+  --ce-warning-soft-hover: #3A2D16;
   --ce-danger-solid: #FF6B6F;
   --ce-danger-fg: #FF6B6F;
   --ce-danger-soft: #331A1C;
   --ce-danger-bg: #CC2F35;
+  --ce-danger-bg-hover: #B3262B;
   --ce-pending-solid: #A08CFF;
   --ce-pending-fg: #A08CFF;
   --ce-pending-soft: #231D3D;

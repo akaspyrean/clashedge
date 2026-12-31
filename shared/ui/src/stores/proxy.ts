@@ -11,6 +11,7 @@ export const useProxyStore = defineStore("proxy", {
     nodeHealth: {} as Record<string, NodeHealthSummary>,
     testing: false,
     groupsStale: false,
+    groupsSequence: 0,
     latencyEpoch: 0,
     testingNodes: false,
   }),
@@ -24,18 +25,23 @@ export const useProxyStore = defineStore("proxy", {
       this.delays = {};
     },
     async loadGroups() {
+      const sequence = ++this.groupsSequence;
       try {
-        this.groups = await proxyApi.getGroups();
+        const groups = await proxyApi.getGroups();
+        if (sequence !== this.groupsSequence) return;
+        this.groups = groups;
         this.groupsStale = false;
-        await this.loadNodeHealth();
+        await this.loadNodeHealth(sequence);
       } catch {
-        this.groupsStale = true;
+        if (sequence === this.groupsSequence) this.groupsStale = true;
       }
     },
-    async loadNodeHealth() {
+    async loadNodeHealth(sequence: number) {
       try {
         const summaries = await proxyApi.getNodeHealth();
-        this.nodeHealth = Object.fromEntries(summaries.map((summary) => [summary.node, summary]));
+        if (sequence === this.groupsSequence) {
+          this.nodeHealth = Object.fromEntries(summaries.map((summary) => [summary.node, summary]));
+        }
       } catch {
       }
     },

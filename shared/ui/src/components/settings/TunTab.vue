@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { ChevronRight } from "@lucide/vue";
 import type { ClashConfig } from "@/api/config";
 import PrefList from "@/components/PrefList.vue";
 import PrefRow from "@/components/PrefRow.vue";
@@ -40,12 +41,11 @@ const onTun = (v: boolean | string | number) => {
     </PrefRow>
     <PrefRow :title="t('tun.stack')" wide>
       <template #default="{ label }">
-        <!-- 宽度随行自适应（上限 360px）：中英最长选项都能完整显示，窄屏自动收缩 -->
-        <select v-model="cfg.tun.stack" class="ce-select" :aria-label="label" style="width: 100%; max-width: 360px">
-        <option value="mixed">{{ t("tun.stack_mixed") }}</option>
-        <option value="system">{{ t("tun.stack_system") }}</option>
-        <option value="gvisor">{{ t("tun.stack_gvisor") }}</option>
-      </select>
+        <select v-model="cfg.tun.stack" class="ce-select stack-select" :aria-label="label">
+          <option value="mixed">{{ t("tun.stack_mixed") }}</option>
+          <option value="system">{{ t("tun.stack_system") }}</option>
+          <option value="gvisor">{{ t("tun.stack_gvisor") }}</option>
+        </select>
       </template>
     </PrefRow>
     <PrefRow :title="t('tun.auto_route')" :hint="t('tun.auto_route_hint')">
@@ -53,31 +53,88 @@ const onTun = (v: boolean | string | number) => {
         <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.tun['auto-route']" :aria-label="label" />
       </template>
     </PrefRow>
-    <PrefRow :title="t('tun.auto_detect_interface')" :hint="t('tun.auto_detect_interface_hint')">
-      <template #default="{ label }">
-        <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.tun['auto-detect-interface']" :aria-label="label" />
-      </template>
-    </PrefRow>
     <PrefRow :title="t('tun.strict_route')" :hint="t('tun.strict_route_hint')">
       <template #default="{ label }">
         <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.tun['strict-route']" :aria-label="label" />
       </template>
     </PrefRow>
-    <PrefRow :title="t('tun.endpoint_independent_nat')" :hint="t('tun.endpoint_independent_nat_hint')">
-      <template #default="{ label }">
-        <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.tun['endpoint-independent-nat']" :aria-label="label" />
-      </template>
-    </PrefRow>
-    <PrefRow :title="t('tun.interface_name')" :hint="t('tun.interface_name_hint')">
-      <template #default="{ label }">
-        <input
-          v-model="interfaceName"
-          class="ce-input"
-          :aria-label="label"
-          style="width: 220px"
-          :placeholder="t('tun.interface_name_placeholder')"
-        />
-      </template>
-    </PrefRow>
+
+    <details class="tun-advanced">
+      <summary>
+        <ChevronRight :size="16" :stroke-width="1.75" aria-hidden="true" />
+        <span>{{ t("tun.advanced") }}</span>
+      </summary>
+      <PrefRow :title="t('tun.auto_detect_interface')" :hint="t('tun.auto_detect_interface_hint')">
+        <template #default="{ label }">
+          <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.tun['auto-detect-interface']" :aria-label="label" />
+        </template>
+      </PrefRow>
+      <PrefRow :title="t('tun.interface_name')" :hint="t('tun.interface_name_hint')">
+        <template #default="{ label }">
+          <input
+            v-model="interfaceName"
+            class="ce-input control-input"
+            :aria-label="label"
+            :placeholder="t('tun.interface_name_placeholder')"
+          />
+        </template>
+      </PrefRow>
+      <PrefRow :title="t('tun.endpoint_independent_nat')" :hint="t('tun.endpoint_independent_nat_hint')">
+        <template #default="{ label }">
+          <input type="checkbox" role="switch" class="ce-switch" v-model="cfg.tun['endpoint-independent-nat']" :aria-label="label" />
+        </template>
+      </PrefRow>
+    </details>
   </PrefList>
 </template>
+
+<style scoped>
+.stack-select {
+  width: 100%;
+  max-width: 360px;
+}
+
+.control-input {
+  width: var(--settings-control-w, 208px);
+}
+
+.tun-advanced {
+  border-top: 1px solid var(--ce-border);
+}
+
+.tun-advanced > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--ce-space-1);
+  min-height: var(--ce-row-h);
+  padding: var(--ce-space-3) 0;
+  list-style: none;
+  font: var(--ce-type-callout);
+  font-weight: 500;
+  color: var(--ce-text-secondary);
+  cursor: pointer;
+}
+
+.tun-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tun-advanced > summary:hover {
+  color: var(--ce-text-primary);
+}
+
+.tun-advanced > summary:focus-visible {
+  outline: 2px solid var(--ce-accent-fg);
+  outline-offset: 2px;
+  border-radius: var(--ce-radius-sm);
+}
+
+.tun-advanced > summary svg {
+  flex: none;
+  transition: transform var(--ce-dur-fast) var(--ce-ease-standard);
+}
+
+.tun-advanced[open] > summary svg {
+  transform: rotate(90deg);
+}
+</style>

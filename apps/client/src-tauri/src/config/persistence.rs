@@ -143,6 +143,10 @@ impl ConfigManager {
     }
 
     pub fn validate_update_proxies(&self, config: &Config) -> Result<()> {
+        config
+            .dns
+            .validate_nameserver_policy()
+            .map_err(|e| Error::InvalidArgument(format!("dns.nameserver-policy 无效：{}", e)))?;
         // Repeated by the controller while holding its transaction lock: a
         // stale prepared snapshot must not restore a legacy node after removal.
         let current = self.get_config();
@@ -160,6 +164,10 @@ impl ConfigManager {
     pub fn prepare_import(&self, yaml: String) -> Result<Config> {
         let config: Config = serde_norway::from_str(&yaml)
             .map_err(|e| Error::ConfigParse(format!("Invalid config YAML: {}", e)))?;
+        config
+            .dns
+            .validate_nameserver_policy()
+            .map_err(|e| Error::ConfigParse(format!("Invalid dns.nameserver-policy: {}", e)))?;
         crate::config::model::validate_external_controller(&config.proxy.external_controller)?;
         if let Some(proxies) = config.extra.get("proxies").and_then(|v| v.as_sequence()) {
             clashedge_core::validate::validate_proxies_nodes(proxies).map_err(|error| {
@@ -206,7 +214,15 @@ pub fn read_config(config_path: &Path) -> Result<Config> {
     let content = strip_utf8_bom(&content);
 
     match serde_norway::from_str::<Config>(content) {
-        Ok(config) => Ok(config),
+        Ok(config) => {
+            config.dns.validate_nameserver_policy().map_err(|e| {
+                Error::ConfigParse(format!(
+                    "config.yaml dns.nameserver-policy is invalid: {}",
+                    e
+                ))
+            })?;
+            Ok(config)
+        }
         Err(parse_err) => {
             warn!(
                 "Config parse failed ({}); backing up original before migration",
@@ -835,6 +851,33 @@ mod tests {
         assert_eq!(cfg.general.mixed_port, 7897);
         assert!(cfg.general.allow_lan);
         assert_eq!(cfg.proxy.external_controller, "127.0.0.1:9091");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn init_migrates_legacy_dns_to_split_policy() {
+        let dir = std::env::temp_dir().join(format!(
+            "clash-edge-dns-mig-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.yaml");
+        let legacy = "mixed-port: 7897\ndns:\n  nameserver:\n    - https://dns.alidns.com/dns-query\n    - https://doh.pub/dns-query\n";
+        std::fs::write(&path, legacy).unwrap();
+
+        let mut mgr = ConfigManager::new();
+        mgr.init(&dir).unwrap();
+        let cfg = mgr.get_config();
+        assert_eq!(
+            cfg.dns.nameserver,
+            vec![
+                "https://1.1.1.1/dns-query".to_string(),
+                "https://8.8.8.8/dns-query".to_string()
+            ]
+        );
+        assert!(cfg.dns.nameserver_policy.contains_key("geosite:cn,private"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

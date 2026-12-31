@@ -106,6 +106,27 @@ describe("SettingsView: 行式布局冒烟", () => {
     expect(wrapper.text()).toContain("general.system_proxy");
   });
 
+  it("配置回读失败时显示重试入口，重试成功后恢复设置页", async () => {
+    let reads = 0;
+    const backend = invokeMock.getMockImplementation();
+    invokeMock.mockImplementation((cmd: string, ...args: unknown[]) => {
+      if (cmd === "get_config") {
+        reads += 1;
+        if (reads === 1) return Promise.reject(new Error("readback failed"));
+      }
+      return backend?.(cmd, ...args);
+    });
+    const wrapper = mount(SettingsView, mountOptions);
+    await flushPromises();
+
+    expect(wrapper.find('[role="alert"]').text()).toContain("settings.config_load_failed");
+    await wrapper.find('[role="alert"] button').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.find(".settings-page").exists()).toBe(true);
+  });
+
   it("五个分组齐全且顺序为 常规 / 代理 / TUN / 高级 / 关于", async () => {
     const wrapper = mount(SettingsView, mountOptions);
     await flushPromises();
@@ -143,6 +164,40 @@ describe("SettingsView: 行式布局冒烟", () => {
     await input.setValue("");
     await flushPromises();
     expect(wrapper.find(".found").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("搜索命中折叠区域内的设置时自动展开并高亮", async () => {
+    const wrapper = mount(SettingsView, { ...mountOptions, attachTo: document.body });
+    await flushPromises();
+    const details = wrapper.find("#settings-tun details");
+    expect(details.exists()).toBe(true);
+    expect(details.attributes("open")).toBeUndefined();
+
+    await wrapper.find(".search-box input").setValue("tun.auto_detect_interface");
+    await flushPromises();
+
+    expect(wrapper.findAll(".pref-row.pref-hit")).toHaveLength(1);
+    expect(details.attributes("open")).toBeDefined();
+    wrapper.unmount();
+  });
+
+  it("搜索折叠标题时命中并展开，清空后恢复折叠", async () => {
+    const wrapper = mount(SettingsView, { ...mountOptions, attachTo: document.body });
+    await flushPromises();
+    const details = wrapper.find("#settings-tun details");
+    expect(details.attributes("open")).toBeUndefined();
+
+    await wrapper.find(".search-box input").setValue("tun.advanced");
+    await flushPromises();
+    expect(wrapper.findAll(".pref-row.pref-hit")).toHaveLength(0);
+    expect(wrapper.find("#settings-tun details summary.pref-hit").exists()).toBe(true);
+    expect(details.attributes("open")).toBeDefined();
+
+    await wrapper.find(".search-box input").setValue("");
+    await flushPromises();
+    expect(details.attributes("open")).toBeUndefined();
+    expect(wrapper.find("summary.pref-hit").exists()).toBe(false);
     wrapper.unmount();
   });
 

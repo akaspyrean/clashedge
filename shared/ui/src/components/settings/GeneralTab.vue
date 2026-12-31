@@ -45,15 +45,14 @@ const onOpenDataDir = () => dataDir.run(() => appStore.openDataDir());
     <PrefRow :title="t('settings.language')">
       <template #default="{ label }">
         <select
-        :value="cfg.locale"
-        class="ce-select"
-        :aria-label="label"
-        :disabled="locale.busy.value"
-        style="width: 160px"
-        @change="onLocale(($event.target as HTMLSelectElement).value)"
-      >
-        <option v-for="loc in appStore.locales" :key="loc" :value="loc">{{ localeLabel(loc) }}</option>
-      </select>
+          :value="cfg.locale"
+          class="ce-select control-select"
+          :aria-label="label"
+          :disabled="locale.busy.value"
+          @change="onLocale(($event.target as HTMLSelectElement).value)"
+        >
+          <option v-for="loc in appStore.locales" :key="loc" :value="loc">{{ localeLabel(loc) }}</option>
+        </select>
       </template>
     </PrefRow>
 
@@ -81,3 +80,8 @@ const onOpenDataDir = () => dataDir.run(() => appStore.openDataDir());
   </PrefList>
 </template>
 
+<style scoped>
+.control-select {
+  width: var(--settings-control-w, 208px);
+}
+</style>

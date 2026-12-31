@@ -25,6 +25,10 @@ defineEmits<{ (e: "save"): void }>();
   border-top: 1px solid var(--ce-border);
 }
 
+.pref-list :deep(summary + .pref-row) {
+  border-top: 1px solid var(--ce-border);
+}
+
 .pref-save-row {
   display: flex;
   justify-content: flex-end;

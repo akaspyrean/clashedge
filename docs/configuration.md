@@ -88,7 +88,8 @@ TCP/UDP 53 请求。
 | `prefer-h3` | `false` |
 | `fake-ip-filter` | 局域网 / NTP / STUN / NCSI 等常见域名 |
 | `default-nameserver` | `223.5.5.5`、`119.29.29.29` |
-| `nameserver` | `https://dns.alidns.com/dns-query`、`https://doh.pub/dns-query` |
+| `nameserver` | `https://1.1.1.1/dns-query`、`https://8.8.8.8/dns-query`（境外域名，随规则走代理） |
+| `nameserver-policy` | `geosite:cn,private` → `https://dns.alidns.com/dns-query`、`https://doh.pub/dns-query`（境内域名直连解析） |
 | `proxy-server-nameserver` | `223.5.5.5`、`119.29.29.29`（必须是明文 DNS） |
 | `doh-endpoints` | `[]`（空 = 内置 223.5.5.5 / 1.1.1.1） |
 | `disable-doh` | `false` |

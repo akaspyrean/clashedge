@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -338,7 +338,23 @@ fn default_dns_hijack() -> Vec<String> {
     vec!["any:53".to_string(), "tcp://any:53".to_string()]
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum NameserverPolicyValue {
+    Server(String),
+    Servers(Vec<String>),
+}
+
+impl NameserverPolicyValue {
+    pub fn servers(&self) -> &[String] {
+        match self {
+            Self::Server(server) => std::slice::from_ref(server),
+            Self::Servers(servers) => servers,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct DnsConfig {
     #[serde(default = "default_dns_enable")]
@@ -368,6 +384,9 @@ pub struct DnsConfig {
     #[serde(default = "default_dns_nameserver")]
     pub nameserver: Vec<String>,
 
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub nameserver_policy: BTreeMap<String, NameserverPolicyValue>,
+
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub doh_endpoints: Vec<String>,
 
@@ -393,10 +412,105 @@ impl Default for DnsConfig {
             fake_ip_filter: default_dns_fake_ip_filter(),
             default_nameserver: default_dns_default_nameserver(),
             nameserver: default_dns_nameserver(),
+            nameserver_policy: default_dns_nameserver_policy(),
             doh_endpoints: default_dns_doh_endpoints(),
             proxy_server_nameserver: default_dns_proxy_server_nameserver(),
             disable_doh: false,
         }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct DnsConfigRaw {
+    #[serde(default = "default_dns_enable")]
+    enable: bool,
+    #[serde(default = "default_dns_listen")]
+    listen: String,
+    #[serde(default)]
+    ipv6: bool,
+    #[serde(default = "default_dns_enhanced_mode")]
+    enhanced_mode: String,
+    #[serde(default = "default_dns_fake_ip_range")]
+    fake_ip_range: String,
+    #[serde(default = "default_dns_prefer_h3")]
+    prefer_h3: bool,
+    #[serde(default = "default_dns_fake_ip_filter")]
+    fake_ip_filter: Vec<String>,
+    #[serde(default = "default_dns_default_nameserver")]
+    default_nameserver: Vec<String>,
+    #[serde(default)]
+    nameserver: Option<Vec<String>>,
+    #[serde(default)]
+    nameserver_policy: Option<BTreeMap<String, NameserverPolicyValue>>,
+    #[serde(default)]
+    doh_endpoints: Vec<String>,
+    #[serde(default = "default_dns_proxy_server_nameserver")]
+    proxy_server_nameserver: Vec<String>,
+    #[serde(default)]
+    disable_doh: bool,
+}
+
+impl<'de> Deserialize<'de> for DnsConfig {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = DnsConfigRaw::deserialize(deserializer)?;
+        let mut config = Self {
+            enable: raw.enable,
+            listen: raw.listen,
+            ipv6: raw.ipv6,
+            enhanced_mode: raw.enhanced_mode,
+            fake_ip_range: raw.fake_ip_range,
+            prefer_h3: raw.prefer_h3,
+            fake_ip_filter: raw.fake_ip_filter,
+            default_nameserver: raw.default_nameserver,
+            nameserver: default_dns_nameserver(),
+            nameserver_policy: default_dns_nameserver_policy(),
+            doh_endpoints: raw.doh_endpoints,
+            proxy_server_nameserver: raw.proxy_server_nameserver,
+            disable_doh: raw.disable_doh,
+        };
+        match (raw.nameserver, raw.nameserver_policy) {
+            (Some(nameserver), Some(policy)) => {
+                config.nameserver = nameserver;
+                config.nameserver_policy = policy;
+            }
+            (Some(nameserver), None) => {
+                config.nameserver = nameserver;
+                config.nameserver_policy.clear();
+            }
+            (None, Some(policy)) => {
+                config.nameserver_policy = policy;
+            }
+            (None, None) => {}
+        }
+        Ok(config)
+    }
+}
+
+impl DnsConfig {
+    pub fn validate_nameserver_policy(&self) -> std::result::Result<(), String> {
+        for (key, value) in &self.nameserver_policy {
+            if key.trim().is_empty() {
+                return Err("nameserver-policy 的匹配规则不能为空".to_string());
+            }
+            if value.servers().is_empty() {
+                return Err(format!(
+                    "nameserver-policy '{}' 的 DNS 服务器列表不能为空",
+                    key
+                ));
+            }
+            if value
+                .servers()
+                .iter()
+                .any(|server| server.trim().is_empty())
+            {
+                return Err(format!("nameserver-policy '{}' 包含空 DNS 服务器", key));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -436,9 +550,18 @@ fn default_dns_default_nameserver() -> Vec<String> {
 }
 fn default_dns_nameserver() -> Vec<String> {
     vec![
-        "https://dns.alidns.com/dns-query".to_string(),
-        "https://doh.pub/dns-query".to_string(),
+        "https://1.1.1.1/dns-query".to_string(),
+        "https://8.8.8.8/dns-query".to_string(),
     ]
+}
+fn default_dns_nameserver_policy() -> BTreeMap<String, NameserverPolicyValue> {
+    BTreeMap::from([(
+        "geosite:cn,private".to_string(),
+        NameserverPolicyValue::Servers(vec![
+            "https://dns.alidns.com/dns-query".to_string(),
+            "https://doh.pub/dns-query".to_string(),
+        ]),
+    )])
 }
 fn default_dns_doh_endpoints() -> Vec<String> {
     Vec::new()
@@ -618,6 +741,23 @@ pub fn migrate_tun_and_dns(config: &mut ApplicationConfig) -> bool {
     for domain in REQUIRED_FAKE_IP_FILTER {
         if !config.dns.fake_ip_filter.iter().any(|d| d == domain) {
             config.dns.fake_ip_filter.push(domain.to_string());
+            changed = true;
+        }
+    }
+    if config.dns.nameserver_policy.is_empty() {
+        let legacy_domestic = [
+            "https://dns.alidns.com/dns-query",
+            "https://doh.pub/dns-query",
+        ];
+        if config
+            .dns
+            .nameserver
+            .iter()
+            .map(String::as_str)
+            .eq(legacy_domestic.iter().copied())
+        {
+            config.dns.nameserver = default_dns_nameserver();
+            config.dns.nameserver_policy = default_dns_nameserver_policy();
             changed = true;
         }
     }
@@ -948,6 +1088,140 @@ hosts:
             .dns
             .fake_ip_filter
             .contains(&"+.msftncsi.com".to_string()));
+    }
+
+    #[test]
+    fn migrate_dns_upgrades_legacy_domestic_default_to_split_policy() {
+        let mut cfg = ApplicationConfig::default();
+        cfg.dns.nameserver = vec![
+            "https://dns.alidns.com/dns-query".to_string(),
+            "https://doh.pub/dns-query".to_string(),
+        ];
+        cfg.dns.nameserver_policy.clear();
+        assert!(migrate_tun_and_dns(&mut cfg));
+        assert_eq!(cfg.dns.nameserver, default_dns_nameserver());
+        assert_eq!(
+            cfg.dns.nameserver_policy.get("geosite:cn,private"),
+            Some(&NameserverPolicyValue::Servers(vec![
+                "https://dns.alidns.com/dns-query".to_string(),
+                "https://doh.pub/dns-query".to_string(),
+            ]))
+        );
+        assert!(!migrate_tun_and_dns(&mut cfg));
+
+        let mut custom = ApplicationConfig::default();
+        custom.dns.nameserver = vec!["https://dns.example/dns-query".to_string()];
+        custom.dns.nameserver_policy.clear();
+        assert!(!migrate_tun_and_dns(&mut custom));
+        assert_eq!(
+            custom.dns.nameserver,
+            vec!["https://dns.example/dns-query".to_string()]
+        );
+        assert!(
+            custom.dns.nameserver_policy.is_empty(),
+            "custom nameserver must keep its original routing behavior"
+        );
+    }
+
+    #[test]
+    fn dns_without_explicit_resolvers_uses_split_defaults() {
+        for yaml in ["dns: {}\n", "dns:\n  enable: true\n"] {
+            let app: ApplicationConfig = serde_norway::from_str(yaml).unwrap();
+            assert_eq!(app.dns.nameserver, default_dns_nameserver());
+            assert!(app.dns.nameserver_policy.contains_key("geosite:cn,private"));
+        }
+        let app: ApplicationConfig =
+            serde_norway::from_str("dns:\n  nameserver-policy:\n    '+.internal': 10.0.0.1\n")
+                .unwrap();
+        assert_eq!(app.dns.nameserver, default_dns_nameserver());
+        assert!(app.dns.nameserver_policy.contains_key("+.internal"));
+    }
+
+    #[test]
+    fn dns_config_roundtrip_preserves_policy_and_doh_fields() {
+        let mut dns = DnsConfig {
+            disable_doh: true,
+            doh_endpoints: vec!["https://doh.example/dns-query".to_string()],
+            ..DnsConfig::default()
+        };
+        dns.nameserver_policy.insert(
+            "+.scalar".to_string(),
+            NameserverPolicyValue::Server("10.0.0.1".to_string()),
+        );
+        dns.nameserver_policy.insert(
+            "+.list".to_string(),
+            NameserverPolicyValue::Servers(vec!["10.0.0.2".to_string(), "10.0.0.3".to_string()]),
+        );
+        let yaml = serde_norway::to_string(&dns).unwrap();
+        let back: DnsConfig = serde_norway::from_str(&yaml).unwrap();
+        assert!(back.disable_doh);
+        assert_eq!(
+            back.doh_endpoints,
+            vec!["https://doh.example/dns-query".to_string()]
+        );
+        assert_eq!(
+            back.nameserver_policy.get("+.scalar"),
+            Some(&NameserverPolicyValue::Server("10.0.0.1".to_string()))
+        );
+        assert_eq!(
+            back.nameserver_policy.get("+.list"),
+            Some(&NameserverPolicyValue::Servers(vec![
+                "10.0.0.2".to_string(),
+                "10.0.0.3".to_string()
+            ]))
+        );
+    }
+
+    #[test]
+    fn nameserver_policy_validation_rejects_empty_entries() {
+        let mut dns = DnsConfig::default();
+        dns.nameserver_policy.insert(
+            "+.empty".to_string(),
+            NameserverPolicyValue::Servers(Vec::new()),
+        );
+        assert!(dns.validate_nameserver_policy().is_err());
+
+        let mut dns = DnsConfig::default();
+        dns.nameserver_policy.insert(
+            "  ".to_string(),
+            NameserverPolicyValue::Server("1.1.1.1".to_string()),
+        );
+        assert!(dns.validate_nameserver_policy().is_err());
+
+        let mut dns = DnsConfig::default();
+        dns.nameserver_policy.insert(
+            "+.blank".to_string(),
+            NameserverPolicyValue::Server("  ".to_string()),
+        );
+        assert!(dns.validate_nameserver_policy().is_err());
+
+        let mut dns = DnsConfig::default();
+        dns.nameserver_policy.insert(
+            "geosite:cn".to_string(),
+            NameserverPolicyValue::Server("https://doh.pub/dns-query".to_string()),
+        );
+        assert!(dns.validate_nameserver_policy().is_ok());
+    }
+
+    #[test]
+    fn nameserver_policy_accepts_single_server_and_list() {
+        let dns: DnsConfig = serde_norway::from_str(
+            "nameserver-policy:\n  geosite:cn: https://doh.pub/dns-query\n  '+.internal':\n    - 10.0.0.1\n    - 10.0.0.2\n",
+        )
+        .unwrap();
+        assert_eq!(
+            dns.nameserver_policy.get("geosite:cn"),
+            Some(&NameserverPolicyValue::Server(
+                "https://doh.pub/dns-query".to_string()
+            ))
+        );
+        assert_eq!(
+            dns.nameserver_policy.get("+.internal"),
+            Some(&NameserverPolicyValue::Servers(vec![
+                "10.0.0.1".to_string(),
+                "10.0.0.2".to_string(),
+            ]))
+        );
     }
 
     /// 内置规则必须随默认配置写盘：rules / proxy-groups / rule-providers

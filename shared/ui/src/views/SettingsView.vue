@@ -20,54 +20,94 @@ const configStore = useConfigStore();
 const { saving, save } = useSettingsSave();
 
 const pageEl = ref<HTMLElement | null>(null);
+const retryConfigLoad = () => {
+  void configStore.load().catch(() => {});
+};
 
 onMounted(async () => {
-  if (!configStore.config) await configStore.load();
+  if (!configStore.config) await configStore.load().catch(() => {});
   await appStore.loadAutostart();
 });
 
 const left = [
   { id: "general", title: "settings.tabs.general", comp: GeneralTab },
   { id: "proxy", title: "settings.tabs.proxy", comp: ProxyTab },
-  { id: "tun", title: "settings.tabs.tun", comp: TunTab },
 ];
 const right = [
+  { id: "tun", title: "settings.tabs.tun", comp: TunTab },
   { id: "advanced", title: "settings.tabs.advanced", comp: AdvancedTab },
-  { id: "about", title: "settings.tabs.about", comp: AboutTab },
 ];
 
 const query = ref("");
 const hitCount = ref(0);
 const searched = computed(() => query.value.trim().length > 0);
+const openedBySearch = new Set<HTMLDetailsElement>();
 
-async function applySearch() {
+async function applySearch(scroll = true) {
   await nextTick();
   const root = pageEl.value;
   if (!root) return;
   const q = query.value.trim().toLowerCase();
   const rows = Array.from(root.querySelectorAll<HTMLElement>(".pref-row"));
+  const summaries = Array.from(root.querySelectorAll<HTMLElement>("details > summary"));
   let first: HTMLElement | null = null;
   let n = 0;
+  if (q === "") {
+    for (const details of openedBySearch) {
+      if (details.isConnected) details.open = false;
+    }
+    openedBySearch.clear();
+    for (const row of rows) row.classList.remove("pref-hit");
+    for (const summary of summaries) summary.classList.remove("pref-hit");
+    hitCount.value = 0;
+    return;
+  }
   for (const row of rows) {
-    const hit = q !== "" && (row.textContent ?? "").toLowerCase().includes(q);
+    const hit = (row.textContent ?? "").toLowerCase().includes(q);
     row.classList.toggle("pref-hit", hit);
     if (hit) {
+      const details = row.closest("details");
+      if (details) {
+        if (!details.open) openedBySearch.add(details);
+        details.open = true;
+      }
       n++;
       first ??= row;
     }
   }
+  for (const summary of summaries) {
+    const hit = (summary.textContent ?? "").toLowerCase().includes(q);
+    summary.classList.toggle("pref-hit", hit);
+    if (hit) {
+      const details = summary.parentElement as HTMLDetailsElement | null;
+      if (details && !details.open) {
+        openedBySearch.add(details);
+        details.open = true;
+      }
+      n++;
+      first ??= summary;
+    }
+  }
   hitCount.value = n;
-  first?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  if (scroll) first?.scrollIntoView?.({ block: "center", behavior: "smooth" });
 }
-watch(query, applySearch);
+watch(query, () => void applySearch(true));
+watch(
+  () => [configStore.locale, configStore.config?.["allow-lan"]],
+  () => {
+    if (query.value.trim()) void applySearch(false);
+  },
+  { flush: "post" },
+);
 </script>
 
 <template>
+  <div v-if="configStore.loadError" class="config-load-error" role="alert">
+    <span>{{ $t("settings.config_load_failed") }}</span>
+    <CeButton size="small" @click="retryConfigLoad">{{ $t("settings.config_retry") }}</CeButton>
+  </div>
   <div v-if="configStore.config" ref="pageEl" class="page settings-page">
     <div class="toolbar">
-      <span v-if="searched" class="found" role="status">
-        {{ hitCount > 0 ? $t("settings.search_count", { n: hitCount }) : $t("settings.search_none") }}
-      </span>
       <label class="search-box">
         <Search :size="16" :stroke-width="1.75" aria-hidden="true" />
         <input
@@ -77,7 +117,10 @@ watch(query, applySearch);
           :aria-label="$t('settings.search_placeholder')"
         />
       </label>
-      <CeButton type="primary" :loading="saving" @click="save">{{ $t("common.save") }}</CeButton>
+      <span v-if="searched" class="found" role="status">
+        {{ hitCount > 0 ? $t("settings.search_count", { n: hitCount }) : $t("settings.search_none") }}
+      </span>
+      <CeButton class="save-btn" type="primary" :loading="saving" @click="save">{{ $t("common.save") }}</CeButton>
     </div>
 
     <div class="columns">
@@ -94,16 +137,36 @@ watch(query, applySearch);
         </section>
       </div>
     </div>
+    <section id="settings-about" class="ce-card group about-group" aria-labelledby="settings-about-title">
+      <h3 id="settings-about-title" class="group-title">{{ $t("settings.tabs.about") }}</h3>
+      <AboutTab />
+    </section>
   </div>
 </template>
 
 <style scoped>
+.config-load-error {
+  display: flex;
+  align-items: center;
+  gap: var(--ce-space-3);
+  margin-bottom: var(--ce-space-4);
+  color: var(--ce-danger-fg);
+}
+
+.settings-page {
+  --settings-control-w: 208px;
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ce-space-3);
   margin-bottom: var(--ce-space-5);
+}
+
+.save-btn {
+  margin-left: auto;
 }
 
 .found {
@@ -115,9 +178,10 @@ watch(query, applySearch);
 
 .search-box {
   display: flex;
-  flex: 1;
+  flex: 0 1 320px;
   align-items: center;
   gap: var(--ce-space-2);
+  width: 320px;
   min-width: 0;
   height: var(--ce-control-h);
   padding: 0 var(--ce-space-3);
@@ -147,20 +211,32 @@ watch(query, applySearch);
 .columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--ce-space-4);
+  gap: var(--ce-space-5);
   align-items: start;
+  margin-bottom: var(--ce-space-5);
 }
 
-@media (max-width: 959px) {
+@media (max-width: 1199px) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 749px) {
+  .settings-page {
+    --settings-control-w: 160px;
+  }
+
+  .search-box {
+    flex: 1 1 160px;
+    width: auto;
   }
 }
 
 .column {
   display: flex;
   flex-direction: column;
-  gap: var(--ce-space-4);
+  gap: var(--ce-space-5);
   min-width: 0;
 }
 
@@ -168,5 +244,10 @@ watch(query, applySearch);
   margin: 0 0 var(--ce-space-2);
   font: var(--ce-type-title-3);
   color: var(--ce-text-primary);
+}
+
+.settings-page :deep(summary.pref-hit) {
+  border-radius: var(--ce-radius-sm);
+  background: var(--ce-accent-soft);
 }
 </style>

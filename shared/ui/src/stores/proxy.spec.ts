@@ -15,6 +15,7 @@ vi.mock("@/api/proxy", () => ({
 }));
 
 import { useProxyStore } from "./proxy";
+import { proxyApi } from "@/api/proxy";
 import type { NodeHealthSummary } from "@/api/proxy";
 
 function healthSummary(node: string, delay: number): NodeHealthSummary {
@@ -44,12 +45,32 @@ describe("proxy store auto-recovery", () => {
     setActivePinia(createPinia());
     testNodeHealth.mockReset();
     triggerAutoRecovery.mockReset();
+    vi.mocked(proxyApi.getGroups).mockReset().mockResolvedValue([]);
+    vi.mocked(proxyApi.getNodeHealth).mockReset().mockResolvedValue([]);
     triggerAutoRecovery.mockResolvedValue({
       triggered: true,
       refreshed: 1,
       geo_updated: true,
       reason: "all nodes unavailable (timeout or abnormally slow)",
     });
+  });
+
+  it("ignores an older proxy-group response after a newer profile refresh", async () => {
+    const requests: Array<(groups: Awaited<ReturnType<typeof proxyApi.getGroups>>) => void> = [];
+    vi.mocked(proxyApi.getGroups).mockImplementation(
+      () => new Promise((resolve) => requests.push(resolve)),
+    );
+    vi.mocked(proxyApi.getNodeHealth).mockResolvedValue([]);
+    const store = useProxyStore();
+
+    const older = store.loadGroups();
+    const newer = store.loadGroups();
+    requests[1]([{ name: "new", type: "Selector", now: "DIRECT", all: ["DIRECT"] }]);
+    await newer;
+    requests[0]([{ name: "old", type: "Selector", now: "DIRECT", all: ["DIRECT"] }]);
+    await older;
+
+    expect(store.groups.map((group) => group.name)).toEqual(["new"]);
   });
 
   it("triggers node + geo/rules refresh when every node timed out", async () => {

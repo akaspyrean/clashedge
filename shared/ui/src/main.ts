@@ -8,6 +8,7 @@ import { setupI18n, t as tr } from "./i18n";
 import { useAppStore } from "@/stores/app";
 import { useConfigStore } from "@/stores/config";
 import { useCoreStore } from "@/stores/core";
+import { useProfilesStore } from "@/stores/profiles";
 import { useProxyStore } from "@/stores/proxy";
 import "./styles.css";
 import { getTheme, setTheme } from "./theme";
@@ -16,15 +17,29 @@ setTheme(getTheme());
 
 const lifecycleListeners: UnlistenFn[] = [];
 let bootstrapStarted = false;
+let disposed = false;
 
 function registerListener(
   event: string,
   handler: (e: Event<unknown>) => void,
 ): void {
   listen(event, handler)
-    .then((unlisten) => lifecycleListeners.push(unlisten))
+    .then((unlisten) => {
+      if (disposed) unlisten();
+      else lifecycleListeners.push(unlisten);
+    })
     .catch((e) => console.error(`failed to listen event "${event}"`, e));
 }
+
+window.addEventListener("pagehide", () => {
+  disposed = true;
+  for (const unlisten of lifecycleListeners.splice(0)) {
+    try {
+      unlisten();
+    } catch {
+    }
+  }
+});
 
 async function bootstrap() {
   if (bootstrapStarted) return;
@@ -45,7 +60,13 @@ async function bootstrap() {
   });
 
   registerListener("profile-activated", () => {
-    void useProxyStore().loadGroups();
+    const proxy = useProxyStore();
+    proxy.invalidateLatencies();
+    void Promise.all([
+      useConfigStore().load(),
+      useProfilesStore().list(),
+      proxy.loadGroups(),
+    ]).catch((e) => console.error("failed to refresh state after profile activation", e));
   });
 
   registerListener("update-available", (e) => {
@@ -59,11 +80,20 @@ async function bootstrap() {
   });
 
   // 保证「界面状态 = 应用状态」（否则托盘改了设置，设置页仍显示旧值）。
-  const reloadConfig = () => void useConfigStore().load();
+  const reloadConfig = () => {
+    void useConfigStore()
+      .load()
+      .catch((e) => console.error("failed to reload config after tray change", e));
+  };
+  const reloadProxyState = () => {
+    void useConfigStore()
+      .refreshProxyState()
+      .catch((e) => console.error("failed to refresh proxy state after tray change", e));
+  };
 
   registerListener("proxy-mode-changed", reloadConfig);
-  registerListener("system-proxy-changed", reloadConfig);
-  registerListener("tun-mode-changed", reloadConfig);
+  registerListener("system-proxy-changed", reloadProxyState);
+  registerListener("tun-mode-changed", reloadProxyState);
   registerListener("config-mixin-changed", reloadConfig);
 
   registerListener("tun-connectivity-degraded", () => {

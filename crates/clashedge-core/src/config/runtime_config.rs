@@ -2,7 +2,7 @@ use serde_norway::{Mapping, Value};
 
 use crate::contracts::configuration::model::{
     migrate_builtin_proxy_groups, migrate_builtin_rule_providers, migrate_tun_and_dns,
-    normalize_per_app,
+    normalize_per_app, NameserverPolicyValue,
 };
 use crate::contracts::configuration::product_data::{
     GROUP_AI, GROUP_AUTO, GROUP_LADDER, GROUP_MANUAL, GROUP_MEDIA,
@@ -188,6 +188,7 @@ fn build_runtime_config_inner(
         dns_map.remove(Value::String("disable-doh".to_string()));
         dns_map.remove(Value::String("doh-endpoints".to_string()));
         if app.dns.disable_doh {
+            dns_map.remove(Value::String("nameserver-policy".to_string()));
             dns_map.insert(
                 Value::String("nameserver".to_string()),
                 ser(&app.dns.proxy_server_nameserver)?,
@@ -470,6 +471,30 @@ pub fn adapt_ipv6(app: &mut ApplicationConfig, support: Ipv6Support) -> bool {
     if app.dns.ipv6 {
         app.dns.ipv6 = false;
         changed = true;
+    }
+    let mut list_remove_keys = Vec::new();
+    for (key, value) in app.dns.nameserver_policy.iter_mut() {
+        match value {
+            NameserverPolicyValue::Server(entry) => {
+                if is_ipv6_dns_server(entry) {
+                    list_remove_keys.push(key.clone());
+                    changed = true;
+                }
+            }
+            NameserverPolicyValue::Servers(entries) => {
+                let before = entries.len();
+                entries.retain(|entry| !is_ipv6_dns_server(entry));
+                if entries.len() != before {
+                    changed = true;
+                }
+                if entries.is_empty() {
+                    list_remove_keys.push(key.clone());
+                }
+            }
+        }
+    }
+    for key in list_remove_keys {
+        app.dns.nameserver_policy.remove(&key);
     }
     for list in [
         &mut app.dns.default_nameserver,
@@ -930,6 +955,118 @@ mod tests {
             dns.get("doh-endpoints").is_none(),
             "app-level DoH endpoint list must not reach runtime"
         );
+        assert!(
+            dns.get("nameserver-policy").is_none(),
+            "plaintext fallback must not keep a DoH policy"
+        );
+    }
+
+    #[test]
+    fn adapt_ipv6_filters_nameserver_policy_servers() {
+        use crate::contracts::configuration::model::NameserverPolicyValue;
+        use std::collections::BTreeMap;
+
+        let mut app = test_app();
+        app.dns.nameserver_policy = BTreeMap::from([
+            (
+                "v6-only".to_string(),
+                NameserverPolicyValue::Server(
+                    "https://[2606:4700:4700::1111]/dns-query".to_string(),
+                ),
+            ),
+            (
+                "mixed".to_string(),
+                NameserverPolicyValue::Servers(vec![
+                    "https://1.1.1.1/dns-query".to_string(),
+                    "https://[2606:4700:4700::1111]/dns-query".to_string(),
+                ]),
+            ),
+            (
+                "all-v6".to_string(),
+                NameserverPolicyValue::Servers(vec![
+                    "https://[2606:4700:4700::1111]/dns-query".to_string(),
+                    "2606:4700:4700::1112".to_string(),
+                ]),
+            ),
+            (
+                "v4".to_string(),
+                NameserverPolicyValue::Server("https://doh.pub/dns-query".to_string()),
+            ),
+        ]);
+
+        assert!(adapt_ipv6(&mut app, Ipv6Support { available: false }));
+        assert!(!app.dns.nameserver_policy.contains_key("v6-only"));
+        assert!(!app.dns.nameserver_policy.contains_key("all-v6"));
+        assert_eq!(
+            app.dns.nameserver_policy.get("mixed"),
+            Some(&NameserverPolicyValue::Servers(vec![
+                "https://1.1.1.1/dns-query".to_string()
+            ]))
+        );
+        assert!(app.dns.nameserver_policy.contains_key("v4"));
+        assert!(!adapt_ipv6(&mut app, Ipv6Support { available: false }));
+    }
+
+    #[test]
+    fn runtime_dns_splits_domestic_policy_from_foreign_default() {
+        let app = test_app();
+        let runtime = build_runtime_config(&app, None, "pipe:x").unwrap();
+        let dns = runtime
+            .as_mapping()
+            .unwrap()
+            .get("dns")
+            .unwrap()
+            .as_mapping()
+            .unwrap();
+        let nameserver: Vec<&str> = dns
+            .get("nameserver")
+            .unwrap()
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            nameserver,
+            vec!["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"]
+        );
+        let policy = dns
+            .get("nameserver-policy")
+            .and_then(Value::as_mapping)
+            .expect("nameserver-policy must reach runtime");
+        let domestic: Vec<&str> = policy
+            .get(Value::String("geosite:cn,private".to_string()))
+            .and_then(Value::as_sequence)
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            domestic,
+            vec![
+                "https://dns.alidns.com/dns-query",
+                "https://doh.pub/dns-query"
+            ]
+        );
+        assert_eq!(
+            dns.get("respect-rules").and_then(Value::as_bool),
+            Some(true)
+        );
+
+        let yaml = serde_norway::to_string(&runtime).unwrap();
+        let reparsed: Value = serde_norway::from_str(&yaml).unwrap();
+        let reparsed_dns = reparsed
+            .as_mapping()
+            .unwrap()
+            .get("dns")
+            .unwrap()
+            .as_mapping()
+            .unwrap();
+        assert!(reparsed_dns
+            .get("nameserver-policy")
+            .and_then(Value::as_mapping)
+            .unwrap()
+            .contains_key(Value::String("geosite:cn,private".to_string())));
     }
 
     #[test]

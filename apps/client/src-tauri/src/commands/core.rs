@@ -60,7 +60,7 @@ pub async fn start_core(app: AppHandle, state: State<'_, crate::AppState>) -> Re
     }
     #[cfg(not(mobile))]
     {
-        state.controller.core_op(&app, CoreOp::Start).await
+        state.controller.start_core_by_user(&app).await
     }
 }
 
@@ -95,7 +95,7 @@ pub async fn restart_core(app: AppHandle, state: State<'_, crate::AppState>) -> 
     }
     #[cfg(not(mobile))]
     {
-        state.controller.core_op(&app, CoreOp::Restart).await
+        state.controller.restart_core_by_user(&app).await
     }
 }
 

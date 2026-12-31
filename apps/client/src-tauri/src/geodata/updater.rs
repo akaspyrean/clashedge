@@ -75,6 +75,11 @@ async fn update_geodata_inner(app: &tauri::AppHandle) -> Result<bool> {
             covered = o.covered;
             rules_updated = !o.up_to_date;
         }
+        Err(_) if crate::update::UPDATE_PUBLIC_KEY.trim().is_empty() => {
+            info!(
+                "Signed rules update skipped: no embedded verification key; using unsigned geodata"
+            );
+        }
         Err(e) => warn!("Signed rules update skipped: {}", e),
     }
     let geo_result = update_geo_files(app, &covered).await;

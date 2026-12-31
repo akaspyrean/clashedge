@@ -30,9 +30,7 @@ use tauri::{WebviewUrl, WebviewWindowBuilder};
 use tracing::{debug, error, info, warn};
 
 #[cfg(desktop)]
-use crate::util::route_watch::{
-    is_suspend_gap, network_fingerprint, network_fingerprint_fast, next_watch_delay,
-};
+use crate::util::route_watch::{is_suspend_gap, network_fingerprint_fast, next_watch_delay};
 
 #[cfg(desktop)]
 pub type TrayHandle = tauri::tray::TrayIcon;
@@ -73,6 +71,161 @@ impl AppState {
             link_health: crate::core::link_health::LinkHealthCache::default(),
             traffic_ledger: std::sync::Mutex::new(Default::default()),
         }
+    }
+}
+
+#[cfg(desktop)]
+fn watchdog_tun_config(app: &tauri::AppHandle) -> (bool, String) {
+    let state = app.state::<AppState>();
+    let config = state
+        .config_manager
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get_config();
+    (
+        config.tun.enable,
+        config.tun.effective_windows_interface_name().to_string(),
+    )
+}
+
+#[cfg(desktop)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RecoveryPlan {
+    None,
+    Wait,
+    Probe { retry: bool },
+    StartCore,
+}
+
+#[cfg(desktop)]
+#[derive(Debug, Default)]
+struct RecoveryTracker {
+    pending: bool,
+    failures: u32,
+    restart_pending: bool,
+    last_restart: Option<std::time::Instant>,
+}
+
+#[cfg(desktop)]
+impl RecoveryTracker {
+    const MAX_PROBE_FAILURES: u32 = 3;
+    const RESTART_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(60);
+
+    fn is_pending(&self) -> bool {
+        self.pending || self.restart_pending
+    }
+
+    fn next_delay(&self) -> std::time::Duration {
+        crate::util::route_watch::next_recovery_retry_delay(self.failures)
+    }
+
+    fn reset(&mut self) {
+        self.pending = false;
+        self.failures = 0;
+        self.restart_pending = false;
+    }
+
+    fn cooldown_elapsed(&self, now: std::time::Instant) -> bool {
+        self.last_restart
+            .is_none_or(|at| now.saturating_duration_since(at) >= Self::RESTART_COOLDOWN)
+    }
+
+    fn note_offline(&mut self) {
+        self.pending = true;
+        self.failures = 0;
+    }
+
+    fn note_unknown(&mut self) {
+        self.pending = true;
+    }
+
+    fn plan_probe(
+        &mut self,
+        event: bool,
+        online: Option<bool>,
+        tun_inactive: bool,
+    ) -> RecoveryPlan {
+        if !(event || self.is_pending() || tun_inactive) {
+            return RecoveryPlan::None;
+        }
+        if online != Some(true) {
+            if online == Some(false) {
+                self.note_offline();
+            } else {
+                self.note_unknown();
+            }
+            return RecoveryPlan::Wait;
+        }
+        RecoveryPlan::Probe {
+            retry: !(event || tun_inactive),
+        }
+    }
+
+    fn probe_succeeded(&mut self) {
+        self.pending = false;
+        self.failures = 0;
+        self.restart_pending = false;
+    }
+
+    fn probe_failed(&mut self, now: std::time::Instant) -> bool {
+        self.pending = true;
+        self.failures = self.failures.saturating_add(1);
+        if self.failures >= Self::MAX_PROBE_FAILURES && self.cooldown_elapsed(now) {
+            self.failures = 0;
+            self.last_restart = Some(now);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn restart_succeeded(&mut self) {
+        self.reset();
+    }
+
+    fn restart_failed(&mut self) {
+        self.pending = true;
+        self.restart_pending = true;
+    }
+
+    fn start_attempted(&mut self, now: std::time::Instant) {
+        self.pending = true;
+        self.last_restart = Some(now);
+    }
+
+    fn start_succeeded(&mut self) {
+        self.reset();
+    }
+
+    fn start_failed(&mut self) {
+        self.pending = true;
+        self.restart_pending = true;
+        self.failures = self.failures.saturating_add(1);
+    }
+
+    fn plan_core_not_running(
+        &mut self,
+        stopped_by_user: bool,
+        start_requested: bool,
+        online: Option<bool>,
+        now: std::time::Instant,
+    ) -> RecoveryPlan {
+        if stopped_by_user || (!self.restart_pending && !start_requested) {
+            self.reset();
+            return RecoveryPlan::None;
+        }
+        if online != Some(true) {
+            if online == Some(false) {
+                self.note_offline();
+            } else {
+                self.note_unknown();
+            }
+            return RecoveryPlan::Wait;
+        }
+        if !self.cooldown_elapsed(now) {
+            return RecoveryPlan::Wait;
+        }
+        RecoveryPlan::StartCore
     }
 }
 
@@ -180,90 +333,176 @@ pub fn run() {
                 tauri::async_runtime::spawn(async move {
                     let mut stable_ticks: u32 = 0;
                     let mut last_wall_check = std::time::SystemTime::now();
-                    let mut previous = network_fingerprint().await;
-                    let mut recovery_failures: u32 = 0;
-                    let mut last_restart: Option<std::time::Instant> = None;
+                    let mut previous = network_fingerprint_fast();
+                    let (_, initial_interface) = watchdog_tun_config(&watchdog_app);
+                    let mut previous_online =
+                        crate::util::route_watch::physical_network_available(&initial_interface);
+                    let mut tracker = RecoveryTracker::default();
                     loop {
-                        let requested = next_watch_delay(stable_ticks);
-                        tokio::time::sleep(requested).await;
-                        let serving = {
-                            let state = watchdog_app.state::<AppState>();
-                            state
-                                .core_manager
-                                .get()
-                                .map(|core| matches!(core.status(), CoreStatus::Running))
-                                .unwrap_or(false)
+                        let requested = if tracker.is_pending() {
+                            tracker.next_delay()
+                        } else {
+                            next_watch_delay(stable_ticks)
                         };
-                        if !serving {
+                        tokio::time::sleep(requested).await;
+                        let state = watchdog_app.state::<AppState>();
+                        let (tun_enabled, tun_interface) = watchdog_tun_config(&watchdog_app);
+                        let online =
+                            crate::util::route_watch::physical_network_available(&tun_interface);
+                        let now_wall = std::time::SystemTime::now();
+                        let Some(core) = state.core_manager.get() else {
+                            tracker.reset();
                             previous = None;
+                            previous_online = online;
                             stable_ticks = 0;
-                            last_wall_check = std::time::SystemTime::now();
+                            last_wall_check = now_wall;
+                            continue;
+                        };
+                        if !matches!(core.status(), CoreStatus::Running) {
+                            let now = std::time::Instant::now();
+                            match tracker.plan_core_not_running(
+                                core.was_explicitly_stopped_by_user(),
+                                core.auto_start_requested(),
+                                online,
+                                now,
+                            ) {
+                                RecoveryPlan::StartCore => {
+                                    tracker.start_attempted(now);
+                                    info!("Retrying core start after failed network recovery restart");
+                                    match state
+                                        .controller
+                                        .recover_core_lifecycle(&watchdog_app, false)
+                                        .await
+                                    {
+                                        Ok(()) => {
+                                            tracker.start_succeeded();
+                                            previous = network_fingerprint_fast();
+                                            previous_online = online;
+                                            stable_ticks = 0;
+                                            last_wall_check = std::time::SystemTime::now();
+                                            info!("Core restarted after network recovery failure");
+                                        }
+                                        Err(error) => {
+                                            tracker.start_failed();
+                                            error!(
+                                                "Core start after network recovery failure failed: {}",
+                                                error
+                                            );
+                                        }
+                                    }
+                                }
+                                RecoveryPlan::Wait => {
+                                    last_wall_check = now_wall;
+                                }
+                                _ => {
+                                    previous = None;
+                                    previous_online = online;
+                                    stable_ticks = 0;
+                                    last_wall_check = now_wall;
+                                }
+                            }
                             continue;
                         }
-                        let now = std::time::SystemTime::now();
                         let resumed = is_suspend_gap(
-                            now.duration_since(last_wall_check).unwrap_or_default(),
+                            now_wall.duration_since(last_wall_check).unwrap_or_default(),
                             requested,
                         );
-                        last_wall_check = now;
+                        last_wall_check = now_wall;
                         let fast = network_fingerprint_fast();
-                        let changed =
-                            previous.is_some() && fast.is_some() && fast != previous;
-                        if resumed || changed || previous.is_none() || fast.is_none() {
-                            let _ = network_fingerprint().await;
+                        let changed = previous.is_some() && fast.is_some() && fast != previous;
+                        let became_online =
+                            online == Some(true) && previous_online != Some(true);
+                        let went_offline =
+                            online != Some(true) && previous_online == Some(true);
+                        previous_online = online;
+                        if went_offline {
+                            debug!("Network watchdog: network offline; waiting for reconnect");
                         }
-                        if resumed || changed {
-                            let state = watchdog_app.state::<AppState>();
-                            let core_running = state
-                                .core_manager
-                                .get()
-                                .map(|core| matches!(core.status(), CoreStatus::Running))
-                                .unwrap_or(false);
-                            if core_running {
-                                info!("Network watchdog detected resume/network change; refreshing fake-IP and auto selection");
-                                match state
-                                    .controller
-                                    .recover_after_network_change(&watchdog_app)
-                                    .await
-                                {
-                                    Ok(()) => {
-                                        recovery_failures = 0;
+                        if online == Some(false) {
+                            tracker.note_offline();
+                        } else if online.is_none() {
+                            tracker.note_unknown();
+                        }
+                        let event = resumed || changed || became_online;
+                        let tun_inactive = online == Some(true)
+                            && tun_enabled
+                            && matches!(core.get_tun_enable().await, Ok(false));
+                        let mut resync = event || tun_inactive;
+                        if let RecoveryPlan::Probe { retry } =
+                            tracker.plan_probe(event, online, tun_inactive)
+                        {
+                            if resync {
+                                if tun_inactive {
+                                    info!("TUN inactive while network is available; attempting recovery");
+                                } else {
+                                    info!("Network watchdog detected resume/network change; refreshing fake-IP and auto selection");
+                                }
+                            } else if retry {
+                                debug!(
+                                    "Network watchdog retrying recovery (attempt {})",
+                                    tracker.failures.saturating_add(1)
+                                );
+                            }
+                            let had_pending = tracker.is_pending();
+                            match state
+                                .controller
+                                .recover_after_network_change(&watchdog_app)
+                                .await
+                            {
+                                Ok(()) => {
+                                    if had_pending || tracker.failures > 0 {
+                                        info!("Network recovery succeeded");
                                     }
-                                    Err(error) => {
-                                        recovery_failures += 1;
-                                        warn!(
+                                    tracker.probe_succeeded();
+                                    resync = true;
+                                }
+                                Err(error) => {
+                                    let attempt = tracker.failures.saturating_add(1);
+                                    let restart_due = tracker.probe_failed(std::time::Instant::now());
+                                    if attempt == 1 {
+                                        warn!("Network recovery probe failed: {}", error);
+                                    } else {
+                                        debug!(
                                             "Network recovery probe failed ({} consecutive): {}",
-                                            recovery_failures, error
+                                            attempt, error
                                         );
-                                        let cooldown_elapsed = last_restart
-                                            .map(|at| {
-                                                at.elapsed()
-                                                    >= std::time::Duration::from_secs(300)
-                                            })
-                                            .unwrap_or(true);
-                                        if recovery_failures >= 2 && cooldown_elapsed {
-                                            recovery_failures = 0;
-                                            last_restart = Some(std::time::Instant::now());
-                                            warn!(
-                                                "Network recovery failed twice; restarting the core once"
+                                    }
+                                    if restart_due {
+                                        let online_now =
+                                            crate::util::route_watch::physical_network_available(
+                                                &tun_interface,
                                             );
-                                            if let Err(restart_error) = state
+                                        let still_online = online_now == Some(true);
+                                        if still_online
+                                            && matches!(core.status(), CoreStatus::Running)
+                                            && !core.was_explicitly_stopped_by_user()
+                                        {
+                                            warn!("Network recovery failed 3 times; restarting the core once");
+                                            match state
                                                 .controller
-                                                .core_op(
-                                                    &watchdog_app,
-                                                    crate::core::app_controller::CoreOp::Restart,
-                                                )
+                                                .recover_core_lifecycle(&watchdog_app, true)
                                                 .await
                                             {
-                                                error!(
-                                                    "Core restart after network recovery failure failed: {}",
-                                                    restart_error
-                                                );
-                                            } else {
-                                                info!(
-                                                    "Core restarted after network recovery failure"
-                                                );
+                                                Ok(()) => {
+                                                    tracker.restart_succeeded();
+                                                    resync = true;
+                                                    previous_online = online_now;
+                                                    info!(
+                                                        "Core restarted after network recovery failure"
+                                                    );
+                                                }
+                                                Err(restart_error) => {
+                                                    tracker.restart_failed();
+                                                    error!(
+                                                        "Core restart after network recovery failure failed: {}",
+                                                        restart_error
+                                                    );
+                                                }
                                             }
+                                        } else if online_now == Some(false) {
+                                            tracker.note_offline();
+                                        } else {
+                                            tracker.note_unknown();
                                         }
                                     }
                                 }
@@ -272,7 +511,7 @@ pub fn run() {
                         if fast.is_some() {
                             previous = fast;
                         }
-                        if resumed || changed {
+                        if resync {
                             stable_ticks = 0;
                         } else {
                             stable_ticks = stable_ticks.saturating_add(1);
@@ -319,6 +558,14 @@ pub fn run() {
                     let mut attempt: u32 = 0;
                     let mut started = false;
                     loop {
+                        if state
+                            .core_manager
+                            .get()
+                            .is_some_and(|core| core.was_explicitly_stopped_by_user())
+                        {
+                            info!("Core start cancelled: stopped by user");
+                            break;
+                        }
                         let ok = state
                             .controller
                             .core_op(&app_handle, crate::core::app_controller::CoreOp::Start)
@@ -328,9 +575,20 @@ pub fn run() {
                             started = true;
                             break;
                         }
+                        if state
+                            .core_manager
+                            .get()
+                            .is_some_and(|core| core.was_explicitly_stopped_by_user())
+                        {
+                            info!("Core start cancelled: stopped by user");
+                            break;
+                        }
                         attempt += 1;
                         if attempt >= START_RETRIES {
                             error!("Failed to start core after {} attempts", attempt);
+                            if let Some(core) = state.core_manager.get() {
+                                core.request_auto_start();
+                            }
                             break;
                         }
                         let backoff =
@@ -856,6 +1114,221 @@ mod architecture_guards {
             offenders.is_empty(),
             "only AppController (and the runtime bodies it calls) may persist config:\n{}",
             offenders.join("\n")
+        );
+    }
+}
+
+#[cfg(all(test, desktop))]
+mod watchdog_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn offline_ticks_defer_without_probe_or_restart() {
+        let mut tracker = RecoveryTracker::default();
+        assert_eq!(
+            tracker.plan_probe(true, Some(false), false),
+            RecoveryPlan::Wait
+        );
+        assert_eq!(
+            tracker.plan_probe(false, Some(false), false),
+            RecoveryPlan::Wait
+        );
+        assert_eq!(
+            tracker.plan_probe(false, Some(false), false),
+            RecoveryPlan::Wait
+        );
+        assert!(tracker.is_pending());
+        assert_eq!(tracker.failures, 0);
+        assert!(tracker.last_restart.is_none());
+    }
+
+    #[test]
+    fn unknown_network_state_defers_instead_of_escalating() {
+        let mut tracker = RecoveryTracker::default();
+        assert_eq!(tracker.plan_probe(true, None, false), RecoveryPlan::Wait);
+        assert!(tracker.is_pending());
+        assert_eq!(tracker.failures, 0);
+    }
+
+    #[test]
+    fn reconnect_retries_after_probe_failure_without_new_network_change() {
+        let mut tracker = RecoveryTracker::default();
+        let now = Instant::now();
+        assert_eq!(
+            tracker.plan_probe(true, Some(true), false),
+            RecoveryPlan::Probe { retry: false }
+        );
+        assert!(!tracker.probe_failed(now));
+        assert_eq!(
+            tracker.plan_probe(false, Some(true), false),
+            RecoveryPlan::Probe { retry: true }
+        );
+        assert_eq!(tracker.failures, 1);
+    }
+
+    #[test]
+    fn unknown_network_state_preserves_restart_cooldown() {
+        let mut tracker = RecoveryTracker::default();
+        let now = Instant::now();
+        assert!(!tracker.probe_failed(now));
+        assert!(!tracker.probe_failed(now));
+        assert!(tracker.probe_failed(now));
+        tracker.restart_failed();
+        assert_eq!(tracker.plan_probe(false, None, false), RecoveryPlan::Wait);
+        assert!(tracker.last_restart.is_some());
+        assert_eq!(
+            tracker.plan_core_not_running(false, false, None, now + Duration::from_secs(1)),
+            RecoveryPlan::Wait
+        );
+        assert_eq!(
+            tracker.plan_core_not_running(false, false, Some(true), now + Duration::from_secs(1)),
+            RecoveryPlan::Wait
+        );
+        let after_cooldown = now + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(1);
+        assert_eq!(
+            tracker.plan_core_not_running(false, false, Some(true), after_cooldown),
+            RecoveryPlan::StartCore
+        );
+    }
+
+    #[test]
+    fn tun_inactive_triggers_recovery_probe() {
+        let mut tracker = RecoveryTracker::default();
+        assert_eq!(
+            tracker.plan_probe(false, Some(true), true),
+            RecoveryPlan::Probe { retry: false }
+        );
+    }
+
+    #[test]
+    fn restart_paths_respect_cooldown_and_failed_restart_can_start_later() {
+        let mut tracker = RecoveryTracker::default();
+        let now = Instant::now();
+        assert!(!tracker.probe_failed(now));
+        assert!(!tracker.probe_failed(now));
+        assert!(tracker.probe_failed(now));
+        tracker.restart_failed();
+        assert!(tracker.restart_pending);
+
+        let soon = now + Duration::from_secs(1);
+        assert_eq!(
+            tracker.plan_core_not_running(false, false, Some(true), soon),
+            RecoveryPlan::Wait
+        );
+        let later = now + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(1);
+        assert_eq!(
+            tracker.plan_core_not_running(false, false, Some(true), later),
+            RecoveryPlan::StartCore
+        );
+        tracker.start_attempted(later);
+        tracker.start_failed();
+        assert_eq!(
+            tracker.plan_core_not_running(false, false, Some(true), later + Duration::from_secs(1)),
+            RecoveryPlan::Wait
+        );
+        assert_eq!(
+            tracker.plan_core_not_running(
+                false,
+                false,
+                Some(true),
+                later + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(1)
+            ),
+            RecoveryPlan::StartCore
+        );
+    }
+
+    #[test]
+    fn consecutive_probe_restarts_wait_for_cooldown_after_first_restart() {
+        let mut tracker = RecoveryTracker::default();
+        let now = Instant::now();
+        assert!(!tracker.probe_failed(now));
+        assert!(!tracker.probe_failed(now));
+        assert!(tracker.probe_failed(now));
+        assert!(!tracker.probe_failed(now + Duration::from_secs(1)));
+        assert!(!tracker.probe_failed(now + Duration::from_secs(2)));
+        assert!(!tracker.probe_failed(now + Duration::from_secs(3)));
+        assert!(
+            tracker.probe_failed(now + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(5))
+        );
+    }
+
+    #[test]
+    fn user_stop_prevents_automatic_start_after_failed_restart() {
+        let mut tracker = RecoveryTracker::default();
+        let now = Instant::now();
+        assert!(!tracker.probe_failed(now));
+        assert!(!tracker.probe_failed(now));
+        assert!(tracker.probe_failed(now));
+        tracker.restart_failed();
+        let later = now + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(1);
+        assert_eq!(
+            tracker.plan_core_not_running(true, false, Some(true), later),
+            RecoveryPlan::None
+        );
+        assert!(!tracker.restart_pending);
+        assert!(!tracker.is_pending());
+        assert_eq!(
+            tracker.plan_core_not_running(false, false, Some(true), later),
+            RecoveryPlan::None
+        );
+    }
+
+    #[test]
+    fn offline_preserves_restart_cooldown() {
+        let mut tracker = RecoveryTracker::default();
+        let now = Instant::now();
+        assert!(!tracker.probe_failed(now));
+        assert!(!tracker.probe_failed(now));
+        assert!(tracker.probe_failed(now));
+        tracker.restart_failed();
+        let soon = now + Duration::from_secs(10);
+        assert_eq!(
+            tracker.plan_core_not_running(false, false, Some(false), soon),
+            RecoveryPlan::Wait
+        );
+        assert!(tracker.last_restart.is_some());
+        assert_eq!(
+            tracker.plan_core_not_running(false, false, Some(true), soon),
+            RecoveryPlan::Wait
+        );
+        assert_eq!(
+            tracker.plan_core_not_running(false, false, None, soon),
+            RecoveryPlan::Wait
+        );
+        let after_cooldown = now + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(1);
+        assert_eq!(
+            tracker.plan_core_not_running(false, false, Some(true), after_cooldown),
+            RecoveryPlan::StartCore
+        );
+    }
+
+    #[test]
+    fn startup_failure_auto_start_request_is_honored_after_cooldown() {
+        let mut tracker = RecoveryTracker::default();
+        let now = Instant::now();
+        assert_eq!(
+            tracker.plan_core_not_running(false, true, Some(false), now),
+            RecoveryPlan::Wait
+        );
+        assert_eq!(
+            tracker.plan_core_not_running(false, true, Some(true), now),
+            RecoveryPlan::StartCore
+        );
+        tracker.start_attempted(now);
+        tracker.start_failed();
+        assert_eq!(
+            tracker.plan_core_not_running(false, true, Some(true), now + Duration::from_secs(1)),
+            RecoveryPlan::Wait
+        );
+        assert_eq!(
+            tracker.plan_core_not_running(
+                false,
+                true,
+                Some(true),
+                now + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(1)
+            ),
+            RecoveryPlan::StartCore
         );
     }
 }

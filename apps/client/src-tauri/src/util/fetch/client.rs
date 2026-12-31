@@ -5,7 +5,7 @@ use reqwest::header::USER_AGENT;
 use reqwest::redirect::Policy;
 use reqwest::{Proxy, Url};
 use tauri::{AppHandle, Manager};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use super::guards::{redact_url_for_log, validate_url_sync, validate_url_with};
 use crate::config::model::Config;
@@ -365,7 +365,7 @@ async fn send_and_follow(
             .and_then(|v| v.to_str().ok())
             .ok_or_else(|| Error::Other(format!("redirect without Location: {}", resp.status())))?;
         let next_url = parsed_join(&current_url, location)?;
-        warn!(
+        debug!(
             "Following redirect {} -> {}",
             redact_url_for_log(&current_url),
             redact_url_for_log(next_url.as_str())

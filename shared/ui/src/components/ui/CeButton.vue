@@ -103,10 +103,20 @@ const classes = computed(() => [
   color: var(--ce-warning-fg);
 }
 
+.ce-btn--warning:hover:not(:disabled) {
+  border-color: var(--ce-warning-fg);
+  background: var(--ce-warning-soft-hover);
+}
+
 .ce-btn--danger {
   border-color: var(--ce-danger-bg);
   background: var(--ce-danger-bg);
   color: var(--ce-on-accent);
+}
+
+.ce-btn--danger:hover:not(:disabled) {
+  border-color: var(--ce-danger-bg-hover);
+  background: var(--ce-danger-bg-hover);
 }
 
 .ce-btn--plain {

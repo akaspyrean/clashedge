@@ -16,6 +16,7 @@ const props = defineProps<{
   operation?: "start" | "stop";
   label?: string;
   errorMessage?: string;
+  disabled?: boolean;
 }>();
 const emit = defineEmits<{ toggle: [] }>();
 const { t } = useI18n();
@@ -23,6 +24,7 @@ const slots = useSlots();
 
 const statusText = computed(() => props.label ?? t(`ui.core.${props.state}`));
 const ariaLabel = computed(() => {
+  if (props.disabled) return t("ui.core.aria_status_unavailable");
   if (props.operation) return t(`ui.core.aria_${props.operation}`);
   switch (props.state) {
     case "running":
@@ -49,7 +51,7 @@ const showErrorDetail = computed(() => props.state === "error" && props.errorMes
       :class="`is-${state}`"
       :aria-label="ariaLabel"
       :aria-busy="state === 'starting' ? 'true' : undefined"
-      :disabled="state === 'starting'"
+      :disabled="state === 'starting' || disabled"
       @click="emit('toggle')"
     >
       <TriangleAlert v-if="state === 'error'" :size="24" :stroke-width="1.75" aria-hidden="true" />

@@ -301,6 +301,24 @@ impl CoreManager {
                     .get_config();
                 let sys_proxy_intent = latest_config.general.system_proxy;
                 let proxy_port_unchanged = latest_config.general.mixed_port == crash_port;
+                #[cfg(windows)]
+                if let Err(error) = crate::security::tighten_windows_kill_switch(&app_handle).await
+                {
+                    error!(
+                        "Auto-restart blocked: failed to tighten Windows protection: {}",
+                        error
+                    );
+                    *status_arc
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                        CoreStatus::Error(error.to_string());
+                    let _ = app_handle.emit(
+                        "core-status-changed",
+                        serde_json::json!({ "status": format!("error: {}", error) }),
+                    );
+                    crate::core::runtime::schedule_tray_refresh(&app_handle);
+                    break;
+                }
                 *status_arc
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner()) = CoreStatus::Starting;
@@ -393,6 +411,38 @@ impl CoreManager {
                         }
                         match ready {
                             Ok(()) => {
+                                #[cfg(windows)]
+                                if let Err(error) =
+                                    crate::security::reconcile_windows_kill_switch(&app_handle)
+                                        .await
+                                {
+                                    error!(
+                                        "Auto-restarted core failed Windows protection reconciliation: {}",
+                                        error
+                                    );
+                                    let zombie = child_handle
+                                        .lock()
+                                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                        .take();
+                                    if let Some(mut c) = zombie {
+                                        let _ = c.kill().await;
+                                    }
+                                    app_handle
+                                        .state::<crate::AppState>()
+                                        .core_pid_cache
+                                        .store(0, std::sync::atomic::Ordering::SeqCst);
+                                    spawn::clear_session(&data_dir);
+                                    *status_arc
+                                        .lock()
+                                        .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                                        CoreStatus::Error(error.to_string());
+                                    let _ = app_handle.emit(
+                                        "core-status-changed",
+                                        serde_json::json!({"status": format!("error: {}", error)}),
+                                    );
+                                    crate::core::runtime::schedule_tray_refresh(&app_handle);
+                                    break;
+                                }
                                 *status_arc
                                     .lock()
                                     .unwrap_or_else(|poisoned| poisoned.into_inner()) =
@@ -578,6 +628,38 @@ impl AutoRestartChecker {
             &headers,
             mixed_port,
         )
-        .await
+        .await?;
+        #[cfg(windows)]
+        if self.config.read().tun.enable {
+            let api_client = self.api_client.clone();
+            let tun_headers = headers.clone();
+            let tun_configs_url = configs_url.clone();
+            let activated = crate::core::lifecycle::wait_until(
+                READY_TIMEOUT,
+                crate::core::manager::READY_POLL_INTERVAL,
+                move || {
+                    let api_client = api_client.clone();
+                    let headers = tun_headers.clone();
+                    let url = tun_configs_url.clone();
+                    async move {
+                        match api_client.get(url).headers(headers).send().await {
+                            Ok(resp) if resp.status().is_success() => resp
+                                .json::<serde_json::Value>()
+                                .await
+                                .map(|v| crate::core::controller::parse_tun_enable(&v))
+                                .unwrap_or(false),
+                            _ => false,
+                        }
+                    }
+                },
+            )
+            .await;
+            if !activated {
+                return Err(Error::Other(
+                    "mihomo did not activate TUN in time".to_string(),
+                ));
+            }
+        }
+        Ok(())
     }
 }

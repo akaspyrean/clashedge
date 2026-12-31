@@ -112,10 +112,7 @@ pub async fn handle_tray_event(app_handle: &AppHandle, event: &MenuEvent) -> Res
         "restart" => {
             info!("Tray: restarting core");
             let state = app_handle.state::<crate::AppState>();
-            state
-                .controller
-                .core_op(app_handle, crate::core::app_controller::CoreOp::Restart)
-                .await?;
+            state.controller.restart_core_by_user(app_handle).await?;
         }
 
         #[cfg(debug_assertions)]

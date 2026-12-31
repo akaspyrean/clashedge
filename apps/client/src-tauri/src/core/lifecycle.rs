@@ -112,6 +112,31 @@ pub(super) async fn wait_mixed_port_ready(
     )))
 }
 
+#[cfg(any(windows, test))]
+pub(super) async fn wait_until<F, Fut>(timeout: Duration, interval: Duration, mut probe: F) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        match tokio::time::timeout(remaining, probe()).await {
+            Ok(true) => return true,
+            Ok(false) => {}
+            Err(_) => return false,
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        tokio::time::sleep(interval.min(remaining)).await;
+    }
+}
+
 impl CoreManager {
     fn write_runtime_config(&self, config: &Config) -> Result<String> {
         spawn::write_runtime_config(&self.data_dir, config).map(|(_, hash, _)| hash)
@@ -167,8 +192,11 @@ impl CoreManager {
 
     /// start 实现体（调用方必须已持有 lifecycle 锁）。
     async fn start_locked(&self) -> Result<()> {
-        if self.is_running() {
+        if matches!(self.status(), CoreStatus::Running) && self.is_running() {
             return Ok(());
+        }
+        if self.is_running() {
+            self.stop_locked().await?;
         }
 
         let generation = self
@@ -177,6 +205,8 @@ impl CoreManager {
             + 1;
 
         self.user_stopped
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        self.explicit_user_stop
             .store(false, std::sync::atomic::Ordering::SeqCst);
 
         self.publish_status(CoreStatus::Starting);
@@ -256,6 +286,16 @@ impl CoreManager {
                     let _ = self.stop_locked().await;
                     return Err(self.transition_to_error_and_emit(e));
                 }
+                #[cfg(windows)]
+                {
+                    let tun_expected = self.config.read().tun.enable;
+                    if tun_expected {
+                        if let Err(e) = self.wait_tun_active().await {
+                            let _ = self.stop_locked().await;
+                            return Err(self.transition_to_error_and_emit(e));
+                        }
+                    }
+                }
                 if let Err(bind_err) = self.detect_bind_conflict(stdout_offset) {
                     let _ = self.stop_locked().await;
                     return Err(self.transition_to_error_and_emit(bind_err));
@@ -264,6 +304,8 @@ impl CoreManager {
                     .status
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner()) = CoreStatus::Running;
+                self.auto_start_pending
+                    .store(false, std::sync::atomic::Ordering::SeqCst);
                 let version_task = self.version();
                 let (version_result, _) = tokio::join!(version_task, async {});
                 if let Ok(v) = version_result {
@@ -317,6 +359,21 @@ impl CoreManager {
         let url = self.controller.api_url(&["configs"], None)?;
         let headers = self.controller.api_headers()?;
         wait_mixed_port_ready(self.controller.api_client(), &url, &headers, expected).await
+    }
+
+    #[cfg(windows)]
+    async fn wait_tun_active(&self) -> Result<()> {
+        let activated = wait_until(READY_TIMEOUT, READY_POLL_INTERVAL, || async {
+            self.controller.get_tun_enable().await.unwrap_or(false)
+        })
+        .await;
+        if activated {
+            Ok(())
+        } else {
+            Err(Error::Other(
+                "mihomo did not activate TUN in time".to_string(),
+            ))
+        }
     }
 
     pub async fn stop(&self) -> Result<()> {
@@ -579,5 +636,65 @@ impl CoreManager {
 
         info!("Config rewritten, restarting core");
         self.restart_locked().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn wait_until_retries_until_probe_succeeds() {
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&attempts);
+        let ready = wait_until(
+            Duration::from_millis(200),
+            Duration::from_millis(5),
+            move || {
+                let counter = Arc::clone(&counter);
+                async move { counter.fetch_add(1, Ordering::SeqCst) >= 1 }
+            },
+        )
+        .await;
+        assert!(ready);
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn wait_until_times_out_when_probe_stays_false() {
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&attempts);
+        let ready = wait_until(
+            Duration::from_millis(30),
+            Duration::from_millis(5),
+            move || {
+                let counter = Arc::clone(&counter);
+                async move {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    false
+                }
+            },
+        )
+        .await;
+        assert!(!ready);
+        assert!(attempts.load(Ordering::SeqCst) >= 2);
+    }
+
+    #[tokio::test]
+    async fn wait_until_enforces_total_timeout_on_slow_probe() {
+        let started = tokio::time::Instant::now();
+        let ready = wait_until(
+            Duration::from_millis(30),
+            Duration::from_millis(5),
+            || async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                false
+            },
+        )
+        .await;
+        assert!(!ready);
+        assert!(started.elapsed() < Duration::from_millis(250));
     }
 }
