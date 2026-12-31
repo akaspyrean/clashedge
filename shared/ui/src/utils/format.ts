@@ -34,12 +34,40 @@ export function parseUserinfo(info?: string | null): SubscriptionTraffic | null 
   };
 }
 
+function isValidIpv4Address(entry: string): boolean {
+  const parts = entry.split(".");
+  return (
+    parts.length === 4 &&
+    parts.every(
+      (part) =>
+        /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255,
+    )
+  );
+}
+
+function isValidIpv6Address(entry: string): boolean {
+  if (!entry.includes(":") || !/^[0-9a-fA-F:.]+$/.test(entry)) return false;
+  try {
+    new URL(`http://[${entry}]/`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function isValidCidr(entry: string): boolean {
-  if (entry.includes(":")) return true;
-  const m = entry.match(/^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/);
-  if (!m) return false;
-  if (Number(m[2]) > 32) return false;
-  return m[1].split(".").every((oct) => Number(oct) <= 255);
+  const trimmed = entry.trim();
+  if (!trimmed) return false;
+  const pieces = trimmed.split("/");
+  if (pieces.length > 2) return false;
+  const [address, prefix] = pieces;
+  if (isValidIpv4Address(address)) {
+    return prefix === undefined || (/^\d{1,2}$/.test(prefix) && Number(prefix) <= 32);
+  }
+  if (isValidIpv6Address(address)) {
+    return prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= 128);
+  }
+  return false;
 }
 
 export function formatRate(bytesPerSecond: number): string {

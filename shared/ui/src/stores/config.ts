@@ -9,6 +9,37 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+const writeQueues = new WeakMap<object, Promise<void>>();
+
+async function withConfigWriteLock<T>(store: object, task: () => Promise<T>): Promise<T> {
+  const previous = writeQueues.get(store);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  if (!previous) {
+    writeQueues.set(store, gate);
+    try {
+      return await task();
+    } finally {
+      release();
+      if (writeQueues.get(store) === gate) writeQueues.delete(store);
+    }
+  }
+  const chained = previous.then(
+    () => gate,
+    () => gate,
+  );
+  writeQueues.set(store, chained);
+  await previous;
+  try {
+    return await task();
+  } finally {
+    release();
+    if (writeQueues.get(store) === chained) writeQueues.delete(store);
+  }
+}
+
 export const useConfigStore = defineStore("config", {
   state: () => ({
     config: null as ClashConfig | null,
@@ -130,58 +161,66 @@ export const useConfigStore = defineStore("config", {
       await this.patch(patch, acknowledgeCorruptConfig);
     },
     async patch(partial: Partial<ClashConfig>, acknowledgeCorruptConfig = false) {
-      if (!this.config) return;
-      const submitted = JSON.parse(JSON.stringify(partial)) as Partial<ClashConfig>;
-      const before = JSON.parse(JSON.stringify(this.config)) as ClashConfig;
-      const id = ++this.writeSequence;
-      this.pendingWrites.push({ id, fields: submitted });
-      const current = this.config as unknown as Record<string, unknown>;
-      const saved = submitted as unknown as Record<string, unknown>;
-      for (const key of Object.keys(saved)) {
-        current[key] = JSON.parse(JSON.stringify(saved[key]));
-      }
-      try {
-        await configApi.updateFields(submitted, acknowledgeCorruptConfig);
-      } catch (error) {
-        const prior = before as unknown as Record<string, unknown>;
-        const latest = this.config as unknown as Record<string, unknown> | null;
-        if (!latest) {
-          this.pendingWrites = this.pendingWrites.filter((write) => write.id !== id);
+      const store = this;
+      await withConfigWriteLock(store, async () => {
+        if (!store.config) return;
+        const submitted = JSON.parse(JSON.stringify(partial)) as Partial<ClashConfig>;
+        const before = JSON.parse(JSON.stringify(store.config)) as ClashConfig;
+        const id = ++store.writeSequence;
+        store.pendingWrites.push({ id, fields: submitted });
+        const current = store.config as unknown as Record<string, unknown>;
+        const saved = submitted as unknown as Record<string, unknown>;
+        for (const key of Object.keys(saved)) {
+          current[key] = JSON.parse(JSON.stringify(saved[key]));
+        }
+        try {
+          await configApi.updateFields(submitted, acknowledgeCorruptConfig);
+        } catch (error) {
+          const prior = before as unknown as Record<string, unknown>;
+          const latest = store.config as unknown as Record<string, unknown> | null;
+          if (!latest) {
+            store.pendingWrites = store.pendingWrites.filter((write) => write.id !== id);
+            throw error;
+          }
+          for (const key of Object.keys(saved)) {
+            if (isRecord(latest[key]) && isRecord(saved[key]) && isRecord(prior[key])) {
+              const restored = { ...latest[key] };
+              for (const child of Object.keys(saved[key])) {
+                if (JSON.stringify(restored[child]) === JSON.stringify(saved[key][child])) {
+                  restored[child] = prior[key][child];
+                }
+              }
+              latest[key] = restored;
+            } else if (JSON.stringify(latest[key]) === JSON.stringify(saved[key])) {
+              latest[key] = JSON.parse(JSON.stringify(prior[key]));
+            }
+          }
+          store.pendingWrites = store.pendingWrites.filter((write) => write.id !== id);
+          store.loadSequence += 1;
+          await store.load().catch(() => {});
           throw error;
         }
-        for (const key of Object.keys(saved)) {
-          if (isRecord(latest[key]) && isRecord(saved[key]) && isRecord(prior[key])) {
-            const restored = { ...latest[key] };
-            for (const child of Object.keys(saved[key])) {
-              if (JSON.stringify(restored[child]) === JSON.stringify(saved[key][child])) {
-                restored[child] = prior[key][child];
-              }
-            }
-            latest[key] = restored;
-          } else if (JSON.stringify(latest[key]) === JSON.stringify(saved[key])) {
-            latest[key] = JSON.parse(JSON.stringify(prior[key]));
+        store.loadSequence += 1;
+        if (store.config && store.baseline) {
+          const base = store.baseline as unknown as Record<string, unknown>;
+          for (const key of Object.keys(saved)) {
+            base[key] = JSON.parse(JSON.stringify(saved[key]));
           }
         }
-        this.pendingWrites = this.pendingWrites.filter((write) => write.id !== id);
-        this.loadSequence += 1;
-        await this.load().catch(() => {});
-        throw error;
-      }
-      this.loadSequence += 1;
-      if (this.config && this.baseline) {
-        const base = this.baseline as unknown as Record<string, unknown>;
-        for (const key of Object.keys(saved)) {
-          base[key] = JSON.parse(JSON.stringify(saved[key]));
-        }
-      }
-      this.pendingWrites = this.pendingWrites.filter((write) => write.id !== id);
-      await this.load().catch(() => {});
+        store.pendingWrites = store.pendingWrites.filter((write) => write.id !== id);
+        await store.load().catch(() => {});
+      });
     },
-    async reloadDiscardingDraft() {
+    async reloadDiscardingDraftUnlocked() {
       this.loadSequence += 1;
       this.config = null;
       this.baseline = null;
+      this.pendingWrites = [];
       await this.load(false).catch(() => {});
+    },
+    async reloadDiscardingDraft() {
+      const store = this;
+      await withConfigWriteLock(store, () => store.reloadDiscardingDraftUnlocked());
     },
     /** 把已由后端确认生效的字段同步进内存与基线（不触发保存）。
      *  必须同时改基线：否则下次 save() 的差异计算会把它当成"用户改动"再提交一次。 */
@@ -232,21 +271,30 @@ export const useConfigStore = defineStore("config", {
     async importFromFile(): Promise<boolean> {
       const content = await configApi.pickImportFile();
       if (content === null) return false;
-      await configApi.import(content);
-      await this.reloadDiscardingDraft();
+      const store = this;
+      await withConfigWriteLock(store, async () => {
+        await configApi.import(content);
+        await store.reloadDiscardingDraftUnlocked();
+      });
       return true;
     },
     exportToFile(): Promise<string> {
       return configApi.export();
     },
     async confirmOverwriteCorrupt() {
-      await configApi.confirmOverwriteCorrupt();
-      await this.loadDegradedInfo();
-      await this.reloadDiscardingDraft();
+      const store = this;
+      await withConfigWriteLock(store, async () => {
+        await configApi.confirmOverwriteCorrupt();
+        await store.loadDegradedInfo();
+        await store.reloadDiscardingDraftUnlocked();
+      });
     },
     async reset() {
-      await configApi.reset();
-      await this.reloadDiscardingDraft();
+      const store = this;
+      await withConfigWriteLock(store, async () => {
+        await configApi.reset();
+        await store.reloadDiscardingDraftUnlocked();
+      });
     },
   },
 });

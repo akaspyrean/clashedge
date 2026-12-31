@@ -182,6 +182,25 @@ describe("SettingsView: 行式布局冒烟", () => {
     wrapper.unmount();
   });
 
+  it("搜索折叠标题时命中并展开，清空后恢复折叠", async () => {
+    const wrapper = mount(SettingsView, { ...mountOptions, attachTo: document.body });
+    await flushPromises();
+    const details = wrapper.find("#settings-tun details");
+    expect(details.attributes("open")).toBeUndefined();
+
+    await wrapper.find(".search-box input").setValue("tun.advanced");
+    await flushPromises();
+    expect(wrapper.findAll(".pref-row.pref-hit")).toHaveLength(0);
+    expect(wrapper.find("#settings-tun details summary.pref-hit").exists()).toBe(true);
+    expect(details.attributes("open")).toBeDefined();
+
+    await wrapper.find(".search-box input").setValue("");
+    await flushPromises();
+    expect(details.attributes("open")).toBeUndefined();
+    expect(wrapper.find("summary.pref-hit").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("高级页承接低频技术项（日志级别/地理数据/进程查找）", async () => {
     const wrapper = mount(SettingsView, mountOptions);
     await flushPromises();

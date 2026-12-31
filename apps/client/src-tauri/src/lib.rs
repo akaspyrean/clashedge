@@ -133,7 +133,6 @@ impl RecoveryTracker {
     fn note_offline(&mut self) {
         self.pending = true;
         self.failures = 0;
-        self.last_restart = None;
     }
 
     fn note_unknown(&mut self) {
@@ -207,10 +206,11 @@ impl RecoveryTracker {
     fn plan_core_not_running(
         &mut self,
         stopped_by_user: bool,
+        start_requested: bool,
         online: Option<bool>,
         now: std::time::Instant,
     ) -> RecoveryPlan {
-        if !self.restart_pending || stopped_by_user {
+        if stopped_by_user || (!self.restart_pending && !start_requested) {
             self.reset();
             return RecoveryPlan::None;
         }
@@ -362,6 +362,7 @@ pub fn run() {
                             let now = std::time::Instant::now();
                             match tracker.plan_core_not_running(
                                 core.was_explicitly_stopped_by_user(),
+                                core.auto_start_requested(),
                                 online,
                                 now,
                             ) {
@@ -557,6 +558,14 @@ pub fn run() {
                     let mut attempt: u32 = 0;
                     let mut started = false;
                     loop {
+                        if state
+                            .core_manager
+                            .get()
+                            .is_some_and(|core| core.was_explicitly_stopped_by_user())
+                        {
+                            info!("Core start cancelled: stopped by user");
+                            break;
+                        }
                         let ok = state
                             .controller
                             .core_op(&app_handle, crate::core::app_controller::CoreOp::Start)
@@ -566,9 +575,20 @@ pub fn run() {
                             started = true;
                             break;
                         }
+                        if state
+                            .core_manager
+                            .get()
+                            .is_some_and(|core| core.was_explicitly_stopped_by_user())
+                        {
+                            info!("Core start cancelled: stopped by user");
+                            break;
+                        }
                         attempt += 1;
                         if attempt >= START_RETRIES {
                             error!("Failed to start core after {} attempts", attempt);
+                            if let Some(core) = state.core_manager.get() {
+                                core.request_auto_start();
+                            }
                             break;
                         }
                         let backoff =
@@ -1158,16 +1178,16 @@ mod watchdog_tests {
         assert_eq!(tracker.plan_probe(false, None, false), RecoveryPlan::Wait);
         assert!(tracker.last_restart.is_some());
         assert_eq!(
-            tracker.plan_core_not_running(false, None, now + Duration::from_secs(1)),
+            tracker.plan_core_not_running(false, false, None, now + Duration::from_secs(1)),
             RecoveryPlan::Wait
         );
         assert_eq!(
-            tracker.plan_core_not_running(false, Some(true), now + Duration::from_secs(1)),
+            tracker.plan_core_not_running(false, false, Some(true), now + Duration::from_secs(1)),
             RecoveryPlan::Wait
         );
         let after_cooldown = now + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(1);
         assert_eq!(
-            tracker.plan_core_not_running(false, Some(true), after_cooldown),
+            tracker.plan_core_not_running(false, false, Some(true), after_cooldown),
             RecoveryPlan::StartCore
         );
     }
@@ -1193,22 +1213,23 @@ mod watchdog_tests {
 
         let soon = now + Duration::from_secs(1);
         assert_eq!(
-            tracker.plan_core_not_running(false, Some(true), soon),
+            tracker.plan_core_not_running(false, false, Some(true), soon),
             RecoveryPlan::Wait
         );
         let later = now + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(1);
         assert_eq!(
-            tracker.plan_core_not_running(false, Some(true), later),
+            tracker.plan_core_not_running(false, false, Some(true), later),
             RecoveryPlan::StartCore
         );
         tracker.start_attempted(later);
         tracker.start_failed();
         assert_eq!(
-            tracker.plan_core_not_running(false, Some(true), later + Duration::from_secs(1)),
+            tracker.plan_core_not_running(false, false, Some(true), later + Duration::from_secs(1)),
             RecoveryPlan::Wait
         );
         assert_eq!(
             tracker.plan_core_not_running(
+                false,
                 false,
                 Some(true),
                 later + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(1)
@@ -1242,38 +1263,72 @@ mod watchdog_tests {
         tracker.restart_failed();
         let later = now + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(1);
         assert_eq!(
-            tracker.plan_core_not_running(true, Some(true), later),
+            tracker.plan_core_not_running(true, false, Some(true), later),
             RecoveryPlan::None
         );
         assert!(!tracker.restart_pending);
         assert!(!tracker.is_pending());
         assert_eq!(
-            tracker.plan_core_not_running(false, Some(true), later),
+            tracker.plan_core_not_running(false, false, Some(true), later),
             RecoveryPlan::None
         );
     }
 
     #[test]
-    fn failed_restart_waits_for_reconnect_without_consuming_cooldown() {
+    fn offline_preserves_restart_cooldown() {
         let mut tracker = RecoveryTracker::default();
         let now = Instant::now();
         assert!(!tracker.probe_failed(now));
         assert!(!tracker.probe_failed(now));
         assert!(tracker.probe_failed(now));
         tracker.restart_failed();
-        let later = now + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(1);
+        let soon = now + Duration::from_secs(10);
         assert_eq!(
-            tracker.plan_core_not_running(false, Some(false), later),
+            tracker.plan_core_not_running(false, false, Some(false), soon),
             RecoveryPlan::Wait
         );
-        assert!(tracker.last_restart.is_none());
+        assert!(tracker.last_restart.is_some());
         assert_eq!(
-            tracker.plan_core_not_running(false, Some(true), later + Duration::from_secs(1)),
+            tracker.plan_core_not_running(false, false, Some(true), soon),
+            RecoveryPlan::Wait
+        );
+        assert_eq!(
+            tracker.plan_core_not_running(false, false, None, soon),
+            RecoveryPlan::Wait
+        );
+        let after_cooldown = now + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(1);
+        assert_eq!(
+            tracker.plan_core_not_running(false, false, Some(true), after_cooldown),
             RecoveryPlan::StartCore
         );
+    }
+
+    #[test]
+    fn startup_failure_auto_start_request_is_honored_after_cooldown() {
+        let mut tracker = RecoveryTracker::default();
+        let now = Instant::now();
         assert_eq!(
-            tracker.plan_core_not_running(false, None, later + Duration::from_secs(2)),
+            tracker.plan_core_not_running(false, true, Some(false), now),
             RecoveryPlan::Wait
+        );
+        assert_eq!(
+            tracker.plan_core_not_running(false, true, Some(true), now),
+            RecoveryPlan::StartCore
+        );
+        tracker.start_attempted(now);
+        tracker.start_failed();
+        assert_eq!(
+            tracker.plan_core_not_running(false, true, Some(true), now + Duration::from_secs(1)),
+            RecoveryPlan::Wait
+        );
+        assert_eq!(
+            tracker.plan_core_not_running(
+                false,
+                true,
+                Some(true),
+                now + RecoveryTracker::RESTART_COOLDOWN + Duration::from_secs(1)
+            ),
+            RecoveryPlan::StartCore
         );
     }
 }

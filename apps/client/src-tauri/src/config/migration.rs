@@ -11,9 +11,13 @@ pub fn migrate_content(content: &str) -> Result<Config> {
     }
     let mut config = match serde_norway::from_value::<Config>(value.clone()) {
         Ok(config) => config,
-        Err(_) => merge_legacy_value(&value),
+        Err(_) => merge_legacy_value(&value)?,
     };
     merge_nested_proxy_section(&value, &mut config);
+    config
+        .dns
+        .validate_nameserver_policy()
+        .map_err(Error::ConfigParse)?;
     if config.proxy.secret == crate::config::model::SECRET_REDACTED {
         config.proxy.secret = String::new();
     }
@@ -79,11 +83,10 @@ fn sub_mapping<'a>(
     field(map, name).and_then(|v| v.as_mapping())
 }
 
-fn merge_legacy_value(value: &serde_norway::Value) -> Config {
+fn merge_legacy_value(value: &serde_norway::Value) -> Result<Config> {
     let mut config = Config::default();
-    config.dns.nameserver_policy.clear();
     let Some(map) = value.as_mapping() else {
-        return config;
+        return Ok(config);
     };
 
     let general = &mut config.general;
@@ -170,6 +173,12 @@ fn merge_legacy_value(value: &serde_norway::Value) -> Config {
         if let Some(v) = as_bool(field(dns, "enable")) {
             config.dns.enable = v;
         }
+        if let Some(v) = as_bool(field(dns, "ipv6")) {
+            config.dns.ipv6 = v;
+        }
+        if let Some(v) = as_bool(field(dns, "prefer-h3")) {
+            config.dns.prefer_h3 = v;
+        }
         if let Some(v) = as_string(field(dns, "listen")).filter(|s| !s.is_empty()) {
             config.dns.listen = v;
         }
@@ -189,24 +198,30 @@ fn merge_legacy_value(value: &serde_norway::Value) -> Config {
                 config.dns.default_nameserver = v;
             }
         }
+        let mut nameserver_overridden = false;
         if let Some(v) = as_string_list(field(dns, "nameserver")) {
             if !v.is_empty() {
                 config.dns.nameserver = v;
+                nameserver_overridden = true;
             }
         }
-        if let Some(policy) = field(dns, "nameserver-policy")
-            .and_then(|v| {
-                serde_norway::from_value::<
-                    std::collections::BTreeMap<
-                        String,
-                        clashedge_core::contracts::configuration::model::NameserverPolicyValue,
-                    >,
-                >(v.clone())
-                .ok()
-            })
-            .filter(|policy| !policy.is_empty())
-        {
+        if let Some(policy_value) = field(dns, "nameserver-policy") {
+            let policy = serde_norway::from_value::<
+                std::collections::BTreeMap<
+                    String,
+                    clashedge_core::contracts::configuration::model::NameserverPolicyValue,
+                >,
+            >(policy_value.clone())
+            .map_err(|e| Error::ConfigParse(format!("dns.nameserver-policy 无效: {}", e)))?;
             config.dns.nameserver_policy = policy;
+        } else if nameserver_overridden {
+            config.dns.nameserver_policy.clear();
+        }
+        if let Some(v) = as_bool(field(dns, "disable-doh")) {
+            config.dns.disable_doh = v;
+        }
+        if let Some(v) = as_string_list(field(dns, "doh-endpoints")) {
+            config.dns.doh_endpoints = v;
         }
         if let Some(v) = as_string_list(field(dns, "proxy-server-nameserver")) {
             if !v.is_empty() {
@@ -224,7 +239,7 @@ fn merge_legacy_value(value: &serde_norway::Value) -> Config {
         }
     }
 
-    config
+    Ok(config)
 }
 
 #[cfg(test)]
@@ -305,6 +320,55 @@ dns:
             config.dns.nameserver_policy.is_empty(),
             "fallback path must not prefill the default policy"
         );
+        let migrated = clashedge_core::config::merge_rules(config);
+        assert_eq!(
+            migrated.dns.nameserver,
+            vec![
+                "https://1.1.1.1/dns-query".to_string(),
+                "https://8.8.8.8/dns-query".to_string()
+            ]
+        );
+        assert!(migrated
+            .dns
+            .nameserver_policy
+            .contains_key("geosite:cn,private"));
+    }
+
+    #[test]
+    fn legacy_fallback_keeps_dns_safety_fields_and_rejects_bad_policy() {
+        let yaml = r#"
+kill-switch: legacy-invalid-bool
+dns:
+  disable-doh: true
+  doh-endpoints:
+    - https://doh.example/dns-query
+  nameserver-policy:
+    "+.internal":
+      - 10.0.0.1
+"#;
+        let config = migrate_content(yaml).unwrap();
+        assert!(config.dns.disable_doh);
+        assert_eq!(
+            config.dns.doh_endpoints,
+            vec!["https://doh.example/dns-query".to_string()]
+        );
+        assert!(config.dns.nameserver_policy.contains_key("+.internal"));
+
+        let bad = r#"
+kill-switch: legacy-invalid-bool
+dns:
+  disable-doh: true
+  nameserver-policy:
+    "+.good": 10.0.0.1
+    "+.bad": null
+"#;
+        assert!(migrate_content(bad).is_err());
+    }
+
+    #[test]
+    fn legacy_fallback_dns_without_resolvers_gets_split_defaults() {
+        let yaml = "kill-switch: legacy-invalid-bool\ndns:\n  enable: true\n";
+        let config = migrate_content(yaml).unwrap();
         let migrated = clashedge_core::config::merge_rules(config);
         assert_eq!(
             migrated.dns.nameserver,

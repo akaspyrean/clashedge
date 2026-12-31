@@ -38,19 +38,22 @@ const coreStore = useCoreStore();
 const route = useRoute();
 const { t } = useI18n();
 const logoState = computed(() =>
-  resolveTridentState(
-    coreStore.status?.status ?? "stopped",
-    coreStore.status?.link ?? "unknown",
-    configStore.proxyMode,
-    {
-      systemProxyRequired: configStore.systemProxy,
-      systemProxyActive: coreStore.status?.system_proxy_active ?? false,
-      tunRequired: configStore.tunEnabled,
-      tunActive: coreStore.status?.tun_active ?? false,
-    },
-  ),
+  coreStore.statusAvailable
+    ? resolveTridentState(
+        coreStore.status?.status ?? "stopped",
+        coreStore.status?.link ?? "unknown",
+        configStore.proxyMode,
+        {
+          systemProxyRequired: configStore.systemProxy,
+          systemProxyActive: coreStore.status?.system_proxy_active ?? false,
+          tunRequired: configStore.tunEnabled,
+          tunActive: coreStore.status?.tun_active ?? false,
+        },
+      )
+    : "error",
 );
 const logoLabel = computed(() => {
+  if (!coreStore.statusAvailable) return t("dashboard.status_unavailable");
   const status = coreStore.status?.status ?? "stopped";
   const state = logoState.value;
   const modeLabel = state === "error"
@@ -125,6 +128,7 @@ onUnmounted(() => {
 
 // 避免「界面看似运行、实际代理端口已死」的假象。
 const coreError = computed(() => {
+  if (!coreStore.statusAvailable) return "";
   const s = coreStore.status?.status ?? "";
   return s.startsWith("error:") ? s.slice("error:".length).trim() : "";
 });

@@ -196,6 +196,18 @@ impl AppController {
     pub async fn core_op(&self, app: &AppHandle, op: CoreOp) -> Result<()> {
         let _tx = self.tx.lock().await;
         Self::ensure_not_degraded(&app.state::<crate::AppState>())?;
+        if matches!(op, CoreOp::Start | CoreOp::Restart) {
+            let state = app.state::<crate::AppState>();
+            if state
+                .core_manager
+                .get()
+                .is_some_and(|core| core.was_explicitly_stopped_by_user())
+            {
+                return Err(Error::InvalidState(
+                    "Core was stopped by user; refusing automatic start".to_string(),
+                ));
+            }
+        }
         match op {
             CoreOp::Start => {
                 crate::core::runtime::core_lifecycle_coordinated(
@@ -233,6 +245,40 @@ impl AppController {
             }
         }
         crate::core::runtime::refresh_tray(app).await
+    }
+
+    #[cfg(desktop)]
+    async fn user_lifecycle_op(
+        &self,
+        app: &AppHandle,
+        op: crate::core::runtime::LifecycleOp,
+    ) -> Result<()> {
+        let _tx = self.tx.lock().await;
+        let state = app.state::<crate::AppState>();
+        Self::ensure_not_degraded(&state)?;
+        if let Some(core) = state.core_manager.get() {
+            core.clear_explicit_user_stop();
+            core.clear_auto_start_request();
+        }
+        crate::core::runtime::core_lifecycle_coordinated(
+            app,
+            op,
+            crate::core::runtime::CoordinationScope::Standalone,
+        )
+        .await?;
+        crate::core::runtime::refresh_tray(app).await
+    }
+
+    #[cfg(desktop)]
+    pub async fn start_core_by_user(&self, app: &AppHandle) -> Result<()> {
+        self.user_lifecycle_op(app, crate::core::runtime::LifecycleOp::Start)
+            .await
+    }
+
+    #[cfg(desktop)]
+    pub async fn restart_core_by_user(&self, app: &AppHandle) -> Result<()> {
+        self.user_lifecycle_op(app, crate::core::runtime::LifecycleOp::Restart)
+            .await
     }
 
     #[cfg(mobile)]
@@ -308,7 +354,6 @@ impl AppController {
                 crate::security::install_windows_kill_switch(app, None)?;
             }
         }
-        core.recover_after_network_change().await?;
         #[cfg(not(mobile))]
         {
             let tun_expected = state
@@ -336,6 +381,7 @@ impl AppController {
         }
         #[cfg(windows)]
         crate::security::reconcile_windows_kill_switch(app).await?;
+        core.recover_after_network_change().await?;
         Ok(())
     }
 
@@ -364,7 +410,11 @@ impl AppController {
             crate::core::runtime::CoordinationScope::Standalone,
         )
         .await?;
-        crate::core::runtime::refresh_tray(app).await
+        core.clear_auto_start_request();
+        if let Err(error) = crate::core::runtime::refresh_tray(app).await {
+            tracing::warn!("Tray refresh after core recovery failed: {}", error);
+        }
+        Ok(())
     }
 
     pub async fn set_profile_enabled(

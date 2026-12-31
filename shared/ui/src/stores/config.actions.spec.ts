@@ -508,4 +508,106 @@ describe("config store: immediate-apply actions", () => {
     expect(invokeMock).toHaveBeenCalledWith("confirm_overwrite_corrupt_config");
     expect(s.degraded).toBe(false);
   });
+
+  it("serializes concurrent writes and restores baseline after both fail", async () => {
+    const s = await primed();
+    const rejects: Array<(error: Error) => void> = [];
+    let updateCalls = 0;
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "update_config_fields") {
+        updateCalls += 1;
+        return new Promise<void>((_, reject) => rejects.push(reject));
+      }
+      if (cmd === "get_config") return Promise.resolve(cfg());
+      return Promise.resolve(undefined);
+    });
+
+    const first = s.patch({ mode: "global" });
+    expect(updateCalls).toBe(1);
+    expect(s.config?.mode).toBe("global");
+    const second = s.patch({ mode: "direct" });
+    expect(updateCalls).toBe(1);
+
+    rejects[0](new Error("first failed"));
+    await expect(first).rejects.toThrow("first failed");
+    await vi.waitFor(() => expect(updateCalls).toBe(2));
+    expect(s.config?.mode).toBe("direct");
+
+    rejects[1](new Error("second failed"));
+    await expect(second).rejects.toThrow("second failed");
+    expect(s.config?.mode).toBe("rule");
+    expect(s.baseline?.mode).toBe("rule");
+    expect(s.diffFromBaseline()).toEqual({});
+    expect(s.pendingWrites).toEqual([]);
+  });
+
+  it("import waits for an in-flight write and is not polluted by its failure", async () => {
+    const s = await primed();
+    let rejectUpdate!: (error: Error) => void;
+    let imported = false;
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "update_config_fields") {
+        return new Promise<void>((_, reject) => {
+          rejectUpdate = reject;
+        });
+      }
+      if (cmd === "pick_import_file") return Promise.resolve("mode: direct\n");
+      if (cmd === "import_config") {
+        imported = true;
+        return Promise.resolve(undefined);
+      }
+      if (cmd === "get_config") {
+        return Promise.resolve(imported ? cfg({ mode: "direct" }) : cfg());
+      }
+      return Promise.resolve(undefined);
+    });
+
+    const saving = s.patch({ mode: "global" });
+    const importing = s.importFromFile();
+    await Promise.resolve();
+    expect(imported).toBe(false);
+
+    rejectUpdate(new Error("write failed"));
+    await expect(saving).rejects.toThrow("write failed");
+    await expect(importing).resolves.toBe(true);
+    expect(imported).toBe(true);
+    expect(s.config?.mode).toBe("direct");
+    expect(s.baseline?.mode).toBe("direct");
+    expect(s.diffFromBaseline()).toEqual({});
+    expect(s.pendingWrites).toEqual([]);
+  });
+
+  it("reset waits for an in-flight write before replacing the config", async () => {
+    const s = await primed();
+    let resolveUpdate!: () => void;
+    let reset = false;
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "update_config_fields") {
+        return new Promise<void>((resolve) => {
+          resolveUpdate = resolve;
+        });
+      }
+      if (cmd === "reset_config") {
+        reset = true;
+        return Promise.resolve(undefined);
+      }
+      if (cmd === "get_config") {
+        return Promise.resolve(reset ? cfg({ mode: "direct" }) : cfg());
+      }
+      return Promise.resolve(undefined);
+    });
+
+    const saving = s.patch({ mode: "global" });
+    const resetting = s.reset();
+    await Promise.resolve();
+    expect(reset).toBe(false);
+
+    resolveUpdate();
+    await saving;
+    await resetting;
+    expect(reset).toBe(true);
+    expect(s.config?.mode).toBe("direct");
+    expect(s.baseline?.mode).toBe("direct");
+    expect(s.pendingWrites).toEqual([]);
+  });
 });

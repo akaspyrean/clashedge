@@ -43,15 +43,23 @@ describe("parseUserinfo", () => {
 });
 
 describe("isValidCidr", () => {
-  it("accepts valid IPv4 CIDR and IPv6 prefixes", () => {
+  it("accepts valid IPv4/IPv6 addresses and prefixes", () => {
     expect(isValidCidr("192.168.1.0/24")).toBe(true);
     expect(isValidCidr("0.0.0.0/0")).toBe(true);
     expect(isValidCidr("fe80::/10")).toBe(true);
+    expect(isValidCidr("2001:db8::/32")).toBe(true);
+    expect(isValidCidr("192.168.1.10")).toBe(true);
+    expect(isValidCidr("::1")).toBe(true);
+    expect(isValidCidr("2001:db8::1")).toBe(true);
   });
   it("rejects malformed entries", () => {
-    expect(isValidCidr("192.168.1.0")).toBe(false);
     expect(isValidCidr("192.168.1.0/33")).toBe(false);
+    expect(isValidCidr("2001:db8::/129")).toBe(false);
     expect(isValidCidr("256.1.1.1/8")).toBe(false);
+    expect(isValidCidr("192.168.01.1/24")).toBe(false);
+    expect(isValidCidr("bad:address")).toBe(false);
+    expect(isValidCidr("fe80::zz/10")).toBe(false);
+    expect(isValidCidr("192.168.1.0/24/1")).toBe(false);
     expect(isValidCidr("abc")).toBe(false);
   });
 });

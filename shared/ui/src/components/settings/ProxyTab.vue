@@ -1,7 +1,7 @@
 <!-- 设置 · 代理：代理行为与网络参数（模式 / 系统代理 / 端口 / 局域网 / 嗅探）。
      TUN 总开关与虚拟网卡参数在「TUN」分组，不在本组重复。 -->
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ChevronRight } from "@lucide/vue";
 import type { ClashConfig } from "@/api/config";
@@ -19,19 +19,37 @@ const configStore = useConfigStore();
 const cfg = computed(() => configStore.config as ClashConfig);
 const confirm = useConfirm();
 const security = ref<SecurityStatus | null>(null);
+const securitySnapshot = ref<string | null>(null);
 let securityRequest = 0;
+let alive = true;
+
+const securityBaselineKey = () =>
+  JSON.stringify([
+    configStore.baseline?.["kill-switch"],
+    configStore.baseline?.tun?.enable,
+  ]);
 
 async function loadSecurityStatus() {
   const request = ++securityRequest;
+  const snapshot = securityBaselineKey();
+  security.value = null;
+  securitySnapshot.value = null;
   try {
     const status = await securityApi.getStatus();
-    if (request === securityRequest) security.value = status;
+    if (request === securityRequest && alive) {
+      security.value = status;
+      securitySnapshot.value = snapshot;
+    }
   } catch {
-    if (request === securityRequest) security.value = null;
+    if (request === securityRequest && alive) security.value = null;
   }
 }
 
 onMounted(loadSecurityStatus);
+onUnmounted(() => {
+  alive = false;
+  securityRequest += 1;
+});
 watch(
   () => [configStore.baseline?.["kill-switch"], configStore.baseline?.tun?.enable],
   () => {
@@ -63,6 +81,7 @@ const killSwitchStatus = computed(() => {
 const killSwitchNeedsElevation = computed(
   () =>
     security.value?.killSwitch.state === "unavailable" &&
+    securitySnapshot.value === securityBaselineKey() &&
     !!cfg.value["kill-switch"] &&
     cfg.value.tun.enable &&
     /administrator permission/i.test(security.value.killSwitch.reason ?? ""),
@@ -82,8 +101,17 @@ async function onKillSwitch(e: Event) {
 }
 
 async function relaunchForProtection() {
+  const request = securityRequest;
+  const snapshot = securityBaselineKey();
   const ok = await confirm(t("general.kill_switch_elevation_confirm"));
-  if (!ok) return;
+  if (!ok || !alive) return;
+  if (
+    request !== securityRequest ||
+    snapshot !== securityBaselineKey() ||
+    !killSwitchNeedsElevation.value
+  ) {
+    return;
+  }
   await protectionElevation.run(() => proxyApi.relaunchForProtection());
 }
 

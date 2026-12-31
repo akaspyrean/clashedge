@@ -180,6 +180,45 @@ describe("ProxyTab: kill switch", () => {
     expect(wrapper.find(".kill-switch-status").attributes("data-state")).toBe("enforced");
   });
 
+  it("hides stale elevation action while a fresh security status is pending", async () => {
+    const responses: Array<(value: unknown) => void> = [];
+    const wrapper = await mountTab(undefined, true, () =>
+      new Promise((resolve) => responses.push(resolve)),
+    );
+    const store = useConfigStore();
+    responses[0]({
+      killSwitch: {
+        desired: true,
+        enforced: false,
+        state: "unavailable",
+        mechanism: "none",
+        reason:
+          "Persistent Windows protection is not installed; administrator permission may be required",
+      },
+    });
+    await flushPromises();
+    expect(wrapper.find(".kill-switch-elevation").exists()).toBe(true);
+
+    if (!store.baseline) throw new Error("config baseline was not loaded");
+    store.baseline.tun.enable = false;
+    await flushPromises();
+
+    expect(wrapper.find(".kill-switch-status").exists()).toBe(false);
+    expect(wrapper.find(".kill-switch-elevation").exists()).toBe(false);
+
+    responses[1]({
+      killSwitch: {
+        desired: true,
+        enforced: true,
+        state: "enforced",
+        mechanism: "windows-wfp-persistent",
+      },
+    });
+    await flushPromises();
+    expect(wrapper.find(".kill-switch-status").attributes("data-state")).toBe("enforced");
+    expect(wrapper.find(".kill-switch-elevation").exists()).toBe(false);
+  });
+
   it("does not offer elevation when the unavailable reason is unrelated", async () => {
     const wrapper = await mountTab();
     expect(wrapper.find(".kill-switch-elevation").exists()).toBe(false);

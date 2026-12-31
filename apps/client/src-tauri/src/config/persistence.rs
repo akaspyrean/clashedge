@@ -143,6 +143,10 @@ impl ConfigManager {
     }
 
     pub fn validate_update_proxies(&self, config: &Config) -> Result<()> {
+        config
+            .dns
+            .validate_nameserver_policy()
+            .map_err(|e| Error::InvalidArgument(format!("dns.nameserver-policy 无效：{}", e)))?;
         // Repeated by the controller while holding its transaction lock: a
         // stale prepared snapshot must not restore a legacy node after removal.
         let current = self.get_config();
@@ -160,6 +164,10 @@ impl ConfigManager {
     pub fn prepare_import(&self, yaml: String) -> Result<Config> {
         let config: Config = serde_norway::from_str(&yaml)
             .map_err(|e| Error::ConfigParse(format!("Invalid config YAML: {}", e)))?;
+        config
+            .dns
+            .validate_nameserver_policy()
+            .map_err(|e| Error::ConfigParse(format!("Invalid dns.nameserver-policy: {}", e)))?;
         crate::config::model::validate_external_controller(&config.proxy.external_controller)?;
         if let Some(proxies) = config.extra.get("proxies").and_then(|v| v.as_sequence()) {
             clashedge_core::validate::validate_proxies_nodes(proxies).map_err(|error| {
@@ -206,7 +214,15 @@ pub fn read_config(config_path: &Path) -> Result<Config> {
     let content = strip_utf8_bom(&content);
 
     match serde_norway::from_str::<Config>(content) {
-        Ok(config) => Ok(config),
+        Ok(config) => {
+            config.dns.validate_nameserver_policy().map_err(|e| {
+                Error::ConfigParse(format!(
+                    "config.yaml dns.nameserver-policy is invalid: {}",
+                    e
+                ))
+            })?;
+            Ok(config)
+        }
         Err(parse_err) => {
             warn!(
                 "Config parse failed ({}); backing up original before migration",

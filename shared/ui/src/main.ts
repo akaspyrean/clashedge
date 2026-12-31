@@ -17,15 +17,29 @@ setTheme(getTheme());
 
 const lifecycleListeners: UnlistenFn[] = [];
 let bootstrapStarted = false;
+let disposed = false;
 
 function registerListener(
   event: string,
   handler: (e: Event<unknown>) => void,
 ): void {
   listen(event, handler)
-    .then((unlisten) => lifecycleListeners.push(unlisten))
+    .then((unlisten) => {
+      if (disposed) unlisten();
+      else lifecycleListeners.push(unlisten);
+    })
     .catch((e) => console.error(`failed to listen event "${event}"`, e));
 }
+
+window.addEventListener("pagehide", () => {
+  disposed = true;
+  for (const unlisten of lifecycleListeners.splice(0)) {
+    try {
+      unlisten();
+    } catch {
+    }
+  }
+});
 
 async function bootstrap() {
   if (bootstrapStarted) return;
@@ -46,10 +60,12 @@ async function bootstrap() {
   });
 
   registerListener("profile-activated", () => {
+    const proxy = useProxyStore();
+    proxy.invalidateLatencies();
     void Promise.all([
       useConfigStore().load(),
       useProfilesStore().list(),
-      useProxyStore().loadGroups(),
+      proxy.loadGroups(),
     ]).catch((e) => console.error("failed to refresh state after profile activation", e));
   });
 

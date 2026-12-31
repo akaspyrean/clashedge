@@ -112,7 +112,8 @@ pub(super) async fn wait_mixed_port_ready(
     )))
 }
 
-async fn wait_until<F, Fut>(timeout: Duration, interval: Duration, mut probe: F) -> bool
+#[cfg(any(windows, test))]
+pub(super) async fn wait_until<F, Fut>(timeout: Duration, interval: Duration, mut probe: F) -> bool
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = bool>,
@@ -191,8 +192,11 @@ impl CoreManager {
 
     /// start 实现体（调用方必须已持有 lifecycle 锁）。
     async fn start_locked(&self) -> Result<()> {
-        if self.is_running() {
+        if matches!(self.status(), CoreStatus::Running) && self.is_running() {
             return Ok(());
+        }
+        if self.is_running() {
+            self.stop_locked().await?;
         }
 
         let generation = self
@@ -300,6 +304,8 @@ impl CoreManager {
                     .status
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner()) = CoreStatus::Running;
+                self.auto_start_pending
+                    .store(false, std::sync::atomic::Ordering::SeqCst);
                 let version_task = self.version();
                 let (version_result, _) = tokio::join!(version_task, async {});
                 if let Ok(v) = version_result {

@@ -127,20 +127,28 @@ mod windows {
     pub(super) fn resolve_network_availability(
         rows: Option<Vec<(u32, Ipv4Addr, u32)>>,
         excluded: InterfaceIndex,
+        ipv6_available: bool,
     ) -> Option<bool> {
-        let rows = rows?;
         let excluded_index = match excluded {
             InterfaceIndex::Found(index) => Some(index),
             InterfaceIndex::Absent => None,
             InterfaceIndex::Error => return None,
         };
-        Some(rows.iter().any(|(if_index, gateway, _)| {
-            Some(*if_index) != excluded_index && !gateway.is_unspecified()
-        }))
+        let Some(rows) = rows else {
+            return if ipv6_available { Some(true) } else { None };
+        };
+        let physical_ipv4 = rows
+            .iter()
+            .any(|(if_index, _, _)| Some(*if_index) != excluded_index);
+        Some(physical_ipv4 || ipv6_available)
     }
 
     pub(super) fn physical_network_available(interface_name: &str) -> Option<bool> {
-        resolve_network_availability(ipv4_default_route_rows(), interface_index(interface_name))
+        resolve_network_availability(
+            ipv4_default_route_rows(),
+            interface_index(interface_name),
+            super::ipv6_route_source().is_some(),
+        )
     }
 }
 
@@ -276,34 +284,48 @@ mod tests {
         let tun = (38, Ipv4Addr::new(198, 18, 0, 2), 0);
         let physical = (11, Ipv4Addr::new(172, 20, 10, 1), 35);
         assert_eq!(
-            windows::resolve_network_availability(Some(vec![tun]), InterfaceIndex::Found(38)),
+            windows::resolve_network_availability(
+                Some(vec![tun]),
+                InterfaceIndex::Found(38),
+                false
+            ),
             Some(false)
         );
         assert_eq!(
             windows::resolve_network_availability(
                 Some(vec![tun, physical]),
-                InterfaceIndex::Found(38)
+                InterfaceIndex::Found(38),
+                false
             ),
             Some(true)
         );
         assert_eq!(
-            windows::resolve_network_availability(Some(vec![tun, physical]), InterfaceIndex::Error),
+            windows::resolve_network_availability(
+                Some(vec![tun, physical]),
+                InterfaceIndex::Error,
+                true
+            ),
             None
         );
         assert_eq!(
-            windows::resolve_network_availability(Some(vec![tun]), InterfaceIndex::Error),
+            windows::resolve_network_availability(Some(vec![tun]), InterfaceIndex::Error, false),
             None
         );
         assert_eq!(
-            windows::resolve_network_availability(None, InterfaceIndex::Found(38)),
+            windows::resolve_network_availability(None, InterfaceIndex::Found(38), false),
             None
         );
         assert_eq!(
             windows::resolve_network_availability(
                 Some(vec![(11, Ipv4Addr::UNSPECIFIED, 35)]),
-                InterfaceIndex::Found(38)
+                InterfaceIndex::Found(38),
+                false
             ),
-            Some(false)
+            Some(true)
+        );
+        assert_eq!(
+            windows::resolve_network_availability(Some(vec![tun]), InterfaceIndex::Found(38), true),
+            Some(true)
         );
     }
 }

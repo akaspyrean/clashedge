@@ -41,29 +41,64 @@ const right = [
 const query = ref("");
 const hitCount = ref(0);
 const searched = computed(() => query.value.trim().length > 0);
+const openedBySearch = new Set<HTMLDetailsElement>();
 
-async function applySearch() {
+async function applySearch(scroll = true) {
   await nextTick();
   const root = pageEl.value;
   if (!root) return;
   const q = query.value.trim().toLowerCase();
   const rows = Array.from(root.querySelectorAll<HTMLElement>(".pref-row"));
+  const summaries = Array.from(root.querySelectorAll<HTMLElement>("details > summary"));
   let first: HTMLElement | null = null;
   let n = 0;
+  if (q === "") {
+    for (const details of openedBySearch) {
+      if (details.isConnected) details.open = false;
+    }
+    openedBySearch.clear();
+    for (const row of rows) row.classList.remove("pref-hit");
+    for (const summary of summaries) summary.classList.remove("pref-hit");
+    hitCount.value = 0;
+    return;
+  }
   for (const row of rows) {
-    const hit = q !== "" && (row.textContent ?? "").toLowerCase().includes(q);
+    const hit = (row.textContent ?? "").toLowerCase().includes(q);
     row.classList.toggle("pref-hit", hit);
     if (hit) {
       const details = row.closest("details");
-      if (details) details.open = true;
+      if (details) {
+        if (!details.open) openedBySearch.add(details);
+        details.open = true;
+      }
       n++;
       first ??= row;
     }
   }
+  for (const summary of summaries) {
+    const hit = (summary.textContent ?? "").toLowerCase().includes(q);
+    summary.classList.toggle("pref-hit", hit);
+    if (hit) {
+      const details = summary.parentElement as HTMLDetailsElement | null;
+      if (details && !details.open) {
+        openedBySearch.add(details);
+        details.open = true;
+      }
+      n++;
+      first ??= summary;
+    }
+  }
   hitCount.value = n;
-  first?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  if (scroll) first?.scrollIntoView?.({ block: "center", behavior: "smooth" });
 }
-watch(query, applySearch);
+watch(query, () => void applySearch(true));
+watch(
+  () => [configStore.locale, configStore.config?.["allow-lan"]],
+  () => {
+    if (query.value.trim()) void applySearch(false);
+  },
+  { flush: "post" },
+);
 </script>
 
 <template>
@@ -181,7 +216,7 @@ watch(query, applySearch);
   margin-bottom: var(--ce-space-5);
 }
 
-@media (max-width: 959px) {
+@media (max-width: 1199px) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -209,5 +244,10 @@ watch(query, applySearch);
   margin: 0 0 var(--ce-space-2);
   font: var(--ce-type-title-3);
   color: var(--ce-text-primary);
+}
+
+.settings-page :deep(summary.pref-hit) {
+  border-radius: var(--ce-radius-sm);
+  background: var(--ce-accent-soft);
 }
 </style>

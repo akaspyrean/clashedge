@@ -65,7 +65,7 @@ fn tun_patch_payload<T: serde::Serialize>(tun: &T, enable: bool) -> Result<serde
     Ok(serde_json::json!({ "tun": tun_value }))
 }
 
-fn parse_tun_enable(live: &serde_json::Value) -> bool {
+pub(crate) fn parse_tun_enable(live: &serde_json::Value) -> bool {
     live.get("tun")
         .and_then(|tun| tun.get("enable"))
         .and_then(serde_json::Value::as_bool)
@@ -513,15 +513,25 @@ impl ControllerClient {
             let cfg = self.config.read();
             crate::util::fetch::fake_ip_range_from_config(&cfg)
         };
-        crate::util::fetch::validate_url_with(test_url, fake.as_ref()).await?;
+        if let Err(error) = crate::util::fetch::validate_url_with(test_url, fake.as_ref()).await {
+            warn!("Network recovery probe skipped: {}", error);
+            return Ok(());
+        }
         let query = [("url", test_url), ("timeout", "5000")];
         let delay_url = self.api_url(&["group", group, "delay"], Some(&query))?;
-        let tested = self
+        let tested = match self
             .api_client
             .get(delay_url)
             .headers(self.api_headers()?)
             .send()
-            .await?;
+            .await
+        {
+            Ok(resp) => resp,
+            Err(error) => {
+                warn!("Automatic proxy-group retest request failed: {}", error);
+                return Ok(());
+            }
+        };
         if !tested.status().is_success() {
             warn!("Automatic proxy-group retest returned {}", tested.status());
         }

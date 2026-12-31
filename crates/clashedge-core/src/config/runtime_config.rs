@@ -2,7 +2,7 @@ use serde_norway::{Mapping, Value};
 
 use crate::contracts::configuration::model::{
     migrate_builtin_proxy_groups, migrate_builtin_rule_providers, migrate_tun_and_dns,
-    normalize_per_app,
+    normalize_per_app, NameserverPolicyValue,
 };
 use crate::contracts::configuration::product_data::{
     GROUP_AI, GROUP_AUTO, GROUP_LADDER, GROUP_MANUAL, GROUP_MEDIA,
@@ -472,6 +472,30 @@ pub fn adapt_ipv6(app: &mut ApplicationConfig, support: Ipv6Support) -> bool {
         app.dns.ipv6 = false;
         changed = true;
     }
+    let mut list_remove_keys = Vec::new();
+    for (key, value) in app.dns.nameserver_policy.iter_mut() {
+        match value {
+            NameserverPolicyValue::Server(entry) => {
+                if is_ipv6_dns_server(entry) {
+                    list_remove_keys.push(key.clone());
+                    changed = true;
+                }
+            }
+            NameserverPolicyValue::Servers(entries) => {
+                let before = entries.len();
+                entries.retain(|entry| !is_ipv6_dns_server(entry));
+                if entries.len() != before {
+                    changed = true;
+                }
+                if entries.is_empty() {
+                    list_remove_keys.push(key.clone());
+                }
+            }
+        }
+    }
+    for key in list_remove_keys {
+        app.dns.nameserver_policy.remove(&key);
+    }
     for list in [
         &mut app.dns.default_nameserver,
         &mut app.dns.nameserver,
@@ -935,6 +959,52 @@ mod tests {
             dns.get("nameserver-policy").is_none(),
             "plaintext fallback must not keep a DoH policy"
         );
+    }
+
+    #[test]
+    fn adapt_ipv6_filters_nameserver_policy_servers() {
+        use crate::contracts::configuration::model::NameserverPolicyValue;
+        use std::collections::BTreeMap;
+
+        let mut app = test_app();
+        app.dns.nameserver_policy = BTreeMap::from([
+            (
+                "v6-only".to_string(),
+                NameserverPolicyValue::Server(
+                    "https://[2606:4700:4700::1111]/dns-query".to_string(),
+                ),
+            ),
+            (
+                "mixed".to_string(),
+                NameserverPolicyValue::Servers(vec![
+                    "https://1.1.1.1/dns-query".to_string(),
+                    "https://[2606:4700:4700::1111]/dns-query".to_string(),
+                ]),
+            ),
+            (
+                "all-v6".to_string(),
+                NameserverPolicyValue::Servers(vec![
+                    "https://[2606:4700:4700::1111]/dns-query".to_string(),
+                    "2606:4700:4700::1112".to_string(),
+                ]),
+            ),
+            (
+                "v4".to_string(),
+                NameserverPolicyValue::Server("https://doh.pub/dns-query".to_string()),
+            ),
+        ]);
+
+        assert!(adapt_ipv6(&mut app, Ipv6Support { available: false }));
+        assert!(!app.dns.nameserver_policy.contains_key("v6-only"));
+        assert!(!app.dns.nameserver_policy.contains_key("all-v6"));
+        assert_eq!(
+            app.dns.nameserver_policy.get("mixed"),
+            Some(&NameserverPolicyValue::Servers(vec![
+                "https://1.1.1.1/dns-query".to_string()
+            ]))
+        );
+        assert!(app.dns.nameserver_policy.contains_key("v4"));
+        assert!(!adapt_ipv6(&mut app, Ipv6Support { available: false }));
     }
 
     #[test]
