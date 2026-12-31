@@ -394,7 +394,7 @@ function onNarrowChange(e: MediaQueryListEvent) {
 }
 
 .tb-close:hover {
-  background-color: var(--ce-danger-fg);
+  background-color: var(--ce-danger-bg);
   color: var(--ce-on-accent);
 }
 
